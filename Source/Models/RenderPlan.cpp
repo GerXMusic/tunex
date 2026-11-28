@@ -3,7 +3,7 @@
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 #include "RenderPlan.h"
 
-#include "../Audio/Synthesis/EngineBlocks.h"
+#include "EngineBlocks.h"
 #include "../Utils/Constants.h"
 
 #include <algorithm>

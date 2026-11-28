@@ -1,5 +1,5 @@
 #include "IncrementalSynthesizer.h"
-#include "EngineBlocks.h"
+#include "../../Models/EngineBlocks.h"
 #include "FormantShifter.h"
 #include "OriginalWaveformRestore.h"
 #include "../../Utils/NoteGainCurve.h"

@@ -8,7 +8,7 @@
 #include "RMVPEPitchDetector.h"
 #include "GAMEDetector.h"
 #include "Synthesis/IncrementalSynthesizer.h"
-#include "SynthesisEngineType.h"
+#include "../Models/SynthesisEngineType.h"
 #include "Vocoder.h"
 #include "../Models/Project.h"
 #include "../Utils/AppLogger.h"

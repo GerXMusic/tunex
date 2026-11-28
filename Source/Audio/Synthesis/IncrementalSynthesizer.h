@@ -3,7 +3,7 @@
 #include "../../JuceHeader.h"
 #include "../../Models/Project.h"
 #include "../../Models/RenderPlan.h"
-#include "../SynthesisEngineType.h"
+#include "../../Models/SynthesisEngineType.h"
 #include "../Vocoder.h"
 #include "PsolaSynthesizer.h"
 #include "PitchcoreSynthesizer.h"

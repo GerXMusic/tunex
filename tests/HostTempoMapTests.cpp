@@ -3,7 +3,7 @@
 // invalid data and the change-detection comparison.
 #include "TestAssert.h"
 
-#include "../Source/Audio/Engine/HostTempoMap.h"
+#include "../Source/Models/HostTempoMap.h"
 
 #include <cmath>
 #include <string>

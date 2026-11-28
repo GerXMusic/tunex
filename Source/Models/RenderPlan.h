@@ -3,7 +3,7 @@
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 #pragma once
 
-#include "../Audio/SynthesisEngineType.h"
+#include "SynthesisEngineType.h"
 #include "Project.h"
 
 #include <cstdint>

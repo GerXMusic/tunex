@@ -3,7 +3,7 @@
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 #pragma once
 
-#include "../Audio/Engine/HostTempoMap.h"
+#include "../Models/HostTempoMap.h"
 #include "../JuceHeader.h"
 #include <memory>
 

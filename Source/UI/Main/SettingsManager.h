@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../../Audio/PitchDetectorType.h"
-#include "../../Audio/SynthesisEngineType.h"
+#include "../../Models/SynthesisEngineType.h"
 #include "../../Audio/Vocoder.h"
 #include "../../JuceHeader.h"
 #include "ExportHelper.h"

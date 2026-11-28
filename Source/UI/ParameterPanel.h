@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../JuceHeader.h"
-#include "../Audio/SynthesisEngineType.h"
+#include "../Models/SynthesisEngineType.h"
 #include "../Models/Note.h"
 #include "../Models/Project.h"
 #include "../Undo/UndoActions.h"

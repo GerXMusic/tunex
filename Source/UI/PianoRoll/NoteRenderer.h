@@ -3,7 +3,7 @@
 #include <optional>
 
 #include "../../JuceHeader.h"
-#include "../../Audio/Synthesis/EngineBlocks.h"
+#include "../../Models/EngineBlocks.h"
 #include "../../Models/Project.h"
 #include "CoordinateMapper.h"
 #include "RegionNoteStyle.h"

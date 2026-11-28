@@ -1,7 +1,7 @@
 #pragma once
 
-#include "../../Models/Note.h"
-#include "../SynthesisEngineType.h"
+#include "Note.h"
+#include "SynthesisEngineType.h"
 
 #include <optional>
 #include <vector>

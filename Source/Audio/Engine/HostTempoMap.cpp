@@ -1,7 +1,7 @@
 // TuneX - Copyright (C) 2026 Keinoaza
 // Part of TuneX, a modified version of PitchNet. Licensed under the GNU
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
-#include "HostTempoMap.h"
+#include "../../Models/HostTempoMap.h"
 
 #include <algorithm>
 #include <cmath>

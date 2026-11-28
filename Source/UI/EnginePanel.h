@@ -2,7 +2,7 @@
 
 #include "../JuceHeader.h"
 #include "GuiTypes.h"
-#include "../Audio/SynthesisEngineType.h"
+#include "../Models/SynthesisEngineType.h"
 #include "../Models/Note.h"
 #include "../Utils/Localization.h"
 #include "../Utils/UI/Theme.h"

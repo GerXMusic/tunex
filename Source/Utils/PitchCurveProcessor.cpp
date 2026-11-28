@@ -3,7 +3,7 @@
 #include "CurveResampler.h"
 #include "PitchToolOperations.h"
 #include "AppLogger.h"
-#include "../Utils/Constants.h"
+#include "Constants.h"
 #include <algorithm>
 #include <cmath>
 

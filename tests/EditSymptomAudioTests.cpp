@@ -22,7 +22,7 @@
 //
 // Todos los tests comparan contra un render completo del estado final, como pide la Fase 1.
 
-#include "../Source/Audio/Synthesis/EngineBlocks.h"
+#include "../Source/Models/EngineBlocks.h"
 #include "../Source/Audio/Synthesis/IncrementalSynthesizer.h"
 #include "../Source/Models/Project.h"
 #include "../Source/Utils/Constants.h"

@@ -6,7 +6,7 @@
 // exercise the grouping itself, the silence probe, and the predicate the UI
 // will use to refuse a change, all without rendering a single sample.
 
-#include "../Source/Audio/Synthesis/EngineBlocks.h"
+#include "../Source/Models/EngineBlocks.h"
 #include "../Source/Models/Note.h"
 #include "../Source/Utils/Constants.h"
 #include "TestAssert.h"

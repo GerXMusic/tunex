@@ -4,7 +4,7 @@
 #pragma once
 
 #include "../Audio/EditorController.h"
-#include "../Audio/SynthesisEngineType.h"
+#include "../Models/SynthesisEngineType.h"
 
 #include <memory>
 

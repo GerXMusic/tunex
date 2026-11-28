@@ -2,7 +2,7 @@
 // schema 1 validation and project persistence (additive "midiGuides" key).
 #include "TestAssert.h"
 
-#include "../Source/Audio/IO/MidiGuideImporter.h"
+#include "../Source/Models/MidiGuideImporter.h"
 #include "../Source/Models/Project.h"
 #include "../Source/Models/ProjectSerializer.h"
 

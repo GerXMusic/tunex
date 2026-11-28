@@ -1,8 +1,8 @@
 #pragma once
 
 #include "../JuceHeader.h"
-#include "../Audio/Synthesis/EngineBlocks.h"
-#include "../Audio/Engine/HostTempoMap.h"
+#include "../Models/EngineBlocks.h"
+#include "../Models/HostTempoMap.h"
 #include "../Models/Project.h"
 #include "../Models/DocumentNoteSelection.h"
 #include "../Models/DocumentNoteBatch.h"

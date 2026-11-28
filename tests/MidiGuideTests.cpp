@@ -2,7 +2,7 @@
 // deterministic one-to-one matcher between audio notes and guide notes.
 #include "TestAssert.h"
 
-#include "../Source/Audio/Engine/HostTempoMap.h"
+#include "../Source/Models/HostTempoMap.h"
 #include "../Source/Models/MidiGuide.h"
 
 #include <cmath>

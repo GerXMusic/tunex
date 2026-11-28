@@ -7,7 +7,7 @@
 // cuando NO hay mapa usable (es el fallback constante).
 #include "TestAssert.h"
 
-#include "../Source/Audio/Engine/HostTempoMap.h"
+#include "../Source/Models/HostTempoMap.h"
 #include "../Source/Models/Project.h"
 #include "../Source/Models/ProjectSerializer.h"
 #include "../Source/UI/HostTimelineStatePolicy.h"

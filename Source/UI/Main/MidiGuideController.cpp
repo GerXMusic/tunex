@@ -8,8 +8,8 @@
 
 #include "../MainComponent.h"
 #include "../MidiGuideReveal.h"
-#include "../../Audio/Engine/HostTempoMap.h"
-#include "../../Audio/IO/MidiGuideImporter.h"
+#include "../../Models/HostTempoMap.h"
+#include "../../Models/MidiGuideImporter.h"
 #include "../../Models/GuideApplicationPlan.h"
 #include "../../Models/MidiGuideRegionScope.h"
 #include "../../Utils/Constants.h"

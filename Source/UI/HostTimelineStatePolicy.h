@@ -5,7 +5,7 @@
 
 #include <memory>
 
-#include "../Audio/Engine/HostTempoMap.h"
+#include "../Models/HostTempoMap.h"
 
 class Project;
 

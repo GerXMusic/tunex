@@ -14,7 +14,7 @@
 // en la peticion, se renderiza la copia y al terminar se devuelve el audio a la
 // copia viva del editor antes de llamar a finishBackendRender.
 #include "../Source/Audio/EditorController.h"
-#include "../Source/Audio/Synthesis/EngineBlocks.h"
+#include "../Source/Models/EngineBlocks.h"
 #include "../Source/Audio/Synthesis/IncrementalSynthesizer.h"
 #include "../Source/Models/Project.h"
 #include "../Source/UI/MainComponent.h"

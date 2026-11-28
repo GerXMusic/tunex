@@ -3,7 +3,7 @@
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 #include "MidiGuideLive.h"
 
-#include "../Audio/IO/MidiGuideImporter.h"
+#include "MidiGuideImporter.h"
 
 #include <algorithm>
 #include <cstring>

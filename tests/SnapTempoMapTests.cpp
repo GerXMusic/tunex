@@ -6,7 +6,7 @@
 // 3/4 solo coincide si la cuenta se hace en quarters.
 #include "TestAssert.h"
 
-#include "../Source/Audio/Engine/HostTempoMap.h"
+#include "../Source/Models/HostTempoMap.h"
 #include "../Source/UI/PianoRoll/TimelineGridSnap.h"
 
 #include <cmath>

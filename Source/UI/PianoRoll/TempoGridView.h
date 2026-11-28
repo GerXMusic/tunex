@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../Audio/Engine/HostTempoMap.h"
+#include "../../Models/HostTempoMap.h"
 
 #include <vector>
 

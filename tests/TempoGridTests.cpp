@@ -5,7 +5,7 @@
 // del marcador de tempo/compas las lineas no se mueven; despues si.
 #include "TestAssert.h"
 
-#include "../Source/Audio/Engine/HostTempoMap.h"
+#include "../Source/Models/HostTempoMap.h"
 #include "../Source/UI/PianoRoll/TempoGridView.h"
 
 #include <cmath>

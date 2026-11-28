@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../Audio/SynthesisEngineType.h"
+#include "../Models/SynthesisEngineType.h"
 #include "../JuceHeader.h"
 
 /**

@@ -1,4 +1,4 @@
-#include "../Audio/Synthesis/EngineBlocks.h"
+#include "EngineBlocks.h"
 #include "../Utils/Constants.h"
 #include "Project.h"
 #include "DocumentNoteSelection.h"

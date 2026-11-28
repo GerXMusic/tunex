@@ -12,7 +12,7 @@
 //   - T8: mover una frontera de timing dentro del silencio no cambia el motor
 //     ni el numero de bloques (el silencio se mide en coordenadas de fuente).
 
-#include "../Source/Audio/Synthesis/EngineBlocks.h"
+#include "../Source/Models/EngineBlocks.h"
 #include "../Source/Models/Project.h"
 #include "../Source/Utils/Constants.h"
 #include "../Source/Utils/PitchCurveProcessor.h"

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../../JuceHeader.h"
-#include "../../Audio/Engine/HostTempoMap.h"
+#include "../../Models/HostTempoMap.h"
 #include "../../Models/Project.h"
 #include "CoordinateMapper.h"
 

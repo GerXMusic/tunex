@@ -2,7 +2,7 @@
 
 #include <optional>
 
-#include "../Audio/SynthesisEngineType.h"
+#include "../Models/SynthesisEngineType.h"
 
 namespace pitchnet
 {
