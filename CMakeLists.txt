@@ -1,4 +1,4 @@
-﻿cmake_minimum_required(VERSION 3.22)
+cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS deployment target" FORCE)
 
 # Ship universal macOS binaries by default. A caller can still request a
@@ -575,6 +575,27 @@ endif()
 
 file(GLOB PLUGIN_SOURCES
     "Source/Plugin/PluginProcessor.cpp" "Source/Plugin/PluginProcessor.h"
+    "Source/Plugin/Audio/OutputStage.cpp"
+    "Source/Plugin/Audio/PreviewAudition.cpp"
+    "Source/Plugin/Capture/NonAraCapture.cpp"
+    "Source/Plugin/Render/PluginRenderBridge.cpp"
+    "Source/Plugin/State/ProjectStateSerializer.cpp"
+    "Source/Plugin/Ara/AraAnalysisQueue.cpp"
+    "Source/Plugin/Ara/AraProjectCoverage.h"
+    "Source/Plugin/Ara/AraRegionLifecycle.cpp"
+    "Source/Plugin/Ara/AraRegionProjectStore.cpp"
+    "Source/Plugin/Ara/AraRegionSpan.h"
+    "Source/Plugin/Ara/AraPlaybackRegionMix.cpp"
+    "Source/Plugin/Ara/AraRenderHelpers.cpp"
+    "Source/Plugin/Ara/AraRenderHelpers.h"
+    "Source/Plugin/Ara/DocumentLifecycle.cpp"
+    "Source/Plugin/Ara/DocumentPersistence.cpp"
+    "Source/Plugin/Ara/DocumentPreview.cpp"
+    "Source/Plugin/Ara/DocumentRegionAnalysis.cpp"
+    "Source/Plugin/Ara/PitchNetEditorRenderer.cpp"
+    "Source/Plugin/Ara/PitchNetEditorRenderer.h"
+    "Source/Plugin/Ara/PitchNetPlaybackRenderer.cpp"
+    "Source/Plugin/Ara/PitchNetPlaybackRenderer.h"
     "Source/Plugin/PluginEditor.cpp" "Source/Plugin/PluginEditor.h"
     "Source/Plugin/AAX_VARABinding.cpp"
     "Source/Plugin/ARADocumentController.cpp" "Source/Plugin/ARADocumentController.h"
