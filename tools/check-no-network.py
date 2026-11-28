@@ -10,9 +10,12 @@
 #   python tools/check-no-network.py                     # Source only, exit 0/1
 #   python tools/check-no-network.py --binary TuneX.vst3  # also scan the binary
 #
-# Source is matched case-insensitively. The binary only has to be free of the
-# vendor host name: the JUCE WinHTTP imports are reported as a warning, not a
-# failure, because the link itself is not changed in this batch.
+# Source is matched case-insensitively. In the binary the vendor host name is
+# only allowed inside the AGPL attribution text embedded from
+# THIRD_PARTY_NOTICES.txt (D-385): every occurrence outside those byte ranges
+# is a failure, so the notice is neither removed nor rewritten. The JUCE
+# WinHTTP imports are reported as a warning, not a failure, because the link
+# itself is not changed in this batch.
 
 import argparse
 import sys
@@ -24,6 +27,7 @@ WARNING_BINARY_TOKENS = ("winhttp",)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SOURCE_DIR = REPO_ROOT / "Source"
+NOTICES_FILE = REPO_ROOT / "THIRD_PARTY_NOTICES.txt"
 
 
 def find_source_hits(root: Path):
@@ -52,17 +56,46 @@ def find_source_hits(root: Path):
     return hits
 
 
-def scan_binary(path: Path):
+def find_offsets(data: bytes, needle: bytes):
+    offsets = []
+    if not needle:
+        return offsets
+    start = 0
+    while True:
+        index = data.find(needle, start)
+        if index < 0:
+            return offsets
+        offsets.append(index)
+        start = index + 1
+
+
+def find_notices_ranges(data: bytes, notices: bytes):
+    """Rangos [inicio, fin) con el texto del aviso legal tal cual se embebe."""
+    return [(offset, offset + len(notices))
+            for offset in find_offsets(data, notices)]
+
+
+def inside_ranges(offset: int, ranges) -> bool:
+    for start, end in ranges:
+        if start <= offset < end:
+            return True
+    return False
+
+
+def scan_binary(path: Path, notices: bytes):
     data = path.read_bytes().lower()
+    ranges = find_notices_ranges(data, notices.lower())
     failures = []
     warnings = []
     for token in FORBIDDEN_BINARY_TOKENS:
-        if token.encode("ascii") in data:
-            failures.append(token)
+        offsets = find_offsets(data, token.encode("ascii"))
+        outside = [offset for offset in offsets if not inside_ranges(offset, ranges)]
+        failures.append((token, offsets, outside))
     for token in WARNING_BINARY_TOKENS:
-        if token.encode("ascii") in data:
+        offsets = find_offsets(data, token.encode("ascii"))
+        if offsets:
             warnings.append(token)
-    return failures, warnings
+    return failures, warnings, ranges
 
 
 def main() -> int:
@@ -72,6 +105,9 @@ def main() -> int:
                         help="directorio Source a escanear (por defecto, el del repo)")
     parser.add_argument("--binary", type=Path, default=None,
                         help="binario a escanear, p. ej. TuneX.vst3")
+    parser.add_argument("--notices", type=Path, default=NOTICES_FILE,
+                        help="aviso legal embebido que se permite (por defecto, "
+                             "THIRD_PARTY_NOTICES.txt del repo)")
     arguments = parser.parse_args()
 
     status = 0
@@ -91,14 +127,34 @@ def main() -> int:
         if not arguments.binary.is_file():
             print("check-no-network: FALLO, no existe el binario %s" % arguments.binary)
             return 2
-        failures, warnings = scan_binary(arguments.binary)
+        if not arguments.notices.is_file():
+            print("check-no-network: FALLO, no existe el aviso legal %s"
+                  % arguments.notices)
+            return 2
+        notices = arguments.notices.read_bytes()
+        if not notices:
+            print("check-no-network: FALLO, el aviso legal %s está vacío"
+                  % arguments.notices)
+            return 2
+        failures, warnings, ranges = scan_binary(arguments.binary, notices)
         print("check-no-network: binario = %s" % arguments.binary)
-        if failures:
+        print("  aviso legal = %s (%d B), %d rango(s) embebido(s)"
+              % (arguments.notices, len(notices), len(ranges)))
+        for start, end in ranges:
+            print("    [%d, %d)" % (start, end))
+        failed = False
+        for token, offsets, outside in failures:
+            print("  '%s': %d dentro del aviso, %d fuera"
+                  % (token, len(offsets) - len(outside), len(outside)))
+            if outside:
+                failed = True
+                for offset in outside:
+                    print("    FALLO offset %d fuera del aviso legal" % offset)
+        if failed:
             status = 1
-            for token in failures:
-                print("  FALLO el binario contiene '%s'" % token)
+            print("check-no-network: el binario tiene una ruta de red fuera del aviso legal")
         else:
-            print("check-no-network: binario sin 'sessionloops'")
+            print("check-no-network: binario sin ruta de red fuera del aviso legal")
         for token in warnings:
             print("  AVISO el binario importa '%s' (JUCE; no se cambia el enlace en esta tanda)"
                   % token)
