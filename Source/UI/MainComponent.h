@@ -932,6 +932,13 @@ private:
   // child components refresh themselves through their own watchers.
   void refreshLocalisedText();
 
+  // U3 (D-397): the constructor body split into three contiguous ranges, called
+  // in the order the original had them. Definitions live in
+  // MainComponentSetup.cpp, MainComponentState.cpp and MainComponentWiring.cpp.
+  void constructSetupInferenceAndAudio();
+  void constructInitialUiState();
+  void constructWireCallbacks();
+
   // Declared last so it is torn down before what it refreshes.
   LocalisationWatcher languageWatcher{[this] { refreshLocalisedText(); }};
 

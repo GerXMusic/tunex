@@ -40,9 +40,9 @@ ciclo que se rompió es `Utils ↔ Models`.
 
 **Edición (gesto → render):**
 `UI` (piano roll / inspector) → `Undo` (`Undo/*Action.h`) → `Project` →
-`MainComponent::markRenderDirty()` (`UI/MainComponent.cpp:5054`) →
+`MainComponent::markRenderDirty()` (`UI/MainComponent.cpp:1464`) →
 `DeferredRenderQueue` → `serviceEditRender()` / cadena de flush
-(`MainComponent.cpp:5085` y `5277`) → `IncrementalSynthesizer` → publish.
+(`MainComponent.cpp:1473` y `1515`) → `IncrementalSynthesizer` → publish.
 
 ## Dónde buscar si falla…
 
@@ -111,7 +111,7 @@ Los diez que hay que conocer:
 | Archivo | Por qué |
 |---|---|
 | `Main.cpp` | entrada de la app de escritorio; crea la ventana y el `MainComponent` |
-| `UI/MainComponent.{h,cpp}` | cáscara del editor: comandos, proyecto activo, scheduler de la UI |
+| `UI/MainComponent.{h,cpp}` | cáscara del editor: comandos, proyecto activo, scheduler de la UI; el constructor reparte su cuerpo en `MainComponentSetup.cpp`, `MainComponentState.cpp` y `MainComponentWiring.cpp` (D-397) |
 | `UI/PianoRollComponent.{h,cpp}` | piano roll: dibujo, ratón, herramientas y estados |
 | `Plugin/PluginProcessor.{h,cpp}` | `AudioProcessor` VST3/ARA, estado, regiones, captura |
 | `Plugin/ARADocumentController.{h,cpp}` | documento ARA: ciclo de vida, callback de audio, publicación |

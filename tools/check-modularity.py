@@ -31,13 +31,14 @@ SOURCE_DIR = REPO_ROOT / "Source"
 SIZE_LIMIT = 1000
 
 # Baseline measured 2026-11-28 at the close of T5 (D-390), tightened in V4
-# (D-396) after the V2 extraction of the render chain. Exact values, not
-# rounded: the ratchet is "never more than today".
+# (D-396) after the V2 extraction of the render chain and in U3 (D-397) after
+# the constructor split. Exact values, not rounded: the ratchet is "never more
+# than today".
 RATCHET = {
-    "UI/MainComponent.cpp": 4963,
+    "UI/MainComponent.cpp": 2567,
     "Audio/Synthesis/IncrementalSynthesizer.cpp": 2796,
     "UI/PianoRollComponent.cpp": 2315,
-    "Plugin/PluginEditor.cpp": 2117,
+    "Plugin/PluginEditor.cpp": 1713,
     "Audio/EditorController.cpp": 1387,
     "UI/ParameterPanel.cpp": 1474,
     "UI/SettingsComponent.cpp": 1448,

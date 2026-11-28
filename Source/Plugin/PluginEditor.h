@@ -12,6 +12,17 @@
 #include <vector>
 #include "PluginProcessor.h"
 
+// How often the Regions card re-reads the host's region list. Shared by
+// PluginEditor.cpp and Plugin/AraModeSetup.cpp (D-397).
+constexpr int kRegionListRefreshHz = 8;
+
+#if JucePlugin_Enable_ARA
+// Session-local identity of a track (region sequence) for the track list.
+// Never stored; resolved by re-walking the document's live sequences.
+// Defined in PluginEditor.cpp; used by AraModeSetup.cpp (D-397).
+juce::String araTrackKey(juce::ARARegionSequence* sequence);
+#endif
+
 class PitchNetAudioProcessorEditor : public juce::AudioProcessorEditor
     , private juce::Timer
 #if JucePlugin_Enable_ARA
