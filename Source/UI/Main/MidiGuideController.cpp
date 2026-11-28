@@ -1,0 +1,649 @@
+// TuneX - Copyright (C) 2026 Keinoaza
+// Part of TuneX, a modified version of PitchNet. Licensed under the GNU
+// Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
+// MIDI guides, extracted from MainComponent.cpp without changing the store,
+// the apply scope, the hashes or any JSON key.
+
+#include "MidiGuideController.h"
+
+#include "../MainComponent.h"
+#include "../MidiGuideReveal.h"
+#include "../../Audio/Engine/HostTempoMap.h"
+#include "../../Audio/IO/MidiGuideImporter.h"
+#include "../../Models/GuideApplicationPlan.h"
+#include "../../Models/MidiGuideRegionScope.h"
+#include "../../Utils/Constants.h"
+#include "../../Utils/Localization.h"
+#include "../../Utils/NotePitch.h"
+#include "../../Utils/PitchCurveProcessor.h"
+#include "../../Utils/PlatformPaths.h"
+
+// The tempo map the guide math must use: the host's when ARA published a real
+// one, otherwise the constant fallback the editor already shows.
+const HostTempoMap &activeTempoMapForGuide(
+    const std::shared_ptr<const HostTempoMap> &hostTempoMap,
+    const HostTempoMap &fallback)
+{
+  return (hostTempoMap != nullptr && hostTempoMap->isValid()) ? *hostTempoMap
+                                                              : fallback;
+}
+
+void MidiGuideController::importMidiGuideFromFile()
+{
+  if (owner.midiGuideFileChooser == nullptr)
+    owner.midiGuideFileChooser = std::make_unique<juce::FileChooser>(
+        TR("midi.import"), juce::File(), "*.mid;*.midi");
+
+  owner.midiGuideFileChooser->launchAsync(
+      juce::FileBrowserComponent::openMode |
+          juce::FileBrowserComponent::canSelectFiles,
+      [&owner = owner](const juce::FileChooser &chooser)
+      {
+        const auto file = chooser.getResult();
+        if (!file.existsAsFile())
+          return;
+
+        const auto imported = MidiGuideImporter::importMidiFile(file);
+        if (!imported.ok)
+        {
+          owner.midiGuidePanel.setStatusText(imported.error);
+          return;
+        }
+
+        // R5b/D-356: the guide is the document's; storing it needs no active
+        // Project. The compatibility cache is written when one is open.
+        owner.selectedMidiGuide = owner.midiGuideStore->upsert(imported.source, "file");
+        owner.writeMidiGuideCompatCache();
+
+        juce::String status;
+        status << imported.source.notes.size() << " notes";
+        if (imported.droppedNotes > 0)
+          status << " (" << imported.droppedNotes << " dropped)";
+        owner.midiGuidePanel.setStatusText(status);
+
+        owner.refreshMidiGuideUi();
+      });
+}
+
+void MidiGuideController::removeSelectedMidiGuide()
+{
+  if (!owner.midiGuideStore->removeAt(owner.selectedMidiGuide))
+    return;
+
+  owner.selectedMidiGuide = owner.midiGuideStore->empty()
+                          ? -1
+                          : juce::jmin(owner.selectedMidiGuide,
+                                       owner.midiGuideStore->size() - 1);
+  owner.writeMidiGuideCompatCache();
+  owner.midiGuidePanel.setStatusText({});
+  owner.refreshMidiGuideUi();
+}
+
+void MidiGuideController::setMidiGuideSelected(int index)
+{
+  if (index == owner.selectedMidiGuide)
+    return;
+  owner.selectedMidiGuide = index;
+  owner.refreshMidiGuideUi();
+}
+
+void MidiGuideController::setMidiGuideGhostsVisible(bool visible)
+{
+  if (owner.showMidiGuideGhosts == visible)
+    return;
+  owner.showMidiGuideGhosts = visible;
+  owner.refreshMidiGuideUi();
+}
+
+void MidiGuideController::revealMidiGuideInView()
+{
+  if (auto *project = owner.getProject())
+    revealMidiGuideInView(*project);
+}
+
+void MidiGuideController::revealMidiGuideInView(Project &project)
+{
+  // V4c-b: la guia sale de su modelo (span guardado en owner.refreshMidiGuideUi), no
+  // de la capa de fantasmas: con el tick apagado esa capa esta vacia por
+  // diseno y el boton tiene que funcionar igual. La capa queda solo de respaldo.
+  double guideHostStart = 0.0;
+  double guideHostEnd = 0.0;
+  float guidePitchMin = 0.0f;
+  float guidePitchMax = 0.0f;
+  if (owner.hasMidiGuideSpan)
+  {
+    guideHostStart = owner.midiGuideHostStart;
+    guideHostEnd = owner.midiGuideHostEnd;
+    guidePitchMin = owner.midiGuidePitchMin;
+    guidePitchMax = owner.midiGuidePitchMax;
+  }
+  else
+  {
+    const auto &layer = owner.pianoRoll.getMidiGuideGhosts();
+    if (layer.empty())
+      return;
+    guideHostStart = layer.firstHostSeconds();
+    guideHostEnd = layer.lastHostSeconds();
+    const auto layerPitch = owner.pianoRoll.getMidiGuideGhostPitchRange();
+    if (layerPitch.first > layerPitch.second)
+      return;
+    guidePitchMin = layerPitch.first;
+    guidePitchMax = layerPitch.second;
+  }
+
+  const auto visible = owner.pianoRoll.getVisibleProjectRange();
+
+  float activeMin = std::numeric_limits<float>::max();
+  float activeMax = std::numeric_limits<float>::lowest();
+  for (const auto &note : project.getNotes())
+  {
+    if (note.isRest())
+      continue;
+    const float midi = note.getAdjustedMidiNote();
+    if (!std::isfinite(midi))
+      continue;
+    activeMin = std::min(activeMin, midi);
+    activeMax = std::max(activeMax, midi);
+  }
+
+  MidiGuideRevealInput input;
+  input.hasGuide = true;
+  input.guideStartSeconds = owner.pianoRoll.timelineToProject(guideHostStart);
+  input.guideEndSeconds = owner.pianoRoll.timelineToProject(guideHostEnd);
+  input.guidePitchMin = guidePitchMin;
+  input.guidePitchMax = guidePitchMax;
+  input.hasActiveNotes = activeMin <= activeMax;
+  input.activePitchMin = activeMin;
+  input.activePitchMax = activeMax;
+  input.visibleStartSeconds = visible.first;
+  input.visibleEndSeconds = visible.second;
+  input.pixelsPerSecond = static_cast<double>(owner.pianoRoll.getPixelsPerSecond());
+  input.timelineStartSeconds = owner.pianoRoll.getTimelineStart();
+  input.timelineEndSeconds = owner.pianoRoll.getTimelineDuration();
+
+  const auto plan = computeMidiGuideRevealPlan(input);
+  if (!plan.hasGuide)
+    return;
+
+  // V4c-c: leave the last plan visible to guide_debug before applying it.
+  ++owner.midiGuideRevealCount;
+  owner.midiGuideRevealFromModel = owner.hasMidiGuideSpan;
+  owner.midiGuideRevealScrollRequested = plan.scrollRequested;
+  owner.midiGuideRevealScrollX = plan.scrollX;
+  owner.midiGuideRevealPitchMin = plan.pitchMin;
+  owner.midiGuideRevealPitchMax = plan.pitchMax;
+
+  // "Ver guia" implica verla: si los fantasmas estan ocultos, se muestran. Es
+  // un efecto de ida (no un toggle) y es estado de la vista, no del proyecto.
+  // Se hace despues de calcular el plan, con el span ya leido del modelo.
+  if (!owner.showMidiGuideGhosts)
+    setMidiGuideGhostsVisible(true);
+
+  // Solo la vista: zoom horizontal intacto (solo se mueve scrollX), vertical
+  // ajustado con el setter publico. Nada del proyecto cambia. El semitono de
+  // arriba es el mismo margen que usa fitAnalyzedPitchRangeToView y evita que
+  // el borde redondeado deje fuera los fantasmas del pitch maximo.
+  if (plan.scrollRequested)
+  {
+    owner.pianoRoll.setScrollX(plan.scrollX);
+    if (owner.pianoRoll.onScrollChanged)
+      owner.pianoRoll.onScrollChanged(owner.pianoRoll.getScrollX());
+  }
+  owner.pianoRoll.fitPitchRangeToView(plan.pitchMin, plan.pitchMax + 1.0f);
+  owner.pianoRoll.repaint();
+}
+
+void MidiGuideController::syncLiveMidiGuides()
+{
+  const auto liveDirectory = PlatformPaths::getConfigDirectory()
+                                 .getChildFile("guides")
+                                 .getChildFile("live");
+  // R10/D-363: one scan with an mtime+size cache; the store replaces by content
+  // hash and, when the folder exists (the scan is authoritative), drops the
+  // live guides whose file disappeared.
+  auto scan = owner.liveGuideScanner.scan(liveDirectory);
+
+  // R5b/D-356: the live files feed the DOCUMENT store. Before this, the sync
+  // wrote into the active item's Project, so with item 2 selected it produced
+  // guides=0 until the item that held them was active again (measured in R5).
+  if (owner.midiGuideStore->syncLive(scan.guides, scan.directoryExists))
+  {
+    if (owner.selectedMidiGuide < 0 && !owner.midiGuideStore->empty())
+      owner.selectedMidiGuide = 0;
+    // Materialized on purpose: the render never reads the live file (D-311).
+    // The per-modification copy is only the compatibility cache now.
+    owner.writeMidiGuideCompatCache();
+    owner.refreshMidiGuideUi();
+  }
+
+  if (scan.rejected > 0)
+    owner.midiGuidePanel.setStatusText(juce::String(scan.rejected) +
+                                 " guide(s) rejected");
+}
+
+void MidiGuideController::importLegacyMidiGuides()
+{
+  // One-time migration of the old per-Project "midiGuides" (D-311 keeps being
+  // written as a compatibility cache). Every Project of the document is asked,
+  // not just the active one: the guide may live in the archive of an item that
+  // is not selected. The store ignores a Project it already imported, so a
+  // removed guide never comes back from a stale cache.
+  bool adopted = false;
+  if (owner.documentNoteIndex != nullptr)
+  {
+    for (const auto &region : owner.documentNoteIndex->regions)
+      if (region.project != nullptr)
+        adopted = owner.midiGuideStore->importFromProject(*region.project) || adopted;
+  }
+  if (auto *project = owner.getProject())
+    adopted = owner.midiGuideStore->importFromProject(*project) || adopted;
+
+  if (adopted && owner.selectedMidiGuide < 0)
+    owner.selectedMidiGuide = 0;
+}
+
+void MidiGuideController::writeMidiGuideCompatCache()
+{
+  // The document's guides are the truth; the Project copies keep the old JSON
+  // readable (R7 owns real persistence). Every live Project of the document is
+  // written, so whichever item is archived on save carries them.
+  std::vector<Project *> projects;
+  if (owner.documentNoteIndex != nullptr)
+    for (const auto &region : owner.documentNoteIndex->regions)
+      if (region.project != nullptr)
+        projects.push_back(region.project);
+  if (auto *project = owner.getProject())
+    projects.push_back(project);
+  owner.midiGuideStore->writeCompatCache(projects);
+}
+
+void MidiGuideController::setMidiGuideStore(DocumentMidiGuideStore *store)
+{
+  // R5d (D-358): the document owns the guides. Attaching its store shows what
+  // it already holds (the 111 ghosts survive an editor close/reopen in the same
+  // process) without asking for a new sync; detaching falls back to the local
+  // store so no view keeps reading a store whose document is gone.
+  DocumentMidiGuideStore *next = store != nullptr ? store : &owner.localMidiGuideStore;
+  if (next != owner.midiGuideStore)
+    owner.selectedMidiGuide = -1; // the list is the document's, not the old view's
+  owner.midiGuideStore = next;
+  owner.refreshMidiGuideUi();
+}
+
+void MidiGuideController::midiGuidesChanged()
+{
+  // V3/D-374: the store is the truth and the view only reads it. Refreshing on
+  // demand separates "not in view" (time/height) from "not loaded": opening the
+  // panel no longer owns the only refresh, and a late setDocumentKey reaches
+  // the canvas without a new live sync.
+  owner.refreshMidiGuideUi();
+}
+
+void MidiGuideController::refreshMidiGuideUi()
+{
+  // R5b/D-356: everything here comes from the document store, so neither the
+  // list nor the ghosts disappear when the active item changes.
+  owner.documentMidiGuides = owner.midiGuideStore->publish();
+
+  juce::StringArray labels;
+  juce::StringArray ids;
+  if (owner.documentMidiGuides != nullptr)
+  {
+    for (const auto &ref : owner.documentMidiGuides->guides)
+    {
+      juce::String label =
+          ref.label.isEmpty() ? juce::String("MIDI") : ref.label;
+      label << "  Â·  " << ref.notes;
+      labels.add(label);
+      ids.add(ref.id);
+    }
+    if (!owner.documentMidiGuides->empty() && owner.selectedMidiGuide < 0)
+      owner.selectedMidiGuide = 0;
+    if (owner.selectedMidiGuide >= owner.documentMidiGuides->guideCount())
+      owner.selectedMidiGuide = owner.documentMidiGuides->empty()
+                              ? -1
+                              : owner.documentMidiGuides->guideCount() - 1;
+  }
+  else
+  {
+    owner.selectedMidiGuide = -1;
+  }
+
+  owner.midiGuidePanel.setGuides(labels, ids, owner.selectedMidiGuide);
+  owner.midiGuidePanel.setGhostsVisible(owner.showMidiGuideGhosts);
+
+  std::vector<PianoRollComponent::MidiGuideGhost> ghosts;
+  owner.hasMidiGuideSpan = false;
+  const auto *guide = owner.documentMidiGuides != nullptr
+                          ? owner.documentMidiGuides->guideAt(owner.selectedMidiGuide)
+                          : nullptr;
+  if (guide != nullptr)
+  {
+    // R10/D-363: coverage (notes + host span), last update and the "changed
+    // since you applied it" warning. The hash the user applied is remembered
+    // by the editor, so a guide that was never applied never warns.
+    const HostTempoMap fallback = HostTempoMap::constant(
+        owner.cachedHostTempoBpm, owner.cachedHostBeatNumerator, owner.cachedHostBeatDenominator);
+    const auto &tempo = activeTempoMapForGuide(owner.hostTempoMap, fallback);
+    const auto status = midiGuideLive::statusFor(
+        *guide, tempo, owner.lastAppliedMidiGuideHash);
+
+    juce::String details = TR("midi.details");
+    details = details.replace("%1", juce::String(status.notes));
+    details = details.replace("%2", juce::String(status.hostStartSeconds, 3));
+    details = details.replace("%3", juce::String(status.hostEndSeconds, 3));
+    details = details.replace(
+        "%4",
+        status.updatedAt.isNotEmpty() ? status.updatedAt : juce::String("-"));
+    if (status.changedSinceApply)
+      details << "\n" << TR("midi.changed_since_apply");
+    owner.midiGuidePanel.setGuideDetails(details);
+
+    // V4c-b: the span comes from the guide model, not from the ghost layer,
+    // so the "Show guide" button works with the ghosts tick on or off.
+    const auto guideGhosts = midiGuideGhostsFor(*guide, tempo);
+    if (!guideGhosts.empty())
+    {
+      owner.hasMidiGuideSpan = true;
+      owner.midiGuideHostStart = guideGhosts.front().startHostSeconds;
+      owner.midiGuideHostEnd = guideGhosts.front().endHostSeconds;
+      owner.midiGuidePitchMin = guideGhosts.front().pitch;
+      owner.midiGuidePitchMax = guideGhosts.front().pitch;
+      for (const auto &ghost : guideGhosts)
+      {
+        owner.midiGuideHostStart = std::min(owner.midiGuideHostStart, ghost.startHostSeconds);
+        owner.midiGuideHostEnd = std::max(owner.midiGuideHostEnd, ghost.endHostSeconds);
+        owner.midiGuidePitchMin = std::min(owner.midiGuidePitchMin, ghost.pitch);
+        owner.midiGuidePitchMax = std::max(owner.midiGuidePitchMax, ghost.pitch);
+      }
+    }
+
+    if (owner.showMidiGuideGhosts)
+      ghosts = guideGhosts;
+  }
+  else
+  {
+    owner.midiGuidePanel.setGuideDetails({});
+  }
+  owner.pianoRoll.setMidiGuideGhosts(std::move(ghosts));
+
+  // R7 (D-360): a sidecar that was rejected (corrupt, or another project's)
+  // falls back to the Project copy; the rejection is shown once, here, where
+  // the list is drawn, and the load itself keeps going.
+  const auto warning = owner.midiGuideStore->takePersistenceWarning();
+  if (warning.isNotEmpty())
+    owner.midiGuidePanel.setStatusText(warning);
+}
+
+void MidiGuideController::applyMidiGuide()
+{
+  // R9 (D-362): Apply is SCOPE=A by default: the guide belongs to the track, so
+  // the button applies to every item of the track. R1's active-item behaviour is
+  // still reachable through the local channel with scope="active".
+  owner.applyMidiGuideWithScope("track");
+}
+
+juce::var
+MidiGuideController::applyMidiGuideWithScope(const juce::String &requestedScope)
+{
+  const juce::String scope = requestedScope == "active" ? "active" : "track";
+
+  // Published by the local channel: what was applied, what was skipped and by
+  // which reason, the undo step's name and the items that were touched.
+  auto *reportObject = new juce::DynamicObject();
+  reportObject->setProperty("scope", scope);
+  reportObject->setProperty("matched", 0);
+  reportObject->setProperty("changed", 0);
+  auto *skipped = new juce::DynamicObject();
+  skipped->setProperty("no_item", 0);
+  skipped->setProperty("not_analyzed", 0);
+  skipped->setProperty("different_source", 0);
+  skipped->setProperty("no_match", 0);
+  reportObject->setProperty("skipped", juce::var(skipped));
+  reportObject->setProperty("undo_name", juce::String());
+  reportObject->setProperty("items", juce::var(juce::Array<juce::var>()));
+  reportObject->setProperty("render_path_missing", false);
+  juce::var report(reportObject);
+
+  auto *project = owner.getProject();
+  if (project == nullptr)
+    return report;
+
+  // R5b/D-356: the guide is the document's; the store is the only read path.
+  const auto *guide = owner.midiGuideStore->at(owner.selectedMidiGuide);
+  if (guide == nullptr)
+  {
+    owner.midiGuidePanel.setStatusText(TR("midi.empty"));
+    return report;
+  }
+  if (guide->notes.empty())
+    return report;
+
+  const HostTempoMap fallback = HostTempoMap::constant(
+      owner.cachedHostTempoBpm, owner.cachedHostBeatNumerator, owner.cachedHostBeatDenominator);
+  const auto &tempo = activeTempoMapForGuide(owner.hostTempoMap, fallback);
+
+  if (scope == "active")
+  {
+    // R1/D-313: unchanged. The source window is the ARA playback region this
+    // project holds; the host window is that interval on the timeline, where
+    // the guide slots live.
+    const auto windows =
+        midiGuideScopeWindowsFor(*project, owner.pianoRoll.projectToTimeline(0.0));
+    auto plan = planMidiGuideScope(*project, *guide, tempo, windows, SAMPLE_RATE,
+                                   HOP_SIZE);
+
+    const int skippedOutside =
+        !windows.valid ? 0
+                       : static_cast<int>(plan.report.guideNotes) -
+                             static_cast<int>(plan.slots.size());
+    skipped->setProperty("no_item", skippedOutside);
+
+    if (windows.valid && plan.slots.empty())
+    {
+      // Nothing to match inside the active item: say so and touch nothing, so
+      // the audio is not marked dirty for a no-op. R5b/D-356: the two windows
+      // are named, not crossed: %1-%2 are the GUIDE's host span, %3-%4 the
+      // active item's host span (its source window is the same interval minus
+      // the offset, so it is not repeated here).
+      juce::String outside = TR("midi.outside_item");
+      outside = outside.replace(
+          "%1", juce::String(plan.report.guideHostStartSeconds, 3));
+      outside = outside.replace(
+          "%2", juce::String(plan.report.guideHostEndSeconds, 3));
+      outside = outside.replace(
+          "%3", juce::String(windows.hostStartSeconds(), 3));
+      outside = outside.replace("%4",
+                                juce::String(windows.hostEndSeconds(), 3));
+      owner.midiGuidePanel.setStatusText(outside);
+      return report;
+    }
+
+    auto &notes = project->getNotes();
+    const auto &changes = plan.changes;
+
+    int matched = 0;
+    int changed = 0;
+    if (!changes.empty())
+    {
+      std::vector<Note *> targetNotes;
+      std::vector<float> oldMidis, newMidis, oldSources, newSources;
+      targetNotes.reserve(changes.size());
+
+      for (const auto &change : changes)
+      {
+        auto &note = notes[static_cast<size_t>(change.noteIndex)];
+
+        const float oldMidi = note.getMidiNote();
+        const float oldSource = note.getLastNonMacroMidiNote();
+        const float target = static_cast<float>(change.targetPitch);
+        // D-312: only the centre moves. sourceAfterEdit keeps the Correct Pitch
+        // reference consistent, exactly like a drag; deltaPitch and pitchOffset
+        // are never touched here.
+        const float newSource = NotePitch::sourceAfterEdit(
+            *project, note, oldSource, oldMidi, target);
+
+        targetNotes.push_back(&note);
+        oldMidis.push_back(oldMidi);
+        newMidis.push_back(target);
+        oldSources.push_back(oldSource);
+        newSources.push_back(newSource);
+        if (std::abs(target - oldMidi) > 1.0e-4f)
+          ++changed;
+      }
+
+      matched = static_cast<int>(targetNotes.size());
+      const juce::String undoName = juce::String(TR("midi.apply")) + " MIDI";
+      auto action = std::make_unique<MidiGuideApplyAction>(
+          std::move(targetNotes), std::move(oldMidis), std::move(newMidis),
+          std::move(oldSources), std::move(newSources),
+          [&owner = owner](const std::vector<Note *> &)
+          {
+            // D-285: moving the centres without rebuilding the base leaves the
+            // white curve at the old pitch (measured: 4,4 st of disagreement
+            // after one apply). undoing a guide has to rebuild it too, so it
+            // lives in the action's callback, not in the commit path.
+            if (auto *changedProject = owner.getProject())
+              PitchCurveProcessor::rebuildBaseFromNotes(*changedProject);
+            owner.pianoRoll.repaint();
+            owner.pianoRollView.repaint();
+          },
+          undoName);
+      action->redo();
+      if (owner.undoManager)
+        owner.undoManager->addAction(std::move(action));
+
+      owner.markRenderDirty();
+      owner.notifyProjectDataChanged();
+      // D-247: every path that marks the audio dirty must ask for the render.
+      if (owner.isPluginMode() && owner.onPitchEditFinished)
+        owner.onPitchEditFinished();
+
+      reportObject->setProperty("undo_name", undoName);
+    }
+
+    reportObject->setProperty("matched", matched);
+    reportObject->setProperty("changed", changed);
+    // The edit layer of the active item, if the document index knows it.
+    juce::Array<juce::var> items;
+    if (owner.documentNoteIndex != nullptr)
+      for (const auto &region : owner.documentNoteIndex->regions)
+        if (region.project == project)
+        {
+          items.add(region.modificationKey);
+          break;
+        }
+    reportObject->setProperty("items", juce::var(items));
+
+    juce::String status;
+    status << matched << "/" << static_cast<int>(plan.audio.size()) << " "
+           << (matched == 1 ? "note" : "notes");
+    owner.midiGuidePanel.setStatusText(status);
+    // R10/D-363: the guide is now the one that was applied; the panel's
+    // "changed since applied" warning clears until the live file changes.
+    owner.lastAppliedMidiGuideHash = midiGuideLive::contentHash(*guide);
+    owner.refreshMidiGuideUi();
+    return report;
+  }
+
+  // SCOPE=A (D-361/D-362): every item of the track, whatever source it shows.
+  // The index is the document's own enumeration; in clip mode (no index) the
+  // one project this instance holds is the whole track.
+  std::vector<GuideApplicationRegion> regions;
+  if (owner.documentNoteIndex != nullptr)
+  {
+    regions.reserve(owner.documentNoteIndex->regions.size());
+    for (const auto &region : owner.documentNoteIndex->regions)
+    {
+      GuideApplicationRegion entry;
+      entry.modificationKey = region.modificationKey;
+      entry.sourceKey = region.sourceKey;
+      entry.hostStartSeconds = region.hostStartSeconds;
+      entry.hostEndSeconds = region.hostEndSeconds;
+      entry.sourceStartSeconds = region.sourceStartSeconds;
+      entry.sourceEndSeconds = region.sourceEndSeconds;
+      entry.offsetSeconds = region.offsetSeconds;
+      entry.project = region.project;
+      regions.push_back(entry);
+    }
+  }
+  if (regions.empty())
+  {
+    GuideApplicationRegion entry;
+    entry.modificationKey = "active";
+    const auto windows =
+        midiGuideScopeWindowsFor(*project, owner.pianoRoll.projectToTimeline(0.0));
+    if (windows.valid)
+    {
+      entry.hostStartSeconds = windows.hostStartSeconds();
+      entry.hostEndSeconds = windows.hostEndSeconds();
+      entry.sourceStartSeconds = windows.sourceStartSeconds;
+      entry.sourceEndSeconds = windows.sourceEndSeconds;
+      entry.offsetSeconds = windows.offsetSeconds;
+    }
+    else
+    {
+      // No ARA window: the guide resolves against the whole project, which is
+      // what R1 does when its windows are invalid.
+      entry.hostStartSeconds = -1.0e9;
+      entry.hostEndSeconds = 1.0e9;
+      entry.offsetSeconds = 0.0;
+    }
+    entry.project = project;
+    regions.push_back(entry);
+  }
+
+  MidiGuideSampling sampling;
+  sampling.sampleRate = SAMPLE_RATE;
+  sampling.hopSize = HOP_SIZE;
+  const auto plan = planGuideApplication(*guide, tempo, regions, sampling);
+
+  const juce::String undoName = TR("midi.undo_track");
+  auto result = owner.pianoRoll.applyMidiGuidePlanToTrack(plan, undoName);
+
+  reportObject->setProperty("matched", result.matchedNotes);
+  reportObject->setProperty("changed", result.changedNotes);
+  skipped->setProperty("no_item", result.skippedNoItem);
+  skipped->setProperty("not_analyzed", result.skippedNotAnalyzed);
+  skipped->setProperty("different_source", result.skippedDifferentSource);
+  skipped->setProperty("no_match", result.skippedNoMatch);
+  reportObject->setProperty("undo_name", result.undoName);
+  reportObject->setProperty("render_path_missing", result.renderPathMissing);
+  juce::Array<juce::var> touched;
+  for (const auto &key : result.modificationKeys)
+    touched.add(key);
+  reportObject->setProperty("items", juce::var(touched));
+
+  juce::String status;
+  if (result.renderPathMissing)
+  {
+    status = TR("midi.track_render_missing");
+  }
+  else if (result.changedNotes == 0)
+  {
+    status = TR("midi.track_nothing");
+    status = status.replace("%1", juce::String(result.skippedNoItem));
+    status = status.replace("%2", juce::String(result.skippedNotAnalyzed));
+    status = status.replace("%3", juce::String(result.skippedDifferentSource));
+    status = status.replace("%4", juce::String(result.skippedNoMatch));
+  }
+  else
+  {
+    status = TR("midi.track_applied");
+    status = status.replace("%1", juce::String(result.matchedNotes));
+    status = status.replace("%2", juce::String(result.changedNotes));
+    status = status.replace(
+        "%3", juce::String(static_cast<int>(result.modificationKeys.size())));
+    status = status.replace("%4", juce::String(result.skippedNoItem));
+    status = status.replace("%5", juce::String(result.skippedNotAnalyzed));
+    status = status.replace("%6", juce::String(result.skippedDifferentSource));
+    status = status.replace("%7", juce::String(result.skippedNoMatch));
+  }
+  owner.midiGuidePanel.setStatusText(status);
+  // R10/D-363: apply marks this guide as the applied one; changing the live
+  // file afterwards is what raises the warning, not the apply itself.
+  owner.lastAppliedMidiGuideHash = midiGuideLive::contentHash(*guide);
+  owner.refreshMidiGuideUi();
+  return report;
+}
+

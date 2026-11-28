@@ -351,6 +351,8 @@ private:
   friend class ProjectLifecycleController;
   // Host audio, timeline and transport live in Main/HostTransportController.
   friend class HostTransportController;
+  // MIDI guides live in Main/MidiGuideController.
+  friend class MidiGuideController;
   // R9 (D-362): Apply with an explicit scope ("track" = SCOPE=A, the default;
   // "active" = R1). Returns the JSON report the local channel publishes.
   juce::var applyMidiGuideWithScope(const juce::String &scope);
