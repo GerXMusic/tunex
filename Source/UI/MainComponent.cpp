@@ -1567,1616 +1567,1761 @@ void MainComponent::pollMcpControl()
     response->setProperty("ok", false);
 
     const auto command = request.getProperty("command", "").toString();
-    // V1 (guia MIDI): the view block guide_debug and view_set both publish.
-    // Read-only: it describes the window the canvas is showing, so the probe
-    // can tell "not in view" from "not painted" from "not in the store".
-    const auto writeViewReport = [this](juce::DynamicObject &out) {
-      const auto range = pianoRoll.getVisibleProjectRange();
-      const auto &ghosts = pianoRoll.getMidiGuideGhosts();
-      const double offset = pianoRoll.projectToTimeline(0.0);
-      const double pitchPps =
-          std::max(1.0, static_cast<double>(pianoRoll.getPixelsPerSemitone()));
-      const double pitchTop =
-          static_cast<double>(MAX_MIDI_NOTE) -
-          pianoRoll.getScrollY() / pitchPps;
-      const double pitchBottom =
-          static_cast<double>(MAX_MIDI_NOTE) -
-          (pianoRoll.getScrollY() +
-           static_cast<double>(pianoRoll.getVisibleContentHeight())) /
-              pitchPps;
-      double ghostPitchMin = 0.0;
-      double ghostPitchMax = 0.0;
-      if (!ghosts.empty())
-      {
-        ghostPitchMin = ghosts.all().front().pitch;
-        ghostPitchMax = ghosts.all().front().pitch;
-        for (const auto &ghost : ghosts.all())
-        {
-          ghostPitchMin = std::min(ghostPitchMin,
-                                   static_cast<double>(ghost.pitch));
-          ghostPitchMax = std::max(ghostPitchMax,
-                                   static_cast<double>(ghost.pitch));
-        }
-      }
-
-      out.setProperty("view_pps",
-                      static_cast<double>(pianoRoll.getPixelsPerSecond()));
-      out.setProperty("view_scroll_x", pianoRoll.getScrollX());
-      out.setProperty("view_visible_width",
-                      pianoRoll.getVisibleContentWidth());
-      out.setProperty("view_project_start", range.first);
-      out.setProperty("view_project_end", range.second);
-      out.setProperty("view_host_start",
-                      pianoRoll.projectToTimeline(range.first));
-      out.setProperty("view_host_end",
-                      pianoRoll.projectToTimeline(range.second));
-      out.setProperty("view_pitch_top", pitchTop);
-      out.setProperty("view_pitch_bottom", pitchBottom);
-      out.setProperty(
-          "ghost_in_view",
-          static_cast<int>(pianoRoll.getMidiGuideGhostsInViewCount()));
-      out.setProperty(
-          "ghost_visible",
-          static_cast<int>(pianoRoll.getMidiGuideGhostsVisibleCount()));
-      out.setProperty("ghost_painted_last",
-                      pianoRoll.getMidiGuideGhostsPaintedLast());
-      out.setProperty("ghost_project_first",
-                      ghosts.empty() ? 0.0
-                                     : ghosts.firstHostSeconds() - offset);
-      out.setProperty("ghost_project_last",
-                      ghosts.empty() ? 0.0
-                                     : ghosts.lastHostSeconds() - offset);
-      out.setProperty("ghost_pitch_min", ghostPitchMin);
-      out.setProperty("ghost_pitch_max", ghostPitchMax);
-      out.setProperty("active_offset", offset);
-      out.setProperty("track_view", pianoRoll.isTrackViewMode());
+    // T1: despacho por tabla. Nombres, JSON, errores y undo no cambian.
+    struct McpCommandEntry
+    {
+      const char *name;
+      void (MainComponent::*handler)(McpCommandContext &);
+      bool requiresProject;
     };
+    static const McpCommandEntry kMcpCommands[] = {
+      {"list_notes", &MainComponent::handleMcpListNotes, true},
+      {"tempo_map", &MainComponent::handleMcpTempoMap, true},
+      {"midi_guides", &MainComponent::handleMcpMidiGuides, true},
+      {"guide_debug", &MainComponent::handleMcpGuideDebug, true},
+      {"view_set", &MainComponent::handleMcpViewSet, false},
+      {"notes_debug", &MainComponent::handleMcpNotesDebug, false},
+      {"grid_debug", &MainComponent::handleMcpGridDebug, true},
+      {"sync_midi_guides", &MainComponent::handleMcpSyncMidiGuides, true},
+      {"apply_midi_guide", &MainComponent::handleMcpApplyMidiGuide, true},
+      {"undo", &MainComponent::handleMcpUndoRedo, true},
+      {"redo", &MainComponent::handleMcpUndoRedo, true},
+      {"show_rail_panel", &MainComponent::handleMcpShowRailPanel, true},
+      {"list_note_modulators", &MainComponent::handleMcpListNoteModulators, true},
+      {"dump_curve", &MainComponent::handleMcpDumpCurve, true},
+      {"set_note_midi", &MainComponent::handleMcpSetNoteMidi, true},
+      {"set_note_engine", &MainComponent::handleMcpSetNoteEngine, true},
+      {"set_bypass", &MainComponent::handleMcpSetBypass, true},
+      {"click_bypass", &MainComponent::handleMcpClickBypass, true},
+      {"reset_notes", &MainComponent::handleMcpResetNotes, true},
+      {"probe_audio", &MainComponent::handleMcpProbeAudio, true},
+      {"dump_audio", &MainComponent::handleMcpDumpAudio, true},
+      {"set_synthesis_engine", &MainComponent::handleMcpSetSynthesisEngine, true},
+      {"reset_ui_trace", &MainComponent::handleMcpResetUiTrace, false},
+      {"paint_history", &MainComponent::handleMcpPaintHistory, false},
+      {"ui_state", &MainComponent::handleMcpUiState, false},
+    };
+    const McpCommandEntry *entry = nullptr;
+    for (const auto &candidate : kMcpCommands)
+      if (command == candidate.name)
+      {
+        entry = &candidate;
+        break;
+      }
+
+    // Mismo orden que antes: sin proyecto, el error de proyecto manda; con
+    // proyecto, una orden desconocida devuelve el error de comando desconocido.
     const bool allowedWithoutProject =
-        command == "ui_state" || command == "paint_history" ||
-        command == "reset_ui_trace" || command == "notes_debug" ||
-        command == "view_set";
+        entry != nullptr && !entry->requiresProject;
     if (project == nullptr && !allowedWithoutProject)
-      response->setProperty("error", "El editor no tiene un proyecto analizado.");
-    else if (command == "list_notes")
-    {
-      juce::Array<juce::var> noteArray;
-      const auto &notes = project->getNotes();
-      const auto currentEngine =
-          editorController ? editorController->getSynthesisEngineType()
-                           : defaultSynthesisEngineType();
-      response->setProperty("sample_rate", project->getAudioData().sampleRate);
-      response->setProperty("hop_size", HOP_SIZE);
-      response->setProperty(
-          "synthesis_engine",
-          synthesisEngineTypeToString(currentEngine));
-      response->setProperty(
-          "document_synthesis_engine",
-          project->getSynthesisEngine()
-              ? synthesisEngineTypeToString(*project->getSynthesisEngine())
-              : juce::String("none"));
-      for (int i = 0; i < static_cast<int>(notes.size()); ++i)
-      {
-        const auto &note = notes[static_cast<size_t>(i)];
-        auto noteObject = new juce::DynamicObject();
-        noteObject->setProperty("index", i);
-        noteObject->setProperty("start_frame", note.getStartFrame());
-        noteObject->setProperty("end_frame", note.getEndFrame());
-        noteObject->setProperty("midi", note.getMidiNote());
-        // D-267 (T5): la altura de fuente y el desplazamiento que decide el
-        // rango de beneficio del Vocoder [-1,5; +2,5] st (D-257).
-        noteObject->setProperty("original_midi", note.getOriginalMidiNote());
-        const float shiftSemitones =
-            note.getAdjustedMidiNote() - note.getOriginalMidiNote();
-        noteObject->setProperty("shift_semitones",
-                                static_cast<double>(shiftSemitones));
-        noteObject->setProperty("out_of_range",
-                                shiftSemitones < -1.5f || shiftSemitones > 2.5f);
-        noteObject->setProperty("rest", note.isRest());
-        // D-267 (T7): por que una nota no es "neutral" frente a la fuente. El
-        // reset solo devuelve el original si isNeutralForOriginalWaveform() es
-        // cierto; estos campos dicen cual de sus condiciones falla.
-        noteObject->setProperty("neutral", note.isNeutralForOriginalWaveform());
-        noteObject->setProperty("src_start_frame", note.getSrcStartFrame());
-        noteObject->setProperty("src_end_frame", note.getSrcEndFrame());
-        noteObject->setProperty("transition_out_ms", note.getTransitionOutMs());
-        noteObject->setProperty("vibrato", note.getVibrato());
-        noteObject->setProperty("pitch_drift", note.getPitchDrift());
-        noteObject->setProperty("volume_db", note.getVolumeDb());
-        noteObject->setProperty("formant", note.getFormantShift());
-        noteObject->setProperty("has_baked_delta", note.hasBakedDeltaPitch());
-        noteObject->setProperty("rendered_edit", note.hasRenderedEdit());
-        noteObject->setProperty("engine", noteEngineToString(note.getEngine()));
-        // D-181: what the renderer will actually use. With no hidden fallback
-        // it must equal the stored request (or the instance engine for
-        // Inherit); the MCP check compares both fields for every note.
-        noteObject->setProperty(
-            "effective_engine",
-            synthesisEngineTypeToString(
-                engineBlocks::effectiveEngine(note, currentEngine)));
-        // D-185: why a request could not take effect (transparency only).
-        const auto refusedIt = lastRefusedEngineRequests.find(i);
-        const bool refused = refusedIt != lastRefusedEngineRequests.end();
-        noteObject->setProperty("refused", refused);
-        if (refused)
-        {
-          noteObject->setProperty("refused_engine",
-                                  noteEngineToString(refusedIt->second));
-          noteObject->setProperty("refusal_reason", "no_silence_before_note");
-          noteObject->setProperty(
-              "refusal_detail",
-              "sin silencio >=20 ms / -55 dBFS antes de la nota");
-        }
-        noteObject->setProperty("selected", note.isSelected());
-        noteArray.add(juce::var(noteObject));
-      }
-      response->setProperty("notes", juce::var(noteArray));
-      response->setProperty(
-          "out_of_range_count",
-          engineBlocks::countOutOfBenefitRange(project->getNotes()));
-      response->setProperty("bypass", project->isBypassProcessing());
-      response->setProperty("ok", true);
-    }
-    else if (command == "tempo_map")
-    {
-      // D-310 G1: sample the map the plugin actually uses, so it can be
-      // compared with the host's ruler point by point.
-      const HostTempoMap fallback = HostTempoMap::constant(
-          cachedHostTempoBpm, cachedHostBeatNumerator,
-          cachedHostBeatDenominator);
-      const HostTempoMap &map =
-          (hostTempoMap != nullptr && hostTempoMap->isValid())
-              ? *hostTempoMap
-              : fallback;
-
-      juce::Array<juce::var> quarters;
-      juce::Array<juce::var> seconds;
-      juce::Array<juce::var> bpms;
-      if (auto *requested = request.getProperty("quarters", juce::var()).getArray())
-      {
-        for (const auto &q : *requested)
-        {
-          const double quarter = static_cast<double>(q);
-          quarters.add(quarter);
-          seconds.add(map.timeForQuarter(quarter));
-          bpms.add(map.bpmAtQuarter(quarter));
-        }
-      }
-      response->setProperty("source",
-                            hostTempoMap != nullptr && hostTempoMap->isValid()
-                                ? juce::String("host")
-                                : juce::String("fallback"));
-      response->setProperty("describe",
-                            juce::String(map.describe().c_str()));
-      response->setProperty("quarters", juce::var(quarters));
-      response->setProperty("seconds", juce::var(seconds));
-      response->setProperty("bpm", juce::var(bpms));
-      response->setProperty("ok", true);
-    }
-    else if (command == "midi_guides")
-    {
-      // D-311/D-314: read-only view of the guide state, so the guide path can
-      // be checked from the outside (no keyboard/mouse scripting, D-126).
-      // R5b/D-356: the document store is the source, so the report does not
-      // change with the active item (the R5 bug reported guides=0 on item 2).
-      const auto &snapshot = midiGuideStore->publish();
-      juce::Array<juce::var> guideArray;
-      for (int i = 0; snapshot != nullptr && i < snapshot->guideCount(); ++i)
-      {
-        const auto &ref = snapshot->guides[static_cast<size_t>(i)];
-        const auto *guide = ref.guide.get();
-        auto guideObject = new juce::DynamicObject();
-        guideObject->setProperty("index", i);
-        guideObject->setProperty("id", ref.id);
-        guideObject->setProperty("label", ref.label);
-        guideObject->setProperty("origin", ref.origin);
-        guideObject->setProperty("notes", ref.notes);
-        if (guide != nullptr && !guide->notes.empty())
-        {
-          guideObject->setProperty("first_start_quarter",
-                                   guide->notes.front().startQuarter);
-          guideObject->setProperty("first_pitch",
-                                   static_cast<double>(guide->notes.front().pitch));
-        }
-        guideArray.add(juce::var(guideObject));
-      }
-      response->setProperty("guides", juce::var(guideArray));
-      response->setProperty("guide_count",
-                            snapshot != nullptr ? snapshot->guideCount() : 0);
-      response->setProperty("total_notes",
-                            snapshot != nullptr ? snapshot->totalNotes : 0);
-      response->setProperty("track",
-                            snapshot != nullptr ? snapshot->trackKey
-                                                : juce::String());
-      response->setProperty("selected", selectedMidiGuide);
-      response->setProperty("ghosts_visible", showMidiGuideGhosts);
-      response->setProperty("ghost_count",
-                            static_cast<int>(pianoRoll.getMidiGuideGhostCount()));
-      response->setProperty("host_tempo_map",
-                            hostTempoMap != nullptr && hostTempoMap->isValid()
-                                ? juce::String(hostTempoMap->describe().c_str())
-                                : juce::String("none"));
-      response->setProperty("ok", true);
-    }
-    else if (command == "guide_debug")
-    {
-      // R1: the same windowing Apply uses, published read-only so the region
-      // scope can be checked from outside (no keyboard/mouse scripting, D-126).
-      auto *responseProject = getProject();
-      if (responseProject == nullptr)
-      {
-        response->setProperty("ok", false);
-      }
-      else
-      {
-        // R5b/D-356: the guide comes from the document store, not from the
-        // active Project's cache, so this report is the same on every item.
-        const auto &snapshot = midiGuideStore->publish();
-        const auto *guide = snapshot != nullptr
-                                ? snapshot->guideAt(selectedMidiGuide)
-                                : nullptr;
-        const bool hasGuide = guide != nullptr && !guide->notes.empty();
-        const double offset = pianoRoll.projectToTimeline(0.0);
-        const auto windows = midiGuideScopeWindowsFor(*responseProject, offset);
-
-        response->setProperty("region_valid", windows.valid);
-        response->setProperty("active_offset", offset);
-        response->setProperty("active_region_source_start",
-                              windows.sourceStartSeconds);
-        response->setProperty("active_region_source_end",
-                              windows.sourceEndSeconds);
-        response->setProperty("active_region_host_start",
-                              windows.hostStartSeconds());
-        response->setProperty("active_region_host_end",
-                              windows.hostEndSeconds());
-        response->setProperty("guide_index", selectedMidiGuide);
-        response->setProperty("guide_count",
-                              snapshot != nullptr ? snapshot->guideCount() : 0);
-        response->setProperty("guide_id",
-                              snapshot != nullptr && hasGuide
-                                  ? snapshot->guides[static_cast<size_t>(
-                                        selectedMidiGuide)].id
-                                  : juce::String());
-        response->setProperty("has_guide", hasGuide);
-        // Stable shape: the probe can read these even with no guide selected.
-        response->setProperty("guide_notes", 0);
-        response->setProperty("guide_host_start", 0.0);
-        response->setProperty("guide_host_end", 0.0);
-        response->setProperty("guide_notes_in_region", 0);
-        response->setProperty("matched_in_region", 0);
-        response->setProperty("matched_outside_region", 0);
-        response->setProperty("changes_in_region", 0);
-        response->setProperty("audio_notes_in_region", 0);
-        // R2: the ghost list as the canvas holds it (host seconds), so the
-        // item-change check can read it without the UI (D-126).
-        const auto &ghosts = pianoRoll.getMidiGuideGhosts();
-        response->setProperty("ghost_count",
-                              static_cast<int>(ghosts.size()));
-        response->setProperty("ghost_host_first", ghosts.firstHostSeconds());
-        response->setProperty("ghost_host_last", ghosts.lastHostSeconds());
-        // V1: the visible window and what was really painted (see
-        // PianoRollComponent::getVisibleProjectRange).
-        writeViewReport(*response);
-
-        // V4c-c: the last "Show guide" plan. reveal_count only moves on a real
-        // press, so "pressed but nothing moved" and "not pressed" differ.
-        response->setProperty("reveal_count", midiGuideRevealCount);
-        response->setProperty("reveal_from_model", midiGuideRevealFromModel);
-        response->setProperty("reveal_scroll_requested",
-                              midiGuideRevealScrollRequested);
-        response->setProperty("reveal_scroll_x", midiGuideRevealScrollX);
-        response->setProperty("reveal_pitch_min", midiGuideRevealPitchMin);
-        response->setProperty("reveal_pitch_max", midiGuideRevealPitchMax);
-
-        // V3/D-374: "not in view" versus "not loaded". store_generation and
-        // loaded_from_disk describe the document's store even when the canvas
-        // has not refreshed yet; guide_origin says where the selected guide
-        // came from (document sidecar / live scan / file import / legacy).
-        response->setProperty(
-            "store_generation",
-            static_cast<juce::int64>(midiGuideStore->generation()));
-        response->setProperty("document_key", midiGuideStore->getDocumentKey());
-        response->setProperty("track_key", midiGuideStore->getTrackKey());
-        response->setProperty("loaded_from_disk", midiGuideStore->isFromDisk());
-        response->setProperty("disk_authoritative",
-                              midiGuideStore->isDiskAuthoritative());
-        response->setProperty(
-            "guide_origin",
-            snapshot != nullptr && hasGuide
-                ? snapshot->guides[static_cast<size_t>(selectedMidiGuide)].origin
-                : juce::String());
-        // Read-only: the UI consumes the warning once; a probe must not eat it.
-        response->setProperty("sidecar_warning",
-                              midiGuideStore->peekPersistenceWarning());
-
-        if (hasGuide)
-        {
-          const HostTempoMap fallback = HostTempoMap::constant(
-              cachedHostTempoBpm, cachedHostBeatNumerator,
-              cachedHostBeatDenominator);
-          const auto &tempo = activeTempoMapForGuide(hostTempoMap, fallback);
-          const auto plan = planMidiGuideScope(
-              *responseProject, *guide, tempo, windows, SAMPLE_RATE, HOP_SIZE);
-
-          response->setProperty("guide_notes", plan.report.guideNotes);
-          response->setProperty("guide_host_start",
-                                plan.report.guideHostStartSeconds);
-          response->setProperty("guide_host_end",
-                                plan.report.guideHostEndSeconds);
-          response->setProperty("guide_notes_in_region",
-                                plan.report.guideNotesInRegion);
-          response->setProperty("matched_in_region",
-                                plan.report.matchedInRegion);
-          response->setProperty("matched_outside_region",
-                                plan.report.matchedOutsideRegion);
-          response->setProperty("changes_in_region",
-                                plan.report.changesInRegion);
-          response->setProperty(
-              "audio_notes_in_region",
-              static_cast<int>(plan.audio.size()));
-        }
-        response->setProperty("ok", true);
-      }
-    }
-    else if (command == "view_set")
-    {
-      // V1 (guia MIDI, medir antes de arreglar): move the canvas with its
-      // public setters so the probe can reproduce a scroll/zoom/height state
-      // without scripting the mouse (D-126). No project, no undo: this is a
-      // view setting, exactly like the scrollbars.
-      const auto numberProperty = [&request](const char *name,
-                                             double &valueOut) {
-        const auto value = request.getProperty(name, juce::var());
-        if (!value.isInt() && !value.isDouble())
-          return false;
-        valueOut = static_cast<double>(value);
-        return true;
-      };
-
-      double value = 0.0;
-      if (numberProperty("pixels_per_second", value))
-        pianoRoll.setPixelsPerSecond(static_cast<float>(value));
-      if (numberProperty("pixels_per_semitone", value))
-        pianoRoll.setPixelsPerSemitone(static_cast<float>(value));
-
-      bool centeredTime = false;
-      double centerSeconds = 0.0;
-      if (numberProperty("center_project_seconds", value))
-      {
-        centerSeconds = value;
-        centeredTime = true;
-      }
-      else if (numberProperty("center_host_seconds", value))
-      {
-        centerSeconds = pianoRoll.timelineToProject(value);
-        centeredTime = true;
-      }
-      if (centeredTime)
-      {
-        const double pps =
-            static_cast<double>(pianoRoll.getPixelsPerSecond());
-        pianoRoll.setScrollX(
-            centerSeconds * pps -
-            static_cast<double>(pianoRoll.getVisibleContentWidth()) * 0.5);
-      }
-      else if (numberProperty("scroll_x", value))
-      {
-        pianoRoll.setScrollX(value);
-      }
-
-      if (numberProperty("center_pitch", value))
-      {
-        const double pitchPps =
-            static_cast<double>(pianoRoll.getPixelsPerSemitone());
-        pianoRoll.setScrollY(
-            (static_cast<double>(MAX_MIDI_NOTE) - value) * pitchPps -
-            static_cast<double>(pianoRoll.getVisibleContentHeight()) * 0.5);
-      }
-
-      pianoRoll.repaint();
-      writeViewReport(*response);
-      response->setProperty("ok", true);
-    }
-    else if (command == "notes_debug")
-    {
-      // N1 (D-340): the document index track mode is drawn from, published
-      // read-only and from the same enumeration: regions -> real notes ->
-      // source. Counts are per region window, deduplicated per track, and the
-      // notes of a project no window shows are listed apart instead of being
-      // dropped.
-      const auto &index = documentNoteIndex;
-      // N2: the published selection is the document truth; adopting the live
-      // flags first keeps the report honest even if a click moved them after
-      // the last index publication.
-      if (documentNoteSelection != nullptr && index != nullptr)
-        documentNoteSelection->refresh(index.get());
-      auto *selection = documentNoteSelection.get();
-      juce::Array<juce::var> regionsArray;
-      juce::Array<juce::var> sourcesArray;
-      juce::Array<juce::var> notesArray;
-      juce::Array<juce::var> outsideArray;
-      juce::Array<juce::var> selectionRegionsArray;
-      juce::Array<juce::var> selectionSourcesArray;
-      juce::Array<juce::var> selectionNotesArray;
-
-      if (index != nullptr)
-      {
-        for (const auto &region : index->regions)
-        {
-          auto object = new juce::DynamicObject();
-          object->setProperty("key", region.key);
-          object->setProperty("name", region.name);
-          object->setProperty("modification", region.modificationKey);
-          object->setProperty("source", region.sourceKey);
-          object->setProperty("host_start", region.hostStartSeconds);
-          object->setProperty("host_end", region.hostEndSeconds);
-          object->setProperty("source_start", region.sourceStartSeconds);
-          object->setProperty("source_end", region.sourceEndSeconds);
-          object->setProperty("offset", region.offsetSeconds);
-          object->setProperty("analyzed", region.analyzed);
-          object->setProperty("project_notes", region.projectNotes);
-          object->setProperty("saved_notes", region.savedNotes);
-          object->setProperty("notes_in_window", region.notesInWindow);
-          regionsArray.add(juce::var(object));
-
-          if (selection != nullptr) {
-            auto selectedRegion = new juce::DynamicObject();
-            selectedRegion->setProperty("key", region.key);
-            selectedRegion->setProperty("count",
-                                        selection->countForRegion(region.key));
-            selectionRegionsArray.add(juce::var(selectedRegion));
-          }
-        }
-        for (const auto &source : index->sources)
-        {
-          auto object = new juce::DynamicObject();
-          object->setProperty("source", source.sourceKey);
-          object->setProperty("regions", source.regions);
-          object->setProperty("project_notes", source.projectNotes);
-          object->setProperty("visible_notes", source.visibleNotes);
-          object->setProperty("outside_notes", source.outsideNotes);
-          object->setProperty("analyzed", source.analyzed);
-          sourcesArray.add(juce::var(object));
-
-          if (selection != nullptr) {
-            auto selectedSource = new juce::DynamicObject();
-            selectedSource->setProperty("source", source.sourceKey);
-            selectedSource->setProperty("count",
-                                        selection->countForSource(source.sourceKey));
-            selectionSourcesArray.add(juce::var(selectedSource));
-          }
-        }
-        for (const auto &ref : index->notes)
-        {
-          auto object = new juce::DynamicObject();
-          object->setProperty("region_index", ref.regionIndex);
-          if (ref.regionIndex >= 0 &&
-              ref.regionIndex < index->regionCount())
-          {
-            const auto &region =
-                index->regions[static_cast<size_t>(ref.regionIndex)];
-            object->setProperty("region", region.key);
-            object->setProperty("modification", region.modificationKey);
-            object->setProperty("source", region.sourceKey);
-          }
-          object->setProperty("start_frame", ref.firstFrame);
-          object->setProperty("end_frame", ref.lastFrame);
-          if (ref.note != nullptr)
-          {
-            object->setProperty("midi", ref.note->getMidiNote());
-            object->setProperty("adjusted_midi",
-                                ref.note->getAdjustedMidiNote());
-            object->setProperty("selected",
-                                selection != nullptr
-                                    ? selection->contains(ref.project, ref.note)
-                                    : ref.note->isSelected());
-          }
-          notesArray.add(juce::var(object));
-
-          if (selection != nullptr &&
-              selection->contains(ref.project, ref.note)) {
-            auto selectedNote = new juce::DynamicObject();
-            selectedNote->setProperty("region_index", ref.regionIndex);
-            selectedNote->setProperty("start_frame", ref.firstFrame);
-            selectedNote->setProperty("end_frame", ref.lastFrame);
-            if (ref.note != nullptr)
-              selectedNote->setProperty("midi", ref.note->getMidiNote());
-            selectionNotesArray.add(juce::var(selectedNote));
-          }
-        }
-        for (const auto &ref : index->outsideNotes)
-        {
-          auto object = new juce::DynamicObject();
-          object->setProperty("start_frame", ref.firstFrame);
-          object->setProperty("end_frame", ref.lastFrame);
-          if (ref.note != nullptr)
-            object->setProperty("midi", ref.note->getMidiNote());
-          outsideArray.add(juce::var(object));
-        }
-      }
-
-      response->setProperty("track_view", isTrackViewMode());
-      response->setProperty("has_index", index != nullptr);
-      response->setProperty("track_key",
-                            index != nullptr ? index->trackKey : juce::String());
-      response->setProperty("region_count",
-                            index != nullptr ? index->regionCount() : 0);
-      response->setProperty("total_notes",
-                            index != nullptr ? index->totalNotes : 0);
-      response->setProperty("project_notes",
-                            index != nullptr ? index->projectNotes : 0);
-      response->setProperty(
-          "outside_notes",
-          index != nullptr
-              ? static_cast<int>(index->outsideNotes.size())
-              : 0);
-      response->setProperty("regions", juce::var(regionsArray));
-      response->setProperty("sources", juce::var(sourcesArray));
-      response->setProperty("notes", juce::var(notesArray));
-      response->setProperty("outside", juce::var(outsideArray));
-      // N2: the document selection â€” total and the same total split the two
-      // ways the index publishes it (per window and per source).
-      auto selectionObject = new juce::DynamicObject();
-      selectionObject->setProperty("has_index", index != nullptr);
-      selectionObject->setProperty("total",
-                                   selection != nullptr ? selection->size() : 0);
-      selectionObject->setProperty(
-          "revision",
-          selection != nullptr
-              ? static_cast<juce::int64>(selection->getRevision())
-              : 0);
-      selectionObject->setProperty("regions", juce::var(selectionRegionsArray));
-      selectionObject->setProperty("sources", juce::var(selectionSourcesArray));
-      selectionObject->setProperty("notes", juce::var(selectionNotesArray));
-      response->setProperty("selection", juce::var(selectionObject));
-      response->setProperty("selected_notes",
-                            selection != nullptr ? selection->size() : 0);
-      response->setProperty("ok", true);
-    }
-    else if (command == "grid_debug")
-    {
-      // R3 (D-316): the vertical lines the canvas actually draws in the
-      // visible window, published read-only. Same iteration as GridRenderer
-      // (TempoGridView), so the probe compares the drawing, not a copy of it.
-      const HostTempoMap fallback = HostTempoMap::constant(
-          cachedHostTempoBpm, cachedHostBeatNumerator,
-          cachedHostBeatDenominator);
-      const HostTempoMap &map =
-          (hostTempoMap != nullptr && hostTempoMap->isValid()) ? *hostTempoMap
-                                                               : fallback;
-
-      const double hostStart = pianoRoll.getHostScrollSeconds();
-      const double pixelsPerSecond = pianoRoll.getPixelsPerSecond();
-      const double hostEnd =
-          hostStart +
-          static_cast<double>(pianoRoll.getVisibleContentWidth()) /
-              std::max(1.0, pixelsPerSecond);
-      const double gridQuarter = pianoRoll.getTimelineGridQuarterNotes();
-      // Same threshold as GridRenderer so the levels agree.
-      constexpr double kMinLineSpacingPx = 4.0;
-      const TempoGridPlan plan =
-          planTempoGrid(map, hostStart, hostEnd, gridQuarter, pixelsPerSecond,
-                        kMinLineSpacingPx);
-
-      juce::Array<juce::var> barsHost;
-      juce::Array<juce::var> beatsHost;
-      juce::Array<juce::var> barNumbers;
-      for (const auto &line :
-           tempoGridLines(map, hostStart, hostEnd, gridQuarter, plan))
-      {
-        if (line.kind == HostTempoMap::GridLineKind::Bar)
-        {
-          barsHost.add(line.hostSeconds);
-          barNumbers.add(line.barNumber);
-        }
-        else
-        {
-          beatsHost.add(line.hostSeconds);
-        }
-      }
-
-      const char *levelName = "subdivision";
-      if (plan.level == TempoGridLevel::Beat)
-        levelName = "beat";
-      else if (plan.level == TempoGridLevel::Bar)
-        levelName = "bar";
-
-      response->setProperty(
-          "source", hostTempoMap != nullptr && hostTempoMap->isValid()
-                        ? juce::String("host")
-                        : juce::String("fallback"));
-      response->setProperty("grid_quarter", gridQuarter);
-      response->setProperty("grid_level", juce::String(levelName));
-      response->setProperty("bar_stride", plan.barStride);
-      response->setProperty("window_host_start", hostStart);
-      response->setProperty("window_host_end", hostEnd);
-      response->setProperty("map_describe",
-                            juce::String(map.describe().c_str()));
-      response->setProperty("bars_host", juce::var(barsHost));
-      response->setProperty("beats_host", juce::var(beatsHost));
-      response->setProperty("bar_numbers", juce::var(barNumbers));
-      response->setProperty("ok", true);
-    }
-    else if (command == "sync_midi_guides")
-    {
-      syncLiveMidiGuides();
-      refreshMidiGuideUi();
-      response->setProperty("guides", midiGuideStore->size());
-      response->setProperty(
-          "ghost_count",
-          static_cast<int>(pianoRoll.getMidiGuideGhostCount()));
-      // R10/D-363: identity/coverage state, so R11 can measure it in the host
-      // without opening the editor.
-      response->setProperty("last_applied_hash", lastAppliedMidiGuideHash);
-      if (const auto *guide = midiGuideStore->at(selectedMidiGuide))
-      {
-        const HostTempoMap fallback = HostTempoMap::constant(
-            cachedHostTempoBpm, cachedHostBeatNumerator,
-            cachedHostBeatDenominator);
-        const auto status = midiGuideLive::statusFor(
-            *guide, activeTempoMapForGuide(hostTempoMap, fallback),
-            lastAppliedMidiGuideHash);
-        response->setProperty("guide_id", juce::String(guide->id));
-        response->setProperty("notes", status.notes);
-        response->setProperty("host_start", status.hostStartSeconds);
-        response->setProperty("host_end", status.hostEndSeconds);
-        response->setProperty("updated_at", status.updatedAt);
-        response->setProperty("hash", status.hash);
-        response->setProperty("changed_since_apply",
-                              status.changedSinceApply);
-      }
-      response->setProperty("ok", true);
-    }
-    else if (command == "apply_midi_guide")
-    {
-      // R9 (D-362): scope "track" (default, SCOPE=A) applies to every item of
-      // the track; "active" keeps R1's active-item apply. The report says what
-      // was applied, what was skipped (and why), the undo step's name and the
-      // items touched.
-      const auto report =
-          applyMidiGuideWithScope(request.getProperty("scope", "track")
-                                      .toString());
-      if (auto *reportObject = report.getDynamicObject())
-        for (const auto &property : reportObject->getProperties())
-          response->setProperty(property.name, property.value);
-      response->setProperty("status", midiGuidePanel.getStatusText());
-      response->setProperty("ok", true);
-    }
-    else if (command == "undo" || command == "redo")
-    {
-      // R11d (D-367): explicit history commands so the undo of a document step
-      // can be measured from outside. R11c could not: the local channel had no
-      // undo, the keyboard is not scriptable (D-126) and the host's
-      // `Undo_DoUndo2` restores the whole project chunk without reverting the
-      // guide. They call exactly MainComponent::undo()/redo(), the same path as
-      // Cmd+Z and the toolbar; no new behaviour, no new history entry.
-      const bool wantsUndo = command == "undo";
-      const auto stepName =
-          undoManager != nullptr
-              ? (wantsUndo ? undoManager->getUndoName()
-                           : undoManager->getRedoName())
-              : juce::String();
-      if (undoManager == nullptr || stepName.isEmpty())
-      {
-        response->setProperty("error", wantsUndo
-                                           ? "No hay nada que deshacer."
-                                           : "No hay nada que rehacer.");
-        response->setProperty("can_undo", undoManager && undoManager->canUndo());
-        response->setProperty("can_redo", undoManager && undoManager->canRedo());
-      }
-      else
-      {
-        // The name of the step that was taken, before the stack moves.
-        if (wantsUndo)
-          undo();
-        else
-          redo();
-        // State of the guide and of the pitches after the step: the guide lives
-        // in the document store (not in the undo history), the heights are the
-        // notes' shift against their own original pitch. The project pointer is
-        // read again: an undo may have reloaded the list under us.
-        auto *after = getProject();
-        const auto &snapshot = midiGuideStore->publish();
-        int shiftedNotes = 0;
-        float maxShiftCents = 0.0f;
-        if (after != nullptr)
-          for (const auto &note : after->getNotes())
-          {
-            if (note.isRest())
-              continue;
-            const float cents = (note.getAdjustedMidiNote() -
-                                 note.getOriginalMidiNote()) *
-                                100.0f;
-            if (std::abs(cents) > 0.01f)
-              ++shiftedNotes;
-            maxShiftCents = juce::jmax(maxShiftCents, std::abs(cents));
-          }
-        response->setProperty("step", stepName);
-        response->setProperty("undo_name",
-                              undoManager->getUndoName());
-        response->setProperty("redo_name",
-                              undoManager->getRedoName());
-        response->setProperty("can_undo", undoManager->canUndo());
-        response->setProperty("can_redo", undoManager->canRedo());
-        response->setProperty("guide_count",
-                              snapshot != nullptr ? snapshot->guideCount() : 0);
-        response->setProperty(
-            "ghost_count",
-            static_cast<int>(pianoRoll.getMidiGuideGhostCount()));
-        response->setProperty("notes",
-                              after != nullptr
-                                  ? static_cast<int>(after->getNotes().size())
-                                  : 0);
-        response->setProperty("shifted_notes", shiftedNotes);
-        response->setProperty("max_shift_cents", maxShiftCents);
-        response->setProperty("ok", true);
-      }
-    }
-    else if (command == "show_rail_panel")
-    {
-      const auto panelId = request.getProperty("panel", "midi").toString();
-      workspace.showRailPanel(panelId, true);
-      response->setProperty("ok", true);
-    }
-    else if (command == "list_note_modulators")
-    {
-      // D-208: read-only raw modulator state per note, same order and index
-      // as list_notes. No jlimit / no percentage conversion: the UI formula
-      // (1 - v) * 100 is deliberately not applied here.
-      juce::Array<juce::var> noteArray;
-      const auto &notes = project->getNotes();
-      response->setProperty("sample_rate", project->getAudioData().sampleRate);
-      response->setProperty("hop_size", HOP_SIZE);
-      for (int i = 0; i < static_cast<int>(notes.size()); ++i)
-      {
-        const auto &note = notes[static_cast<size_t>(i)];
-        auto noteObject = new juce::DynamicObject();
-        noteObject->setProperty("index", i);
-        const auto share = ScaleUtils::correctionShare(
-            *project, note.getLastNonMacroMidiNote(), note.getMidiNote(),
-            static_cast<int>(FREQ_A4));
-        if (share)
-          noteObject->setProperty("correctionShare",
-                                  static_cast<double>(*share));
-        else
-          noteObject->setProperty("correctionShare", juce::var());
-        noteObject->setProperty("vibrato", note.getVibrato());
-        noteObject->setProperty("pitchDrift", note.getPitchDrift());
-        noteArray.add(juce::var(noteObject));
-      }
-      response->setProperty("notes", juce::var(noteArray));
-      response->setProperty("ok", true);
-    }
-    else if (command == "dump_curve")
-    {
-      // D-182 measurement only: the exact target curve the renderer will use,
-      // plus the source curve and the per-frame ratio. No audio change.
-      const int totalFrames =
-          static_cast<int>(project->getAudioData().melSpectrogram.size());
-      int startFrame = static_cast<int>(request.getProperty(
-          "start_frame", 0));
-      int endFrame = static_cast<int>(request.getProperty(
-          "end_frame", totalFrames));
-      startFrame = juce::jlimit(0, totalFrames, startFrame);
-      endFrame = juce::jlimit(startFrame, totalFrames, endFrame);
-
-      const auto target = project->getAdjustedF0ForRange(startFrame, endFrame);
-      const auto &audioData = project->getAudioData();
-      const auto &sourceF0 =
-          audioData.denseF0.empty() ? audioData.f0 : audioData.denseF0;
-      const auto currentEngine =
-          editorController ? editorController->getSynthesisEngineType()
-                           : defaultSynthesisEngineType();
-
-      juce::Array<juce::var> targetArray;
-      juce::Array<juce::var> sourceArray;
-      juce::Array<juce::var> ratioArray;
-      juce::Array<juce::var> baseArray;
-      juce::Array<juce::var> deltaArray;
-      for (int frame = startFrame; frame < endFrame; ++frame)
-      {
-        const int local = frame - startFrame;
-        const float targetHz =
-            local < static_cast<int>(target.size())
-                ? target[static_cast<size_t>(local)]
-                : 0.0f;
-        const float sourceHz =
-            frame < static_cast<int>(sourceF0.size())
-                ? sourceF0[static_cast<size_t>(frame)]
-                : 0.0f;
-        targetArray.add(targetHz);
-        sourceArray.add(sourceHz);
-        ratioArray.add(targetHz > 0.0f && sourceHz > 0.0f
-                           ? targetHz / sourceHz
-                           : 1.0f);
-        baseArray.add(frame < static_cast<int>(audioData.basePitch.size())
-                          ? audioData.basePitch[static_cast<size_t>(frame)]
-                          : 0.0f);
-        deltaArray.add(frame < static_cast<int>(audioData.deltaPitch.size())
-                           ? audioData.deltaPitch[static_cast<size_t>(frame)]
-                           : 0.0f);
-      }
-
-      // Note frontiers exactly as BasePitchCurve places them: midpoint
-      // between the end of one note and the start of the next.
-      juce::Array<juce::var> boundaryArray;
-      std::vector<const Note *> ordered;
-      for (const auto &note : project->getNotes())
-        if (!note.isRest() && note.getEndFrame() > startFrame &&
-            note.getStartFrame() < endFrame)
-          ordered.push_back(&note);
-      std::sort(ordered.begin(), ordered.end(),
-                [](const Note *a, const Note *b) {
-                  return a->getStartFrame() < b->getStartFrame();
-                });
-      for (size_t i = 1; i < ordered.size(); ++i)
-      {
-        const auto *left = ordered[i - 1];
-        const auto *right = ordered[i];
-        auto boundary = new juce::DynamicObject();
-        boundary->setProperty("left_index",
-                              static_cast<int>(left - project->getNotes().data()));
-        boundary->setProperty("right_index",
-                              static_cast<int>(right - project->getNotes().data()));
-        boundary->setProperty("left_end_frame", left->getEndFrame());
-        boundary->setProperty("right_start_frame", right->getStartFrame());
-        boundary->setProperty(
-            "boundary_frame",
-            (left->getEndFrame() + right->getStartFrame()) / 2);
-        boundary->setProperty("left_midi", left->getMidiNote());
-        boundary->setProperty("right_midi", right->getMidiNote());
-        boundary->setProperty(
-            "left_shift_cents",
-            (left->getAdjustedMidiNote() - left->getOriginalMidiNote()) *
-                100.0f);
-        boundary->setProperty(
-            "right_shift_cents",
-            (right->getAdjustedMidiNote() - right->getOriginalMidiNote()) *
-                100.0f);
-        boundary->setProperty(
-            "left_engine",
-            synthesisEngineTypeToString(
-                engineBlocks::effectiveEngine(*left, currentEngine)));
-        boundary->setProperty(
-            "right_engine",
-            synthesisEngineTypeToString(
-                engineBlocks::effectiveEngine(*right, currentEngine)));
-        boundaryArray.add(juce::var(boundary));
-      }
-
-      response->setProperty("start_frame", startFrame);
-      response->setProperty("end_frame", endFrame);
-      response->setProperty("sample_rate", audioData.sampleRate);
-      response->setProperty("hop_size", HOP_SIZE);
-      response->setProperty("target_hz", juce::var(targetArray));
-      response->setProperty("source_hz", juce::var(sourceArray));
-      response->setProperty("pitch_ratio", juce::var(ratioArray));
-      response->setProperty("base_pitch", juce::var(baseArray));
-      response->setProperty("delta_pitch", juce::var(deltaArray));
-      response->setProperty("boundaries", juce::var(boundaryArray));
-      response->setProperty("ok", true);
-    }
-    else if (command == "set_note_midi")
-    {
-      // D-182 measurement only: apply the same operation as a note drag
-      // (NotePitch::applyEdit + rebuild + dirty range), so an inverted
-      // contour is a real user edit, not a hand-written curve.
-      const auto indicesVar = request.getProperty("indices", juce::var());
-      const auto midiVar = request.getProperty("midi", juce::var());
-      std::vector<int> indices;
-      std::vector<float> midiValues;
-      if (indicesVar.isArray())
-        for (const auto &value : *indicesVar.getArray())
-          indices.push_back(static_cast<int>(value));
-      if (midiVar.isArray())
-        for (const auto &value : *midiVar.getArray())
-          midiValues.push_back(static_cast<float>(value));
-
-      if (indices.empty() || indices.size() != midiValues.size())
-        response->setProperty(
-            "error", "set_note_midi necesita indices y midi del mismo tamano.");
-      else
-      {
-        auto &notes = project->getNotes();
-        int minFrame = std::numeric_limits<int>::max();
-        int maxFrame = std::numeric_limits<int>::min();
-        bool valid = true;
-        juce::Array<juce::var> applied;
-        for (size_t i = 0; i < indices.size(); ++i)
-        {
-          const int index = indices[i];
-          const float newMidi = midiValues[i];
-          if (index < 0 || index >= static_cast<int>(notes.size()) ||
-              notes[static_cast<size_t>(index)].isRest() ||
-              !std::isfinite(newMidi))
-          {
-            valid = false;
-            break;
-          }
-          auto &note = notes[static_cast<size_t>(index)];
-          const float fromMidi = note.getMidiNote();
-          const float sourceBefore = note.getLastNonMacroMidiNote();
-          NotePitch::applyEdit(note, *project, sourceBefore, fromMidi, newMidi);
-          note.setPitchOffset(0.0f);
-          note.markDirty();
-          note.markSynthDirty();
-          minFrame = std::min(minFrame, note.getStartFrame());
-          maxFrame = std::max(maxFrame, note.getEndFrame());
-          auto entry = new juce::DynamicObject();
-          entry->setProperty("index", index);
-          entry->setProperty("from_midi", fromMidi);
-          entry->setProperty("to_midi", newMidi);
-          applied.add(juce::var(entry));
-        }
-
-        if (!valid)
-          response->setProperty(
-              "error", "set_note_midi: indice fuera de rango, nota rest o MIDI no finito; no se aplico nada.");
-        else
-        {
-          PitchCurveProcessor::rebuildBaseFromNotes(*project);
-          project->markNoteEditDirtyRange(minFrame, maxFrame);
-          project->setModified(true);
-          pianoRoll.repaint();
-          onPitchEdited();
-          markRenderDirty();
-          notifyProjectDataChanged();
-          if (isPluginMode() && onPitchEditFinished)
-            onPitchEditFinished();
-          response->setProperty("applied", juce::var(applied));
-          response->setProperty("dirty_start", minFrame);
-          response->setProperty("dirty_end", maxFrame);
-          response->setProperty("ok", true);
-        }
-      }
-    }
-    else if (command == "set_note_engine")
-    {
-      const auto engineText = request.getProperty("engine", "").toString();
-      const auto engine = stringToNoteEngine(engineText);
-      const bool engineValid = engineText.equalsIgnoreCase("Inherit") ||
-          engineText.equalsIgnoreCase("Vocoder") ||
-          engineText.equalsIgnoreCase("PSOLA") ||
-          engineText.equalsIgnoreCase("Pitchcore");
-      const auto indicesVar = request.getProperty("indices", juce::var());
-      std::vector<int> indices;
-      if (indicesVar.isArray())
-        for (const auto &value : *indicesVar.getArray())
-          indices.push_back(static_cast<int>(value));
-      if (!engineValid || indices.empty())
-        response->setProperty("error", "Se requieren Ã­ndices de nota y un motor vÃ¡lido: Inherit, Vocoder, PSOLA o Pitchcore.");
-      else if (isPlaying)
-      {
-        // D-288: misma regla que la UI; el canal no puede discrepar de ella.
-        response->setProperty("error",
-                              "Para cambiar de motor hay que parar la reproducciÃ³n (D-288).");
-        response->setProperty("blocked_while_playing", true);
-      }
-      else
-      {
-        const auto &notes = project->getNotes();
-        juce::Array<juce::var> before;
-        for (const int index : indices)
-        {
-          if (index < 0 || index >= static_cast<int>(notes.size()))
-          {
-            response->setProperty("error", "Ãndice de nota fuera de rango; no se aplicÃ³ ningÃºn cambio.");
-            break;
-          }
-          before.add(noteEngineToString(notes[static_cast<size_t>(index)].getEngine()));
-        }
-        if (before.size() == static_cast<int>(indices.size()))
-        {
-          const int refused = applyNoteEngineToIndices(indices, engine);
-          juce::Array<juce::var> applied;
-          juce::Array<juce::var> unchanged;
-          for (size_t i = 0; i < indices.size(); ++i)
-          {
-            const int index = indices[i];
-            const auto previous = before[static_cast<int>(i)].toString();
-            const auto current = noteEngineToString(project->getNotes()[static_cast<size_t>(index)].getEngine());
-            (previous == current ? unchanged : applied).add(index);
-          }
-          response->setProperty("applied_indices", juce::var(applied));
-          response->setProperty("unchanged_indices", juce::var(unchanged));
-          response->setProperty("refused", refused);
-          response->setProperty("overwritten", lastBlockEngineOverwritten);
-          juce::Array<juce::var> outOfRange;
-          for (const int index : lastBlockEngineOutOfRange)
-            outOfRange.add(index);
-          response->setProperty("out_of_range_indices", juce::var(outOfRange));
-          juce::Array<juce::var> overwrittenIndices;
-          for (const int index : lastBlockEngineOverwrittenIndices)
-            overwrittenIndices.add(index);
-          response->setProperty("overwritten_indices",
-                                juce::var(overwrittenIndices));
-          response->setProperty("block_message", lastEngineBlockMessage);
-          response->setProperty("engine", engineText);
-          response->setProperty("ok", refused == 0);
-          if (refused > 0)
-            response->setProperty("error", "D-129 rechazÃ³ notas sin silencio vÃ¡lido; ver refused y unchanged_indices.");
-        }
-      }
-    }
-    else if (command == "set_bypass")
-    {
-      // D-260 (S5): bypass del editor como estado del documento. Publica el
-      // original con crossfade corto en los bordes. D-267: mismo camino que el
-      // boton del rail.
-      const auto valueVar = request.getProperty("bypass", juce::var());
-      if (!valueVar.isBool() && !valueVar.isInt() && !valueVar.isDouble())
-        response->setProperty("error", "set_bypass necesita bypass=true/false.");
-      else
-      {
-        const bool value = static_cast<bool>(valueVar);
-        applyBypassProcessing(value);
-        response->setProperty("bypass", project->isBypassProcessing());
-        response->setProperty("ok", true);
-      }
-    }
-    else if (command == "click_bypass")
-    {
-      // D-267 (T3): pulsa el boton del rail por su onClick real. Sirve para
-      // verificar el cableado sin teclado/raton scriptable (D-126).
-      const bool before = project->isBypassProcessing();
-      toolbar.clickBypassNow();
-      response->setProperty("bypass_before", before);
-      response->setProperty("bypass", project->isBypassProcessing());
-      response->setProperty("button_visible", toolbar.isBypassButtonVisible());
-      response->setProperty("button_zone", "top_bar");
-      response->setProperty("bypass_view",
-                            pianoRoll.isBypassView() ? "original_curve_gray"
-                                                     : "edited");
-      response->setProperty("ok", true);
-    }
-    else if (command == "reset_notes")
-    {
-      // D-267 (T7): reset por el mismo camino del boton y del menu (undo y
-      // render). indices vacio = todas las notas.
-      const auto indicesVar = request.getProperty("indices", juce::var());
-      std::vector<int> indices;
-      if (indicesVar.isArray())
-        for (const auto &value : *indicesVar.getArray())
-          indices.push_back(static_cast<int>(value));
-      auto &notes = project->getNotes();
-      if (indices.empty())
-        for (int i = 0; i < static_cast<int>(notes.size()); ++i)
-          indices.push_back(i);
-
-      bool valid = true;
-      for (const int index : indices)
-        if (index < 0 || index >= static_cast<int>(notes.size()))
-          valid = false;
-
-      if (!valid)
-        response->setProperty("error", "reset_notes: indice fuera de rango; no se aplico nada.");
-      else
-      {
-        juce::Array<juce::var> resetIndices;
-        for (const int index : indices)
-        {
-          if (pianoRoll.resetNoteToOriginal(index))
-            resetIndices.add(index);
-        }
-        response->setProperty("reset_indices", juce::var(resetIndices));
-        response->setProperty("ok", true);
-      }
-    }
-    else if (command == "probe_audio")
-    {
-      // D-267 (T2/T3/T7): huella del audio autoritativo. `buildPublishAudio`
-      // es exactamente lo que el ARA publica (PluginProcessor.cpp, D-239), asi
-      // que comparar hashes mide lo que el host recibe sin captura en tiempo
-      // real ni bounce. hash de FNV-1a sobre los bits float del canal 0.
-      const auto &audio = project->getAudioData();
-      const int totalSamples = audio.waveform.getNumSamples();
-      int first = static_cast<int>(request.getProperty("start_sample", 0));
-      int last = static_cast<int>(request.getProperty("end_sample", totalSamples));
-      first = juce::jlimit(0, totalSamples, first);
-      last = juce::jlimit(first, totalSamples, last);
-      auto hashRange = [first, last](const juce::AudioBuffer<float> &buffer) {
-        juce::uint64 hash = 1469598103934665603ull;
-        if (buffer.getNumChannels() <= 0)
-          return juce::String("none");
-        const auto *data = buffer.getReadPointer(0);
-        const int end = std::min(last, buffer.getNumSamples());
-        for (int i = first; i < end; ++i)
-        {
-          juce::uint32 bits = 0;
-          std::memcpy(&bits, data + i, sizeof(bits));
-          for (int byte = 0; byte < 4; ++byte)
-          {
-            hash ^= (bits >> (8 * byte)) & 0xFFu;
-            hash *= 1099511628211ull;
-          }
-        }
-        return juce::String::toHexString(static_cast<juce::int64>(hash));
-      };
-      double energy = 0.0;
-      float peak = 0.0f;
-      double originalEnergy = 0.0;
-      float originalPeak = 0.0f;
-      float stepWave = 0.0f;
-      float stepOriginal = 0.0f;
-      double diffWaveOriginal = 0.0;
-      int diffCount = 0;
-      int firstDiff = -1;
-      int lastDiff = -1;
-      auto published = project->buildPublishAudio();
-      double diffPublishWave = 0.0;
-      double diffPublishOriginal = 0.0;
-      if (audio.waveform.getNumChannels() > 0)
-      {
-        const auto *data = audio.waveform.getReadPointer(0);
-        const auto *original = audio.originalWaveform.getNumChannels() > 0
-                                   ? audio.originalWaveform.getReadPointer(0)
-                                   : nullptr;
-        const auto *publishedData =
-            published.getNumChannels() > 0 ? published.getReadPointer(0) : nullptr;
-        const int end = std::min(last, audio.waveform.getNumSamples());
-        for (int i = first; i < end; ++i)
-        {
-          energy += static_cast<double>(data[i]) * data[i];
-          peak = std::max(peak, std::abs(data[i]));
-          if (i > first)
-            stepWave = std::max(stepWave, std::abs(data[i] - data[i - 1]));
-          if (original != nullptr)
-          {
-            originalEnergy += static_cast<double>(original[i]) * original[i];
-            originalPeak = std::max(originalPeak, std::abs(original[i]));
-            if (i > first)
-              stepOriginal = std::max(
-                  stepOriginal, std::abs(original[i] - original[i - 1]));
-            const double diff = std::abs(static_cast<double>(data[i]) - original[i]);
-            diffWaveOriginal = std::max(diffWaveOriginal, diff);
-            if (diff > 1.0e-7)
-            {
-              ++diffCount;
-              if (firstDiff < 0)
-                firstDiff = i;
-              lastDiff = i;
-            }
-          }
-          if (publishedData != nullptr)
-          {
-            diffPublishWave = std::max(
-                diffPublishWave,
-                std::abs(static_cast<double>(publishedData[i]) - data[i]));
-            if (original != nullptr)
-              diffPublishOriginal = std::max(
-                  diffPublishOriginal,
-                  std::abs(static_cast<double>(publishedData[i]) - original[i]));
-          }
-        }
-      }
-      const int count = std::max(0, std::min(last, totalSamples) - first);
-      response->setProperty("first_sample", first);
-      response->setProperty("last_sample", last);
-      response->setProperty("sample_rate", audio.sampleRate);
-      response->setProperty("waveform_hash", hashRange(audio.waveform));
-      response->setProperty("original_hash", hashRange(audio.originalWaveform));
-      response->setProperty("publish_hash",
-                            hashRange(project->buildPublishAudio()));
-      response->setProperty("peak", static_cast<double>(peak));
-      response->setProperty("rms",
-                            count > 0 ? std::sqrt(energy / count) : 0.0);
-      response->setProperty("original_peak", static_cast<double>(originalPeak));
-      response->setProperty("original_rms",
-                            count > 0 ? std::sqrt(originalEnergy / count) : 0.0);
-      response->setProperty("step_waveform", static_cast<double>(stepWave));
-      response->setProperty("step_original", static_cast<double>(stepOriginal));
-      // D-267 (T2): diff contra la medida anterior (mismo tramo). Separa "el
-      // audio no cambio" de "otro pase del mismo estado" y de "audio viejo".
-      double diffPrevious = 0.0;
-      int previousDiffs = 0;
-      bool comparable = static_cast<int>(lastProbeSamples.size()) == count &&
-                        lastProbeFirstSample == first;
-      if (comparable && audio.waveform.getNumChannels() > 0)
-      {
-        const auto *data = audio.waveform.getReadPointer(0);
-        for (int i = 0; i < count; ++i)
-        {
-          const double diff =
-              std::abs(static_cast<double>(data[first + i]) -
-                       lastProbeSamples[static_cast<size_t>(i)]);
-          diffPrevious = std::max(diffPrevious, diff);
-          if (diff > 1.0e-7)
-            ++previousDiffs;
-        }
-      }
-      response->setProperty("comparable_with_previous", comparable);
-      response->setProperty("max_diff_previous", diffPrevious);
-      response->setProperty("diff_samples_previous", previousDiffs);
-      lastProbeSamples.assign(count, 0.0f);
-      if (count > 0 && audio.waveform.getNumChannels() > 0)
-      {
-        const auto *data = audio.waveform.getReadPointer(0);
-        for (int i = 0; i < count; ++i)
-          lastProbeSamples[static_cast<size_t>(i)] = data[first + i];
-      }
-      lastProbeFirstSample = first;
-      response->setProperty("max_diff_wave_original", diffWaveOriginal);
-      response->setProperty("diff_samples", diffCount);
-      response->setProperty("first_diff_sample", firstDiff);
-      response->setProperty("last_diff_sample", lastDiff);
-      response->setProperty("max_diff_publish_waveform", diffPublishWave);
-      response->setProperty("max_diff_publish_original", diffPublishOriginal);
-      response->setProperty("dirty_notes", project->hasDirtyNotes());
-      response->setProperty("f0_dirty", project->hasF0DirtyRange());
-      response->setProperty("render_generation",
-                            static_cast<int>(renderState.generation));
-      response->setProperty("ok", true);
-    }
-    else if (command == "dump_audio")
-    {
-      // D-267 (T8): escribe el audio publicado (buildPublishAudio) a un WAV,
-      // para que la escucha del usuario tenga el archivo exacto que el host
-      // recibe, sin depender del bounce offline ni de la captura en vivo.
-      const auto path = request.getProperty("path", "").toString();
-      const auto &audio = project->getAudioData();
-      const int totalSamples = audio.waveform.getNumSamples();
-      int first = static_cast<int>(request.getProperty("start_sample", 0));
-      int last = static_cast<int>(request.getProperty("end_sample", totalSamples));
-      first = juce::jlimit(0, totalSamples, first);
-      last = juce::jlimit(first, totalSamples, last);
-      auto published = project->buildPublishAudio();
-      if (path.isEmpty() || last <= first || published.getNumSamples() <= 0)
-        response->setProperty("error", "dump_audio necesita path y un tramo con audio.");
-      else
-      {
-        juce::File file(path);
-        file.getParentDirectory().createDirectory();
-        file.deleteFile();
-        auto stream = std::unique_ptr<juce::FileOutputStream>(file.createOutputStream());
-        if (stream == nullptr)
-          response->setProperty("error", "dump_audio: no se pudo abrir " + path);
-        else
-        {
-          const int channels = std::max(1, published.getNumChannels());
-          const int lastSample =
-              std::min(last, published.getNumSamples());
-          std::unique_ptr<juce::AudioFormatWriter> writer(
-              juce::WavAudioFormat().createWriterFor(
-                  stream.get(), static_cast<double>(audio.sampleRate),
-                  static_cast<unsigned int>(channels), 24, {}, 0));
-          if (writer == nullptr)
-            response->setProperty("error", "dump_audio: formato no soportado.");
-          else
-          {
-            stream.release();
-            writer->writeFromAudioSampleBuffer(published, first,
-                                               lastSample - first);
-            writer.reset();
-            response->setProperty("path", path);
-            response->setProperty("first_sample", first);
-            response->setProperty("last_sample", lastSample);
-            response->setProperty("sample_rate", audio.sampleRate);
-            response->setProperty("ok", true);
-          }
-        }
-      }
-    }
-    else if (command == "set_synthesis_engine")
-    {
-      const auto engineText = request.getProperty("engine", "").toString();
-      SynthesisEngineType engine = SynthesisEngineType::Psola;
-      bool valid = true;
-      if (engineText == "PSOLA")
-        engine = SynthesisEngineType::Psola;
-      else if (engineText == "Pitchcore")
-        engine = SynthesisEngineType::Pitchcore;
-      else if (engineText == "Vocoder")
-        engine = SynthesisEngineType::Vocoder;
-      else
-        valid = false;
-
-      if (!valid)
-        response->setProperty("error", "engine debe ser PSOLA, Pitchcore o Vocoder.");
-      else if (isPlaying)
-      {
-        // D-288: misma regla que la UI.
-        response->setProperty("error",
-                              "Para cambiar de motor hay que parar la reproducciÃ³n (D-288).");
-        response->setProperty("blocked_while_playing", true);
-      }
-      else
-      {
-        // Same path as the Rendering card, so the document records its own
-        // engine instead of only the shared preference (D-174, I-19).
-        settingsManager->setSynthesisEngineType(engine);
-        settingsManager->saveConfig();
-        project->setSynthesisEngine(engine);
-        if (editorController)
-          editorController->setSynthesisEngineType(engine);
-        rerenderEditedNotes();
-        notifyProjectDataChanged();
-        response->setProperty("synthesis_engine", engineText);
-        response->setProperty("ok", true);
-      }
-    }
-    else if (command == "reset_ui_trace")
-    {
-      latencyTrace.resizeCount = 0;
-      latencyTrace.firstResizeScrollBefore = 0.0;
-      latencyTrace.firstResizeScrollAfter = 0.0;
-      latencyTrace.firstResizeCursorVisibleBefore = false;
-      latencyTrace.firstResizeCursorVisibleAfter = false;
-      latencyTrace.firstResizeWidth = 0;
-      latencyTrace.firstResizePps = 0.0;
-      latencyTrace.firstResizeDuration = 0.0;
-      latencyTrace.firstResizeVisibleWidth = 0;
-      latencyTrace.layoutCount = 0;
-      latencyTrace.lastLayoutScrollBefore = 0.0;
-      latencyTrace.lastLayoutScrollAfter = 0.0;
-      latencyTrace.scrollResetCount = 0;
-      latencyTrace.scrollResetFrom = 0.0;
-      latencyTrace.scrollResetTo = 0.0;
-      latencyTrace.scrollResetAtMs = 0.0;
-      latencyTrace.lastObservedScrollX = pianoRoll.getScrollX();
-      latencyTrace.callbackResetCount = 0;
-      latencyTrace.callbackResetFrom = 0.0;
-      latencyTrace.callbackResetTo = 0.0;
-      latencyTrace.callbackResetAtMs = 0.0;
-      latencyTrace.lastCallbackScrollX = pianoRoll.getScrollX();
-      latencyTrace.layoutScrollGuardActive = false;
-      latencyTrace.layoutScrollGuardScroll = 0.0;
-      latencyTrace.layoutScrollGuardUntilMs = 0.0;
-      latencyTrace.layoutScrollGuardCursorVisible = false;
-      latencyTrace.layoutScrollGuardRestoreCount = 0;
-      latencyTrace.focusRestoreCount = 0;
-      latencyTrace.paintHistoryCount = 0;
-      latencyTrace.paintHistoryNext = 0;
-      latencyTrace.lastSampledPaintCount = pianoRoll.getPaintCount();
-      response->setProperty("ok", true);
-    }
-    else if (command == "paint_history")
-    {
-      juce::Array<juce::var> samples;
-      const int count = latencyTrace.paintHistoryCount;
-      const int start = count < UiLatencyTrace::kPaintHistorySize
-                            ? 0
-                            : latencyTrace.paintHistoryNext;
-      for (int i = 0; i < count; ++i)
-      {
-        const int index = (start + i) % UiLatencyTrace::kPaintHistorySize;
-        const auto &sample =
-            latencyTrace.paintHistory[static_cast<size_t>(index)];
-        auto object = new juce::DynamicObject();
-        object->setProperty("at_ms", sample.atMs);
-        object->setProperty("scroll_x", sample.scrollX);
-        object->setProperty("cursor_time", sample.cursorTime);
-        object->setProperty("visible_width", sample.visibleWidth);
-        object->setProperty("pixels_per_second", sample.pixelsPerSecond);
-        object->setProperty("cursor_visible", sample.cursorVisible);
-        object->setProperty("playback_active", sample.playbackActive);
-        object->setProperty("paint_count",
-                            static_cast<juce::int64>(sample.paintCount));
-        object->setProperty("project_notes", sample.projectNotes);
-        samples.add(juce::var(object));
-      }
-      response->setProperty("paint_count",
-                            static_cast<juce::int64>(pianoRoll.getPaintCount()));
-      response->setProperty("samples", juce::var(samples));
-      response->setProperty("ok", true);
-    }
-    else if (command == "ui_state")
-    {
-      // D-180: measurement only. Internal timestamps let the probe compute the
-      // latency without trusting the file-poll interval.
-      auto span = [](double fromMs, double toMs) {
-        return (fromMs > 0.0 && toMs >= fromMs) ? toMs - fromMs : -1.0;
-      };
-      response->setProperty("now_ms", nowMs());
-      response->setProperty("wall_ms",
-                            static_cast<double>(juce::Time::currentTimeMillis()));
-      response->setProperty("playback_active", isPlaying);
-      response->setProperty("paint_count",
-                            static_cast<juce::int64>(pianoRoll.getPaintCount()));
-      response->setProperty("paint_last_ms", pianoRoll.getLastPaintDurationMs());
-      response->setProperty("paint_max_ms", pianoRoll.getMaxPaintDurationMs());
-      response->setProperty("timer_gap_max_ms", latencyTrace.maxTimerGapMs);
-      response->setProperty("exchange_last_ms", latencyTrace.lastExchangeMs);
-      response->setProperty("exchange_max_ms", latencyTrace.maxExchangeMs);
-      response->setProperty("region_refresh_last_ms",
-                            latencyTrace.lastRegionRefreshMs);
-      response->setProperty("region_refresh_max_ms",
-                            latencyTrace.maxRegionRefreshMs);
-      response->setProperty("archive_restore_last_ms",
-                            latencyTrace.lastArchiveRestoreMs);
-      response->setProperty("archive_restore_max_ms",
-                            latencyTrace.maxArchiveRestoreMs);
-      response->setProperty("activation_last_ms",
-                            latencyTrace.lastActivationMs);
-      response->setProperty("activation_max_ms",
-                            latencyTrace.maxActivationMs);
-      response->setProperty("activation_cancel_ms",
-                            latencyTrace.lastActivationCancelMs);
-      response->setProperty("activation_copy_ms",
-                            latencyTrace.lastActivationCopyMs);
-      response->setProperty("activation_parse_ms",
-                            latencyTrace.lastActivationParseMs);
-      response->setProperty("activation_install_ms",
-                            latencyTrace.lastActivationInstallMs);
-      response->setProperty("activation_focus_ms",
-                            latencyTrace.lastActivationFocusMs);
-      response->setProperty("activation_bind_ms",
-                            latencyTrace.lastActivationBindMs);
-      response->setProperty("activation_total_ms",
-                            latencyTrace.lastActivationTotalMs);
-
-      response->setProperty("selection_start_ms",
-                            latencyTrace.selectionStartedMs);
-      response->setProperty("selection_bound_ms",
-                            latencyTrace.selectionBoundMs);
-      response->setProperty("selection_first_paint_ms",
-                            latencyTrace.selectionFirstPaintMs);
-      response->setProperty("selection_bind_ms",
-                            span(latencyTrace.selectionStartedMs,
-                                 latencyTrace.selectionBoundMs));
-      response->setProperty("selection_paint_ms",
-                            span(latencyTrace.selectionBoundMs,
-                                 latencyTrace.selectionFirstPaintMs));
-      response->setProperty("selection_total_ms",
-                            span(latencyTrace.selectionStartedMs,
-                                 latencyTrace.selectionFirstPaintMs));
-
-      response->setProperty("play_state_ms", latencyTrace.playStateMs);
-      response->setProperty("play_first_paint_ms",
-                            latencyTrace.playFirstPaintMs);
-      response->setProperty("play_state_to_paint_ms",
-                            span(latencyTrace.playStateMs,
-                                 latencyTrace.playFirstPaintMs));
-      response->setProperty("play_cursor_ms", latencyTrace.playCursorMs);
-      response->setProperty("play_cursor_first_paint_ms",
-                            latencyTrace.playCursorFirstPaintMs);
-      response->setProperty("play_cursor_to_paint_ms",
-                            span(latencyTrace.playCursorMs,
-                                 latencyTrace.playCursorFirstPaintMs));
-      response->setProperty("play_cursor_visible",
-                            latencyTrace.playCursorVisible);
-
-      response->setProperty("stopped_seek_ms", latencyTrace.stoppedSeekMs);
-      response->setProperty("stopped_seek_applied_ms",
-                            latencyTrace.stoppedSeekAppliedMs);
-      response->setProperty("stopped_seek_first_paint_ms",
-                            latencyTrace.stoppedSeekFirstPaintMs);
-      response->setProperty("stopped_seek_apply_ms",
-                            span(latencyTrace.stoppedSeekMs,
-                                 latencyTrace.stoppedSeekAppliedMs));
-      response->setProperty("stopped_seek_paint_ms",
-                            span(latencyTrace.stoppedSeekAppliedMs,
-                                 latencyTrace.stoppedSeekFirstPaintMs));
-      response->setProperty("stopped_seek_total_ms",
-                            span(latencyTrace.stoppedSeekMs,
-                                 latencyTrace.stoppedSeekFirstPaintMs));
-      response->setProperty("stopped_seek_cursor_visible",
-                            latencyTrace.stoppedSeekCursorVisible);
-
-      response->setProperty("scroll_x", pianoRoll.getScrollX());
-      response->setProperty("cursor_time", pianoRoll.getCursorTime());
-      response->setProperty("pixels_per_second",
-                            static_cast<double>(pianoRoll.getPixelsPerSecond()));
-      response->setProperty("visible_width",
-                            pianoRoll.getVisibleContentWidth());
-      response->setProperty("cursor_visible",
-                            cursorIsVisible(pianoRoll.getCursorTime()));
-      response->setProperty("window_width", getWidth());
-      response->setProperty("window_height", getHeight());
-      response->setProperty("piano_roll_width", pianoRoll.getWidth());
-      response->setProperty("piano_roll_height", pianoRoll.getHeight());
-      response->setProperty("resize_count", latencyTrace.resizeCount);
-      response->setProperty("resize_at_ms", latencyTrace.lastResizeAtMs);
-      response->setProperty("resize_scroll_before",
-                            latencyTrace.lastResizeScrollBefore);
-      response->setProperty("resize_scroll_after",
-                            latencyTrace.lastResizeScrollAfter);
-      response->setProperty("resize_cursor", latencyTrace.lastResizeCursor);
-      response->setProperty("resize_cursor_visible_before",
-                            latencyTrace.lastResizeCursorVisibleBefore);
-      response->setProperty("resize_cursor_visible_after",
-                            latencyTrace.lastResizeCursorVisibleAfter);
-      response->setProperty("resize_width", latencyTrace.lastResizeWidth);
-      response->setProperty("resize_height", latencyTrace.lastResizeHeight);
-      response->setProperty("first_resize_scroll_before",
-                            latencyTrace.firstResizeScrollBefore);
-      response->setProperty("first_resize_scroll_after",
-                            latencyTrace.firstResizeScrollAfter);
-      response->setProperty("first_resize_cursor_visible_before",
-                            latencyTrace.firstResizeCursorVisibleBefore);
-      response->setProperty("first_resize_cursor_visible_after",
-                            latencyTrace.firstResizeCursorVisibleAfter);
-      response->setProperty("first_resize_width",
-                            latencyTrace.firstResizeWidth);
-      response->setProperty("first_resize_pps",
-                            latencyTrace.firstResizePps);
-      response->setProperty("first_resize_duration",
-                            latencyTrace.firstResizeDuration);
-      response->setProperty("first_resize_visible_width",
-                            latencyTrace.firstResizeVisibleWidth);
-      response->setProperty("layout_count", latencyTrace.layoutCount);
-      response->setProperty("layout_scroll_before",
-                            latencyTrace.lastLayoutScrollBefore);
-      response->setProperty("layout_scroll_after",
-                            latencyTrace.lastLayoutScrollAfter);
-      response->setProperty("layout_pps_before",
-                            latencyTrace.lastLayoutPpsBefore);
-      response->setProperty("layout_duration_before",
-                            latencyTrace.lastLayoutDurationBefore);
-      response->setProperty("layout_visible_width_before",
-                            latencyTrace.lastLayoutVisibleWidthBefore);
-      response->setProperty("scroll_reset_count",
-                            latencyTrace.scrollResetCount);
-      response->setProperty("scroll_reset_from",
-                            latencyTrace.scrollResetFrom);
-      response->setProperty("scroll_reset_to",
-                            latencyTrace.scrollResetTo);
-      response->setProperty("scroll_reset_at_ms",
-                            latencyTrace.scrollResetAtMs);
-      response->setProperty("callback_reset_count",
-                            latencyTrace.callbackResetCount);
-      response->setProperty("callback_reset_from",
-                            latencyTrace.callbackResetFrom);
-      response->setProperty("callback_reset_to",
-                            latencyTrace.callbackResetTo);
-      response->setProperty("callback_reset_at_ms",
-                            latencyTrace.callbackResetAtMs);
-      response->setProperty("focus_at_ms", latencyTrace.lastFocusAtMs);
-      response->setProperty("focus_span_start",
-                            latencyTrace.lastFocusSpanStart);
-      response->setProperty("focus_scroll_x", latencyTrace.lastFocusScrollX);
-      response->setProperty("focus_cursor_time",
-                            latencyTrace.lastFocusCursorTime);
-      response->setProperty("focus_cursor_was_visible",
-                            latencyTrace.lastFocusCursorWasVisible);
-      response->setProperty("focus_cursor_visible_after",
-                            latencyTrace.lastFocusCursorVisibleAfter);
-      response->setProperty("focus_cursor_restored",
-                            latencyTrace.lastFocusCursorRestored);
-      response->setProperty("focus_restore_count",
-                            latencyTrace.focusRestoreCount);
-      response->setProperty("layout_guard_active",
-                            latencyTrace.layoutScrollGuardActive);
-      response->setProperty("layout_guard_scroll",
-                            latencyTrace.layoutScrollGuardScroll);
-      response->setProperty("layout_guard_restore_count",
-                            latencyTrace.layoutScrollGuardRestoreCount);
-      response->setProperty("selection_scroll_at_bound",
-                            latencyTrace.selectionScrollAtBound);
-      response->setProperty("selection_scroll_at_paint",
-                            latencyTrace.selectionScrollAtPaint);
-      response->setProperty("selection_cursor_visible_at_paint",
-                            latencyTrace.selectionCursorVisibleAtPaint);
-      response->setProperty("timeline_start", pianoRoll.getTimelineStart());
-      response->setProperty("timeline_duration",
-                            pianoRoll.getTimelineDuration());
-      response->setProperty("project_notes",
-                            project != nullptr
-                                ? static_cast<int>(project->getNotes().size())
-                                : 0);
-      // D-267: verificacion de UI sin raton (bypass y aviso de motor).
-      response->setProperty("bypass",
-                            project != nullptr && project->isBypassProcessing());
-      response->setProperty("bypass_button_visible",
-                            toolbar.isBypassButtonVisible());
-      response->setProperty("bypass_button_zone", "top_bar");
-      response->setProperty("bypass_button_active", toolbar.isBypassActive());
-      response->setProperty("bypass_view",
-                            pianoRoll.isBypassView() ? "original_curve_gray"
-                                                     : "edited");
-      response->setProperty("block_notice_visible",
-                            enginePanel.isBlockNoticeVisible());
-      response->setProperty("block_notice_text",
-                            enginePanel.getBlockNoticeText());
-      response->setProperty("render_phase",
-                            RenderState::phaseName(renderState.phase()));
-      response->setProperty("ok", true);
-    }
-    else
+      response->setProperty("error",
+                            "El editor no tiene un proyecto analizado.");
+    else if (entry == nullptr)
       response->setProperty("error", "Comando MCP desconocido.");
+    else
+    {
+      McpCommandContext ctx{request, *response, project};
+      (this->*(entry->handler))(ctx);
+    }
 
     const auto responseFile = dir.getChildFile("response_" + requestId + ".json");
     writeMcpJsonAtomically(responseFile, juce::var(response));
     requestFile.deleteFile();
   }
+}
+
+void MainComponent::mcpWriteViewReport(juce::DynamicObject &out)
+{
+  const auto range = pianoRoll.getVisibleProjectRange();
+  const auto &ghosts = pianoRoll.getMidiGuideGhosts();
+  const double offset = pianoRoll.projectToTimeline(0.0);
+  const double pitchPps =
+      std::max(1.0, static_cast<double>(pianoRoll.getPixelsPerSemitone()));
+  const double pitchTop =
+      static_cast<double>(MAX_MIDI_NOTE) -
+      pianoRoll.getScrollY() / pitchPps;
+  const double pitchBottom =
+      static_cast<double>(MAX_MIDI_NOTE) -
+      (pianoRoll.getScrollY() +
+       static_cast<double>(pianoRoll.getVisibleContentHeight())) /
+          pitchPps;
+  double ghostPitchMin = 0.0;
+  double ghostPitchMax = 0.0;
+  if (!ghosts.empty())
+  {
+    ghostPitchMin = ghosts.all().front().pitch;
+    ghostPitchMax = ghosts.all().front().pitch;
+    for (const auto &ghost : ghosts.all())
+    {
+      ghostPitchMin = std::min(ghostPitchMin,
+                               static_cast<double>(ghost.pitch));
+      ghostPitchMax = std::max(ghostPitchMax,
+                               static_cast<double>(ghost.pitch));
+    }
+  }
+
+  out.setProperty("view_pps",
+                  static_cast<double>(pianoRoll.getPixelsPerSecond()));
+  out.setProperty("view_scroll_x", pianoRoll.getScrollX());
+  out.setProperty("view_visible_width",
+                  pianoRoll.getVisibleContentWidth());
+  out.setProperty("view_project_start", range.first);
+  out.setProperty("view_project_end", range.second);
+  out.setProperty("view_host_start",
+                  pianoRoll.projectToTimeline(range.first));
+  out.setProperty("view_host_end",
+                  pianoRoll.projectToTimeline(range.second));
+  out.setProperty("view_pitch_top", pitchTop);
+  out.setProperty("view_pitch_bottom", pitchBottom);
+  out.setProperty(
+      "ghost_in_view",
+      static_cast<int>(pianoRoll.getMidiGuideGhostsInViewCount()));
+  out.setProperty(
+      "ghost_visible",
+      static_cast<int>(pianoRoll.getMidiGuideGhostsVisibleCount()));
+  out.setProperty("ghost_painted_last",
+                  pianoRoll.getMidiGuideGhostsPaintedLast());
+  out.setProperty("ghost_project_first",
+                  ghosts.empty() ? 0.0
+                                 : ghosts.firstHostSeconds() - offset);
+  out.setProperty("ghost_project_last",
+                  ghosts.empty() ? 0.0
+                                 : ghosts.lastHostSeconds() - offset);
+  out.setProperty("ghost_pitch_min", ghostPitchMin);
+  out.setProperty("ghost_pitch_max", ghostPitchMax);
+  out.setProperty("active_offset", offset);
+  out.setProperty("track_view", pianoRoll.isTrackViewMode());
+}
+
+void MainComponent::handleMcpListNotes(McpCommandContext &ctx)
+{
+  auto *project = ctx.project;
+  auto *response = &ctx.response;
+
+  juce::Array<juce::var> noteArray;
+  const auto &notes = project->getNotes();
+  const auto currentEngine =
+      editorController ? editorController->getSynthesisEngineType()
+                       : defaultSynthesisEngineType();
+  response->setProperty("sample_rate", project->getAudioData().sampleRate);
+  response->setProperty("hop_size", HOP_SIZE);
+  response->setProperty(
+      "synthesis_engine",
+      synthesisEngineTypeToString(currentEngine));
+  response->setProperty(
+      "document_synthesis_engine",
+      project->getSynthesisEngine()
+          ? synthesisEngineTypeToString(*project->getSynthesisEngine())
+          : juce::String("none"));
+  for (int i = 0; i < static_cast<int>(notes.size()); ++i)
+  {
+    const auto &note = notes[static_cast<size_t>(i)];
+    auto noteObject = new juce::DynamicObject();
+    noteObject->setProperty("index", i);
+    noteObject->setProperty("start_frame", note.getStartFrame());
+    noteObject->setProperty("end_frame", note.getEndFrame());
+    noteObject->setProperty("midi", note.getMidiNote());
+    // D-267 (T5): la altura de fuente y el desplazamiento que decide el
+    // rango de beneficio del Vocoder [-1,5; +2,5] st (D-257).
+    noteObject->setProperty("original_midi", note.getOriginalMidiNote());
+    const float shiftSemitones =
+        note.getAdjustedMidiNote() - note.getOriginalMidiNote();
+    noteObject->setProperty("shift_semitones",
+                            static_cast<double>(shiftSemitones));
+    noteObject->setProperty("out_of_range",
+                            shiftSemitones < -1.5f || shiftSemitones > 2.5f);
+    noteObject->setProperty("rest", note.isRest());
+    // D-267 (T7): por que una nota no es "neutral" frente a la fuente. El
+    // reset solo devuelve el original si isNeutralForOriginalWaveform() es
+    // cierto; estos campos dicen cual de sus condiciones falla.
+    noteObject->setProperty("neutral", note.isNeutralForOriginalWaveform());
+    noteObject->setProperty("src_start_frame", note.getSrcStartFrame());
+    noteObject->setProperty("src_end_frame", note.getSrcEndFrame());
+    noteObject->setProperty("transition_out_ms", note.getTransitionOutMs());
+    noteObject->setProperty("vibrato", note.getVibrato());
+    noteObject->setProperty("pitch_drift", note.getPitchDrift());
+    noteObject->setProperty("volume_db", note.getVolumeDb());
+    noteObject->setProperty("formant", note.getFormantShift());
+    noteObject->setProperty("has_baked_delta", note.hasBakedDeltaPitch());
+    noteObject->setProperty("rendered_edit", note.hasRenderedEdit());
+    noteObject->setProperty("engine", noteEngineToString(note.getEngine()));
+    // D-181: what the renderer will actually use. With no hidden fallback
+    // it must equal the stored request (or the instance engine for
+    // Inherit); the MCP check compares both fields for every note.
+    noteObject->setProperty(
+        "effective_engine",
+        synthesisEngineTypeToString(
+            engineBlocks::effectiveEngine(note, currentEngine)));
+    // D-185: why a request could not take effect (transparency only).
+    const auto refusedIt = lastRefusedEngineRequests.find(i);
+    const bool refused = refusedIt != lastRefusedEngineRequests.end();
+    noteObject->setProperty("refused", refused);
+    if (refused)
+    {
+      noteObject->setProperty("refused_engine",
+                              noteEngineToString(refusedIt->second));
+      noteObject->setProperty("refusal_reason", "no_silence_before_note");
+      noteObject->setProperty(
+          "refusal_detail",
+          "sin silencio >=20 ms / -55 dBFS antes de la nota");
+    }
+    noteObject->setProperty("selected", note.isSelected());
+    noteArray.add(juce::var(noteObject));
+  }
+  response->setProperty("notes", juce::var(noteArray));
+  response->setProperty(
+      "out_of_range_count",
+      engineBlocks::countOutOfBenefitRange(project->getNotes()));
+  response->setProperty("bypass", project->isBypassProcessing());
+  response->setProperty("ok", true);
+}
+
+void MainComponent::handleMcpTempoMap(McpCommandContext &ctx)
+{
+  auto &request = ctx.request;
+  auto *response = &ctx.response;
+
+  // D-310 G1: sample the map the plugin actually uses, so it can be
+  // compared with the host's ruler point by point.
+  const HostTempoMap fallback = HostTempoMap::constant(
+      cachedHostTempoBpm, cachedHostBeatNumerator,
+      cachedHostBeatDenominator);
+  const HostTempoMap &map =
+      (hostTempoMap != nullptr && hostTempoMap->isValid())
+          ? *hostTempoMap
+          : fallback;
+
+  juce::Array<juce::var> quarters;
+  juce::Array<juce::var> seconds;
+  juce::Array<juce::var> bpms;
+  if (auto *requested = request.getProperty("quarters", juce::var()).getArray())
+  {
+    for (const auto &q : *requested)
+    {
+      const double quarter = static_cast<double>(q);
+      quarters.add(quarter);
+      seconds.add(map.timeForQuarter(quarter));
+      bpms.add(map.bpmAtQuarter(quarter));
+    }
+  }
+  response->setProperty("source",
+                        hostTempoMap != nullptr && hostTempoMap->isValid()
+                            ? juce::String("host")
+                            : juce::String("fallback"));
+  response->setProperty("describe",
+                        juce::String(map.describe().c_str()));
+  response->setProperty("quarters", juce::var(quarters));
+  response->setProperty("seconds", juce::var(seconds));
+  response->setProperty("bpm", juce::var(bpms));
+  response->setProperty("ok", true);
+}
+
+void MainComponent::handleMcpMidiGuides(McpCommandContext &ctx)
+{
+  auto *response = &ctx.response;
+
+  // D-311/D-314: read-only view of the guide state, so the guide path can
+  // be checked from the outside (no keyboard/mouse scripting, D-126).
+  // R5b/D-356: the document store is the source, so the report does not
+  // change with the active item (the R5 bug reported guides=0 on item 2).
+  const auto &snapshot = midiGuideStore->publish();
+  juce::Array<juce::var> guideArray;
+  for (int i = 0; snapshot != nullptr && i < snapshot->guideCount(); ++i)
+  {
+    const auto &ref = snapshot->guides[static_cast<size_t>(i)];
+    const auto *guide = ref.guide.get();
+    auto guideObject = new juce::DynamicObject();
+    guideObject->setProperty("index", i);
+    guideObject->setProperty("id", ref.id);
+    guideObject->setProperty("label", ref.label);
+    guideObject->setProperty("origin", ref.origin);
+    guideObject->setProperty("notes", ref.notes);
+    if (guide != nullptr && !guide->notes.empty())
+    {
+      guideObject->setProperty("first_start_quarter",
+                               guide->notes.front().startQuarter);
+      guideObject->setProperty("first_pitch",
+                               static_cast<double>(guide->notes.front().pitch));
+    }
+    guideArray.add(juce::var(guideObject));
+  }
+  response->setProperty("guides", juce::var(guideArray));
+  response->setProperty("guide_count",
+                        snapshot != nullptr ? snapshot->guideCount() : 0);
+  response->setProperty("total_notes",
+                        snapshot != nullptr ? snapshot->totalNotes : 0);
+  response->setProperty("track",
+                        snapshot != nullptr ? snapshot->trackKey
+                                            : juce::String());
+  response->setProperty("selected", selectedMidiGuide);
+  response->setProperty("ghosts_visible", showMidiGuideGhosts);
+  response->setProperty("ghost_count",
+                        static_cast<int>(pianoRoll.getMidiGuideGhostCount()));
+  response->setProperty("host_tempo_map",
+                        hostTempoMap != nullptr && hostTempoMap->isValid()
+                            ? juce::String(hostTempoMap->describe().c_str())
+                            : juce::String("none"));
+  response->setProperty("ok", true);
+}
+
+void MainComponent::handleMcpGuideDebug(McpCommandContext &ctx)
+{
+  auto *response = &ctx.response;
+
+  // R1: the same windowing Apply uses, published read-only so the region
+  // scope can be checked from outside (no keyboard/mouse scripting, D-126).
+  auto *responseProject = getProject();
+  if (responseProject == nullptr)
+  {
+    response->setProperty("ok", false);
+  }
+  else
+  {
+    // R5b/D-356: the guide comes from the document store, not from the
+    // active Project's cache, so this report is the same on every item.
+    const auto &snapshot = midiGuideStore->publish();
+    const auto *guide = snapshot != nullptr
+                            ? snapshot->guideAt(selectedMidiGuide)
+                            : nullptr;
+    const bool hasGuide = guide != nullptr && !guide->notes.empty();
+    const double offset = pianoRoll.projectToTimeline(0.0);
+    const auto windows = midiGuideScopeWindowsFor(*responseProject, offset);
+
+    response->setProperty("region_valid", windows.valid);
+    response->setProperty("active_offset", offset);
+    response->setProperty("active_region_source_start",
+                          windows.sourceStartSeconds);
+    response->setProperty("active_region_source_end",
+                          windows.sourceEndSeconds);
+    response->setProperty("active_region_host_start",
+                          windows.hostStartSeconds());
+    response->setProperty("active_region_host_end",
+                          windows.hostEndSeconds());
+    response->setProperty("guide_index", selectedMidiGuide);
+    response->setProperty("guide_count",
+                          snapshot != nullptr ? snapshot->guideCount() : 0);
+    response->setProperty("guide_id",
+                          snapshot != nullptr && hasGuide
+                              ? snapshot->guides[static_cast<size_t>(
+                                    selectedMidiGuide)].id
+                              : juce::String());
+    response->setProperty("has_guide", hasGuide);
+    // Stable shape: the probe can read these even with no guide selected.
+    response->setProperty("guide_notes", 0);
+    response->setProperty("guide_host_start", 0.0);
+    response->setProperty("guide_host_end", 0.0);
+    response->setProperty("guide_notes_in_region", 0);
+    response->setProperty("matched_in_region", 0);
+    response->setProperty("matched_outside_region", 0);
+    response->setProperty("changes_in_region", 0);
+    response->setProperty("audio_notes_in_region", 0);
+    // R2: the ghost list as the canvas holds it (host seconds), so the
+    // item-change check can read it without the UI (D-126).
+    const auto &ghosts = pianoRoll.getMidiGuideGhosts();
+    response->setProperty("ghost_count",
+                          static_cast<int>(ghosts.size()));
+    response->setProperty("ghost_host_first", ghosts.firstHostSeconds());
+    response->setProperty("ghost_host_last", ghosts.lastHostSeconds());
+    // V1: the visible window and what was really painted (see
+    // PianoRollComponent::getVisibleProjectRange).
+    mcpWriteViewReport(*response);
+
+    // V4c-c: the last "Show guide" plan. reveal_count only moves on a real
+    // press, so "pressed but nothing moved" and "not pressed" differ.
+    response->setProperty("reveal_count", midiGuideRevealCount);
+    response->setProperty("reveal_from_model", midiGuideRevealFromModel);
+    response->setProperty("reveal_scroll_requested",
+                          midiGuideRevealScrollRequested);
+    response->setProperty("reveal_scroll_x", midiGuideRevealScrollX);
+    response->setProperty("reveal_pitch_min", midiGuideRevealPitchMin);
+    response->setProperty("reveal_pitch_max", midiGuideRevealPitchMax);
+
+    // V3/D-374: "not in view" versus "not loaded". store_generation and
+    // loaded_from_disk describe the document's store even when the canvas
+    // has not refreshed yet; guide_origin says where the selected guide
+    // came from (document sidecar / live scan / file import / legacy).
+    response->setProperty(
+        "store_generation",
+        static_cast<juce::int64>(midiGuideStore->generation()));
+    response->setProperty("document_key", midiGuideStore->getDocumentKey());
+    response->setProperty("track_key", midiGuideStore->getTrackKey());
+    response->setProperty("loaded_from_disk", midiGuideStore->isFromDisk());
+    response->setProperty("disk_authoritative",
+                          midiGuideStore->isDiskAuthoritative());
+    response->setProperty(
+        "guide_origin",
+        snapshot != nullptr && hasGuide
+            ? snapshot->guides[static_cast<size_t>(selectedMidiGuide)].origin
+            : juce::String());
+    // Read-only: the UI consumes the warning once; a probe must not eat it.
+    response->setProperty("sidecar_warning",
+                          midiGuideStore->peekPersistenceWarning());
+
+    if (hasGuide)
+    {
+      const HostTempoMap fallback = HostTempoMap::constant(
+          cachedHostTempoBpm, cachedHostBeatNumerator,
+          cachedHostBeatDenominator);
+      const auto &tempo = activeTempoMapForGuide(hostTempoMap, fallback);
+      const auto plan = planMidiGuideScope(
+          *responseProject, *guide, tempo, windows, SAMPLE_RATE, HOP_SIZE);
+
+      response->setProperty("guide_notes", plan.report.guideNotes);
+      response->setProperty("guide_host_start",
+                            plan.report.guideHostStartSeconds);
+      response->setProperty("guide_host_end",
+                            plan.report.guideHostEndSeconds);
+      response->setProperty("guide_notes_in_region",
+                            plan.report.guideNotesInRegion);
+      response->setProperty("matched_in_region",
+                            plan.report.matchedInRegion);
+      response->setProperty("matched_outside_region",
+                            plan.report.matchedOutsideRegion);
+      response->setProperty("changes_in_region",
+                            plan.report.changesInRegion);
+      response->setProperty(
+          "audio_notes_in_region",
+          static_cast<int>(plan.audio.size()));
+    }
+    response->setProperty("ok", true);
+  }
+}
+
+void MainComponent::handleMcpViewSet(McpCommandContext &ctx)
+{
+  auto &request = ctx.request;
+  auto *response = &ctx.response;
+
+  // V1 (guia MIDI, medir antes de arreglar): move the canvas with its
+  // public setters so the probe can reproduce a scroll/zoom/height state
+  // without scripting the mouse (D-126). No project, no undo: this is a
+  // view setting, exactly like the scrollbars.
+  const auto numberProperty = [&request](const char *name,
+                                         double &valueOut) {
+    const auto value = request.getProperty(name, juce::var());
+    if (!value.isInt() && !value.isDouble())
+      return false;
+    valueOut = static_cast<double>(value);
+    return true;
+  };
+
+  double value = 0.0;
+  if (numberProperty("pixels_per_second", value))
+    pianoRoll.setPixelsPerSecond(static_cast<float>(value));
+  if (numberProperty("pixels_per_semitone", value))
+    pianoRoll.setPixelsPerSemitone(static_cast<float>(value));
+
+  bool centeredTime = false;
+  double centerSeconds = 0.0;
+  if (numberProperty("center_project_seconds", value))
+  {
+    centerSeconds = value;
+    centeredTime = true;
+  }
+  else if (numberProperty("center_host_seconds", value))
+  {
+    centerSeconds = pianoRoll.timelineToProject(value);
+    centeredTime = true;
+  }
+  if (centeredTime)
+  {
+    const double pps =
+        static_cast<double>(pianoRoll.getPixelsPerSecond());
+    pianoRoll.setScrollX(
+        centerSeconds * pps -
+        static_cast<double>(pianoRoll.getVisibleContentWidth()) * 0.5);
+  }
+  else if (numberProperty("scroll_x", value))
+  {
+    pianoRoll.setScrollX(value);
+  }
+
+  if (numberProperty("center_pitch", value))
+  {
+    const double pitchPps =
+        static_cast<double>(pianoRoll.getPixelsPerSemitone());
+    pianoRoll.setScrollY(
+        (static_cast<double>(MAX_MIDI_NOTE) - value) * pitchPps -
+        static_cast<double>(pianoRoll.getVisibleContentHeight()) * 0.5);
+  }
+
+  pianoRoll.repaint();
+  mcpWriteViewReport(*response);
+  response->setProperty("ok", true);
+}
+
+void MainComponent::handleMcpNotesDebug(McpCommandContext &ctx)
+{
+  auto *project = ctx.project;
+  auto *response = &ctx.response;
+
+  // N1 (D-340): the document index track mode is drawn from, published
+  // read-only and from the same enumeration: regions -> real notes ->
+  // source. Counts are per region window, deduplicated per track, and the
+  // notes of a project no window shows are listed apart instead of being
+  // dropped.
+  const auto &index = documentNoteIndex;
+  // N2: the published selection is the document truth; adopting the live
+  // flags first keeps the report honest even if a click moved them after
+  // the last index publication.
+  if (documentNoteSelection != nullptr && index != nullptr)
+    documentNoteSelection->refresh(index.get());
+  auto *selection = documentNoteSelection.get();
+  juce::Array<juce::var> regionsArray;
+  juce::Array<juce::var> sourcesArray;
+  juce::Array<juce::var> notesArray;
+  juce::Array<juce::var> outsideArray;
+  juce::Array<juce::var> selectionRegionsArray;
+  juce::Array<juce::var> selectionSourcesArray;
+  juce::Array<juce::var> selectionNotesArray;
+
+  if (index != nullptr)
+  {
+    for (const auto &region : index->regions)
+    {
+      auto object = new juce::DynamicObject();
+      object->setProperty("key", region.key);
+      object->setProperty("name", region.name);
+      object->setProperty("modification", region.modificationKey);
+      object->setProperty("source", region.sourceKey);
+      object->setProperty("host_start", region.hostStartSeconds);
+      object->setProperty("host_end", region.hostEndSeconds);
+      object->setProperty("source_start", region.sourceStartSeconds);
+      object->setProperty("source_end", region.sourceEndSeconds);
+      object->setProperty("offset", region.offsetSeconds);
+      object->setProperty("analyzed", region.analyzed);
+      object->setProperty("project_notes", region.projectNotes);
+      object->setProperty("saved_notes", region.savedNotes);
+      object->setProperty("notes_in_window", region.notesInWindow);
+      regionsArray.add(juce::var(object));
+
+      if (selection != nullptr) {
+        auto selectedRegion = new juce::DynamicObject();
+        selectedRegion->setProperty("key", region.key);
+        selectedRegion->setProperty("count",
+                                    selection->countForRegion(region.key));
+        selectionRegionsArray.add(juce::var(selectedRegion));
+      }
+    }
+    for (const auto &source : index->sources)
+    {
+      auto object = new juce::DynamicObject();
+      object->setProperty("source", source.sourceKey);
+      object->setProperty("regions", source.regions);
+      object->setProperty("project_notes", source.projectNotes);
+      object->setProperty("visible_notes", source.visibleNotes);
+      object->setProperty("outside_notes", source.outsideNotes);
+      object->setProperty("analyzed", source.analyzed);
+      sourcesArray.add(juce::var(object));
+
+      if (selection != nullptr) {
+        auto selectedSource = new juce::DynamicObject();
+        selectedSource->setProperty("source", source.sourceKey);
+        selectedSource->setProperty("count",
+                                    selection->countForSource(source.sourceKey));
+        selectionSourcesArray.add(juce::var(selectedSource));
+      }
+    }
+    for (const auto &ref : index->notes)
+    {
+      auto object = new juce::DynamicObject();
+      object->setProperty("region_index", ref.regionIndex);
+      if (ref.regionIndex >= 0 &&
+          ref.regionIndex < index->regionCount())
+      {
+        const auto &region =
+            index->regions[static_cast<size_t>(ref.regionIndex)];
+        object->setProperty("region", region.key);
+        object->setProperty("modification", region.modificationKey);
+        object->setProperty("source", region.sourceKey);
+      }
+      object->setProperty("start_frame", ref.firstFrame);
+      object->setProperty("end_frame", ref.lastFrame);
+      if (ref.note != nullptr)
+      {
+        object->setProperty("midi", ref.note->getMidiNote());
+        object->setProperty("adjusted_midi",
+                            ref.note->getAdjustedMidiNote());
+        object->setProperty("selected",
+                            selection != nullptr
+                                ? selection->contains(ref.project, ref.note)
+                                : ref.note->isSelected());
+      }
+      notesArray.add(juce::var(object));
+
+      if (selection != nullptr &&
+          selection->contains(ref.project, ref.note)) {
+        auto selectedNote = new juce::DynamicObject();
+        selectedNote->setProperty("region_index", ref.regionIndex);
+        selectedNote->setProperty("start_frame", ref.firstFrame);
+        selectedNote->setProperty("end_frame", ref.lastFrame);
+        if (ref.note != nullptr)
+          selectedNote->setProperty("midi", ref.note->getMidiNote());
+        selectionNotesArray.add(juce::var(selectedNote));
+      }
+    }
+    for (const auto &ref : index->outsideNotes)
+    {
+      auto object = new juce::DynamicObject();
+      object->setProperty("start_frame", ref.firstFrame);
+      object->setProperty("end_frame", ref.lastFrame);
+      if (ref.note != nullptr)
+        object->setProperty("midi", ref.note->getMidiNote());
+      outsideArray.add(juce::var(object));
+    }
+  }
+
+  response->setProperty("track_view", isTrackViewMode());
+  response->setProperty("has_index", index != nullptr);
+  response->setProperty("track_key",
+                        index != nullptr ? index->trackKey : juce::String());
+  response->setProperty("region_count",
+                        index != nullptr ? index->regionCount() : 0);
+  response->setProperty("total_notes",
+                        index != nullptr ? index->totalNotes : 0);
+  response->setProperty("project_notes",
+                        index != nullptr ? index->projectNotes : 0);
+  response->setProperty(
+      "outside_notes",
+      index != nullptr
+          ? static_cast<int>(index->outsideNotes.size())
+          : 0);
+  response->setProperty("regions", juce::var(regionsArray));
+  response->setProperty("sources", juce::var(sourcesArray));
+  response->setProperty("notes", juce::var(notesArray));
+  response->setProperty("outside", juce::var(outsideArray));
+  // N2: the document selection â€” total and the same total split the two
+  // ways the index publishes it (per window and per source).
+  auto selectionObject = new juce::DynamicObject();
+  selectionObject->setProperty("has_index", index != nullptr);
+  selectionObject->setProperty("total",
+                               selection != nullptr ? selection->size() : 0);
+  selectionObject->setProperty(
+      "revision",
+      selection != nullptr
+          ? static_cast<juce::int64>(selection->getRevision())
+          : 0);
+  selectionObject->setProperty("regions", juce::var(selectionRegionsArray));
+  selectionObject->setProperty("sources", juce::var(selectionSourcesArray));
+  selectionObject->setProperty("notes", juce::var(selectionNotesArray));
+  response->setProperty("selection", juce::var(selectionObject));
+  response->setProperty("selected_notes",
+                        selection != nullptr ? selection->size() : 0);
+  response->setProperty("ok", true);
+}
+
+void MainComponent::handleMcpGridDebug(McpCommandContext &ctx)
+{
+  auto *response = &ctx.response;
+
+  // R3 (D-316): the vertical lines the canvas actually draws in the
+  // visible window, published read-only. Same iteration as GridRenderer
+  // (TempoGridView), so the probe compares the drawing, not a copy of it.
+  const HostTempoMap fallback = HostTempoMap::constant(
+      cachedHostTempoBpm, cachedHostBeatNumerator,
+      cachedHostBeatDenominator);
+  const HostTempoMap &map =
+      (hostTempoMap != nullptr && hostTempoMap->isValid()) ? *hostTempoMap
+                                                           : fallback;
+
+  const double hostStart = pianoRoll.getHostScrollSeconds();
+  const double pixelsPerSecond = pianoRoll.getPixelsPerSecond();
+  const double hostEnd =
+      hostStart +
+      static_cast<double>(pianoRoll.getVisibleContentWidth()) /
+          std::max(1.0, pixelsPerSecond);
+  const double gridQuarter = pianoRoll.getTimelineGridQuarterNotes();
+  // Same threshold as GridRenderer so the levels agree.
+  constexpr double kMinLineSpacingPx = 4.0;
+  const TempoGridPlan plan =
+      planTempoGrid(map, hostStart, hostEnd, gridQuarter, pixelsPerSecond,
+                    kMinLineSpacingPx);
+
+  juce::Array<juce::var> barsHost;
+  juce::Array<juce::var> beatsHost;
+  juce::Array<juce::var> barNumbers;
+  for (const auto &line :
+       tempoGridLines(map, hostStart, hostEnd, gridQuarter, plan))
+  {
+    if (line.kind == HostTempoMap::GridLineKind::Bar)
+    {
+      barsHost.add(line.hostSeconds);
+      barNumbers.add(line.barNumber);
+    }
+    else
+    {
+      beatsHost.add(line.hostSeconds);
+    }
+  }
+
+  const char *levelName = "subdivision";
+  if (plan.level == TempoGridLevel::Beat)
+    levelName = "beat";
+  else if (plan.level == TempoGridLevel::Bar)
+    levelName = "bar";
+
+  response->setProperty(
+      "source", hostTempoMap != nullptr && hostTempoMap->isValid()
+                    ? juce::String("host")
+                    : juce::String("fallback"));
+  response->setProperty("grid_quarter", gridQuarter);
+  response->setProperty("grid_level", juce::String(levelName));
+  response->setProperty("bar_stride", plan.barStride);
+  response->setProperty("window_host_start", hostStart);
+  response->setProperty("window_host_end", hostEnd);
+  response->setProperty("map_describe",
+                        juce::String(map.describe().c_str()));
+  response->setProperty("bars_host", juce::var(barsHost));
+  response->setProperty("beats_host", juce::var(beatsHost));
+  response->setProperty("bar_numbers", juce::var(barNumbers));
+  response->setProperty("ok", true);
+}
+
+void MainComponent::handleMcpSyncMidiGuides(McpCommandContext &ctx)
+{
+  auto *response = &ctx.response;
+
+  syncLiveMidiGuides();
+  refreshMidiGuideUi();
+  response->setProperty("guides", midiGuideStore->size());
+  response->setProperty(
+      "ghost_count",
+      static_cast<int>(pianoRoll.getMidiGuideGhostCount()));
+  // R10/D-363: identity/coverage state, so R11 can measure it in the host
+  // without opening the editor.
+  response->setProperty("last_applied_hash", lastAppliedMidiGuideHash);
+  if (const auto *guide = midiGuideStore->at(selectedMidiGuide))
+  {
+    const HostTempoMap fallback = HostTempoMap::constant(
+        cachedHostTempoBpm, cachedHostBeatNumerator,
+        cachedHostBeatDenominator);
+    const auto status = midiGuideLive::statusFor(
+        *guide, activeTempoMapForGuide(hostTempoMap, fallback),
+        lastAppliedMidiGuideHash);
+    response->setProperty("guide_id", juce::String(guide->id));
+    response->setProperty("notes", status.notes);
+    response->setProperty("host_start", status.hostStartSeconds);
+    response->setProperty("host_end", status.hostEndSeconds);
+    response->setProperty("updated_at", status.updatedAt);
+    response->setProperty("hash", status.hash);
+    response->setProperty("changed_since_apply",
+                          status.changedSinceApply);
+  }
+  response->setProperty("ok", true);
+}
+
+void MainComponent::handleMcpApplyMidiGuide(McpCommandContext &ctx)
+{
+  auto &request = ctx.request;
+  auto *response = &ctx.response;
+
+  // R9 (D-362): scope "track" (default, SCOPE=A) applies to every item of
+  // the track; "active" keeps R1's active-item apply. The report says what
+  // was applied, what was skipped (and why), the undo step's name and the
+  // items touched.
+  const auto report =
+      applyMidiGuideWithScope(request.getProperty("scope", "track")
+                                  .toString());
+  if (auto *reportObject = report.getDynamicObject())
+    for (const auto &property : reportObject->getProperties())
+      response->setProperty(property.name, property.value);
+  response->setProperty("status", midiGuidePanel.getStatusText());
+  response->setProperty("ok", true);
+}
+
+void MainComponent::handleMcpUndoRedo(McpCommandContext &ctx)
+{
+  auto *response = &ctx.response;
+  const auto command = ctx.request.getProperty("command", "").toString();
+
+  // R11d (D-367): explicit history commands so the undo of a document step
+  // can be measured from outside. R11c could not: the local channel had no
+  // undo, the keyboard is not scriptable (D-126) and the host's
+  // `Undo_DoUndo2` restores the whole project chunk without reverting the
+  // guide. They call exactly MainComponent::undo()/redo(), the same path as
+  // Cmd+Z and the toolbar; no new behaviour, no new history entry.
+  const bool wantsUndo = command == "undo";
+  const auto stepName =
+      undoManager != nullptr
+          ? (wantsUndo ? undoManager->getUndoName()
+                       : undoManager->getRedoName())
+          : juce::String();
+  if (undoManager == nullptr || stepName.isEmpty())
+  {
+    response->setProperty("error", wantsUndo
+                                       ? "No hay nada que deshacer."
+                                       : "No hay nada que rehacer.");
+    response->setProperty("can_undo", undoManager && undoManager->canUndo());
+    response->setProperty("can_redo", undoManager && undoManager->canRedo());
+  }
+  else
+  {
+    // The name of the step that was taken, before the stack moves.
+    if (wantsUndo)
+      undo();
+    else
+      redo();
+    // State of the guide and of the pitches after the step: the guide lives
+    // in the document store (not in the undo history), the heights are the
+    // notes' shift against their own original pitch. The project pointer is
+    // read again: an undo may have reloaded the list under us.
+    auto *after = getProject();
+    const auto &snapshot = midiGuideStore->publish();
+    int shiftedNotes = 0;
+    float maxShiftCents = 0.0f;
+    if (after != nullptr)
+      for (const auto &note : after->getNotes())
+      {
+        if (note.isRest())
+          continue;
+        const float cents = (note.getAdjustedMidiNote() -
+                             note.getOriginalMidiNote()) *
+                            100.0f;
+        if (std::abs(cents) > 0.01f)
+          ++shiftedNotes;
+        maxShiftCents = juce::jmax(maxShiftCents, std::abs(cents));
+      }
+    response->setProperty("step", stepName);
+    response->setProperty("undo_name",
+                          undoManager->getUndoName());
+    response->setProperty("redo_name",
+                          undoManager->getRedoName());
+    response->setProperty("can_undo", undoManager->canUndo());
+    response->setProperty("can_redo", undoManager->canRedo());
+    response->setProperty("guide_count",
+                          snapshot != nullptr ? snapshot->guideCount() : 0);
+    response->setProperty(
+        "ghost_count",
+        static_cast<int>(pianoRoll.getMidiGuideGhostCount()));
+    response->setProperty("notes",
+                          after != nullptr
+                              ? static_cast<int>(after->getNotes().size())
+                              : 0);
+    response->setProperty("shifted_notes", shiftedNotes);
+    response->setProperty("max_shift_cents", maxShiftCents);
+    response->setProperty("ok", true);
+  }
+}
+
+void MainComponent::handleMcpShowRailPanel(McpCommandContext &ctx)
+{
+  auto &request = ctx.request;
+  auto *response = &ctx.response;
+
+  const auto panelId = request.getProperty("panel", "midi").toString();
+  workspace.showRailPanel(panelId, true);
+  response->setProperty("ok", true);
+}
+
+void MainComponent::handleMcpListNoteModulators(McpCommandContext &ctx)
+{
+  auto *project = ctx.project;
+  auto *response = &ctx.response;
+
+  // D-208: read-only raw modulator state per note, same order and index
+  // as list_notes. No jlimit / no percentage conversion: the UI formula
+  // (1 - v) * 100 is deliberately not applied here.
+  juce::Array<juce::var> noteArray;
+  const auto &notes = project->getNotes();
+  response->setProperty("sample_rate", project->getAudioData().sampleRate);
+  response->setProperty("hop_size", HOP_SIZE);
+  for (int i = 0; i < static_cast<int>(notes.size()); ++i)
+  {
+    const auto &note = notes[static_cast<size_t>(i)];
+    auto noteObject = new juce::DynamicObject();
+    noteObject->setProperty("index", i);
+    const auto share = ScaleUtils::correctionShare(
+        *project, note.getLastNonMacroMidiNote(), note.getMidiNote(),
+        static_cast<int>(FREQ_A4));
+    if (share)
+      noteObject->setProperty("correctionShare",
+                              static_cast<double>(*share));
+    else
+      noteObject->setProperty("correctionShare", juce::var());
+    noteObject->setProperty("vibrato", note.getVibrato());
+    noteObject->setProperty("pitchDrift", note.getPitchDrift());
+    noteArray.add(juce::var(noteObject));
+  }
+  response->setProperty("notes", juce::var(noteArray));
+  response->setProperty("ok", true);
+}
+
+void MainComponent::handleMcpDumpCurve(McpCommandContext &ctx)
+{
+  auto *project = ctx.project;
+  auto &request = ctx.request;
+  auto *response = &ctx.response;
+
+  // D-182 measurement only: the exact target curve the renderer will use,
+  // plus the source curve and the per-frame ratio. No audio change.
+  const int totalFrames =
+      static_cast<int>(project->getAudioData().melSpectrogram.size());
+  int startFrame = static_cast<int>(request.getProperty(
+      "start_frame", 0));
+  int endFrame = static_cast<int>(request.getProperty(
+      "end_frame", totalFrames));
+  startFrame = juce::jlimit(0, totalFrames, startFrame);
+  endFrame = juce::jlimit(startFrame, totalFrames, endFrame);
+
+  const auto target = project->getAdjustedF0ForRange(startFrame, endFrame);
+  const auto &audioData = project->getAudioData();
+  const auto &sourceF0 =
+      audioData.denseF0.empty() ? audioData.f0 : audioData.denseF0;
+  const auto currentEngine =
+      editorController ? editorController->getSynthesisEngineType()
+                       : defaultSynthesisEngineType();
+
+  juce::Array<juce::var> targetArray;
+  juce::Array<juce::var> sourceArray;
+  juce::Array<juce::var> ratioArray;
+  juce::Array<juce::var> baseArray;
+  juce::Array<juce::var> deltaArray;
+  for (int frame = startFrame; frame < endFrame; ++frame)
+  {
+    const int local = frame - startFrame;
+    const float targetHz =
+        local < static_cast<int>(target.size())
+            ? target[static_cast<size_t>(local)]
+            : 0.0f;
+    const float sourceHz =
+        frame < static_cast<int>(sourceF0.size())
+            ? sourceF0[static_cast<size_t>(frame)]
+            : 0.0f;
+    targetArray.add(targetHz);
+    sourceArray.add(sourceHz);
+    ratioArray.add(targetHz > 0.0f && sourceHz > 0.0f
+                       ? targetHz / sourceHz
+                       : 1.0f);
+    baseArray.add(frame < static_cast<int>(audioData.basePitch.size())
+                      ? audioData.basePitch[static_cast<size_t>(frame)]
+                      : 0.0f);
+    deltaArray.add(frame < static_cast<int>(audioData.deltaPitch.size())
+                       ? audioData.deltaPitch[static_cast<size_t>(frame)]
+                       : 0.0f);
+  }
+
+  // Note frontiers exactly as BasePitchCurve places them: midpoint
+  // between the end of one note and the start of the next.
+  juce::Array<juce::var> boundaryArray;
+  std::vector<const Note *> ordered;
+  for (const auto &note : project->getNotes())
+    if (!note.isRest() && note.getEndFrame() > startFrame &&
+        note.getStartFrame() < endFrame)
+      ordered.push_back(&note);
+  std::sort(ordered.begin(), ordered.end(),
+            [](const Note *a, const Note *b) {
+              return a->getStartFrame() < b->getStartFrame();
+            });
+  for (size_t i = 1; i < ordered.size(); ++i)
+  {
+    const auto *left = ordered[i - 1];
+    const auto *right = ordered[i];
+    auto boundary = new juce::DynamicObject();
+    boundary->setProperty("left_index",
+                          static_cast<int>(left - project->getNotes().data()));
+    boundary->setProperty("right_index",
+                          static_cast<int>(right - project->getNotes().data()));
+    boundary->setProperty("left_end_frame", left->getEndFrame());
+    boundary->setProperty("right_start_frame", right->getStartFrame());
+    boundary->setProperty(
+        "boundary_frame",
+        (left->getEndFrame() + right->getStartFrame()) / 2);
+    boundary->setProperty("left_midi", left->getMidiNote());
+    boundary->setProperty("right_midi", right->getMidiNote());
+    boundary->setProperty(
+        "left_shift_cents",
+        (left->getAdjustedMidiNote() - left->getOriginalMidiNote()) *
+            100.0f);
+    boundary->setProperty(
+        "right_shift_cents",
+        (right->getAdjustedMidiNote() - right->getOriginalMidiNote()) *
+            100.0f);
+    boundary->setProperty(
+        "left_engine",
+        synthesisEngineTypeToString(
+            engineBlocks::effectiveEngine(*left, currentEngine)));
+    boundary->setProperty(
+        "right_engine",
+        synthesisEngineTypeToString(
+            engineBlocks::effectiveEngine(*right, currentEngine)));
+    boundaryArray.add(juce::var(boundary));
+  }
+
+  response->setProperty("start_frame", startFrame);
+  response->setProperty("end_frame", endFrame);
+  response->setProperty("sample_rate", audioData.sampleRate);
+  response->setProperty("hop_size", HOP_SIZE);
+  response->setProperty("target_hz", juce::var(targetArray));
+  response->setProperty("source_hz", juce::var(sourceArray));
+  response->setProperty("pitch_ratio", juce::var(ratioArray));
+  response->setProperty("base_pitch", juce::var(baseArray));
+  response->setProperty("delta_pitch", juce::var(deltaArray));
+  response->setProperty("boundaries", juce::var(boundaryArray));
+  response->setProperty("ok", true);
+}
+
+void MainComponent::handleMcpSetNoteMidi(McpCommandContext &ctx)
+{
+  auto *project = ctx.project;
+  auto &request = ctx.request;
+  auto *response = &ctx.response;
+
+  // D-182 measurement only: apply the same operation as a note drag
+  // (NotePitch::applyEdit + rebuild + dirty range), so an inverted
+  // contour is a real user edit, not a hand-written curve.
+  const auto indicesVar = request.getProperty("indices", juce::var());
+  const auto midiVar = request.getProperty("midi", juce::var());
+  std::vector<int> indices;
+  std::vector<float> midiValues;
+  if (indicesVar.isArray())
+    for (const auto &value : *indicesVar.getArray())
+      indices.push_back(static_cast<int>(value));
+  if (midiVar.isArray())
+    for (const auto &value : *midiVar.getArray())
+      midiValues.push_back(static_cast<float>(value));
+
+  if (indices.empty() || indices.size() != midiValues.size())
+    response->setProperty(
+        "error", "set_note_midi necesita indices y midi del mismo tamano.");
+  else
+  {
+    auto &notes = project->getNotes();
+    int minFrame = std::numeric_limits<int>::max();
+    int maxFrame = std::numeric_limits<int>::min();
+    bool valid = true;
+    juce::Array<juce::var> applied;
+    for (size_t i = 0; i < indices.size(); ++i)
+    {
+      const int index = indices[i];
+      const float newMidi = midiValues[i];
+      if (index < 0 || index >= static_cast<int>(notes.size()) ||
+          notes[static_cast<size_t>(index)].isRest() ||
+          !std::isfinite(newMidi))
+      {
+        valid = false;
+        break;
+      }
+      auto &note = notes[static_cast<size_t>(index)];
+      const float fromMidi = note.getMidiNote();
+      const float sourceBefore = note.getLastNonMacroMidiNote();
+      NotePitch::applyEdit(note, *project, sourceBefore, fromMidi, newMidi);
+      note.setPitchOffset(0.0f);
+      note.markDirty();
+      note.markSynthDirty();
+      minFrame = std::min(minFrame, note.getStartFrame());
+      maxFrame = std::max(maxFrame, note.getEndFrame());
+      auto entry = new juce::DynamicObject();
+      entry->setProperty("index", index);
+      entry->setProperty("from_midi", fromMidi);
+      entry->setProperty("to_midi", newMidi);
+      applied.add(juce::var(entry));
+    }
+
+    if (!valid)
+      response->setProperty(
+          "error", "set_note_midi: indice fuera de rango, nota rest o MIDI no finito; no se aplico nada.");
+    else
+    {
+      PitchCurveProcessor::rebuildBaseFromNotes(*project);
+      project->markNoteEditDirtyRange(minFrame, maxFrame);
+      project->setModified(true);
+      pianoRoll.repaint();
+      onPitchEdited();
+      markRenderDirty();
+      notifyProjectDataChanged();
+      if (isPluginMode() && onPitchEditFinished)
+        onPitchEditFinished();
+      response->setProperty("applied", juce::var(applied));
+      response->setProperty("dirty_start", minFrame);
+      response->setProperty("dirty_end", maxFrame);
+      response->setProperty("ok", true);
+    }
+  }
+}
+
+void MainComponent::handleMcpSetNoteEngine(McpCommandContext &ctx)
+{
+  auto *project = ctx.project;
+  auto &request = ctx.request;
+  auto *response = &ctx.response;
+
+  const auto engineText = request.getProperty("engine", "").toString();
+  const auto engine = stringToNoteEngine(engineText);
+  const bool engineValid = engineText.equalsIgnoreCase("Inherit") ||
+      engineText.equalsIgnoreCase("Vocoder") ||
+      engineText.equalsIgnoreCase("PSOLA") ||
+      engineText.equalsIgnoreCase("Pitchcore");
+  const auto indicesVar = request.getProperty("indices", juce::var());
+  std::vector<int> indices;
+  if (indicesVar.isArray())
+    for (const auto &value : *indicesVar.getArray())
+      indices.push_back(static_cast<int>(value));
+  if (!engineValid || indices.empty())
+    response->setProperty("error", "Se requieren Ã­ndices de nota y un motor vÃ¡lido: Inherit, Vocoder, PSOLA o Pitchcore.");
+  else if (isPlaying)
+  {
+    // D-288: misma regla que la UI; el canal no puede discrepar de ella.
+    response->setProperty("error",
+                          "Para cambiar de motor hay que parar la reproducciÃ³n (D-288).");
+    response->setProperty("blocked_while_playing", true);
+  }
+  else
+  {
+    const auto &notes = project->getNotes();
+    juce::Array<juce::var> before;
+    for (const int index : indices)
+    {
+      if (index < 0 || index >= static_cast<int>(notes.size()))
+      {
+        response->setProperty("error", "Ãndice de nota fuera de rango; no se aplicÃ³ ningÃºn cambio.");
+        break;
+      }
+      before.add(noteEngineToString(notes[static_cast<size_t>(index)].getEngine()));
+    }
+    if (before.size() == static_cast<int>(indices.size()))
+    {
+      const int refused = applyNoteEngineToIndices(indices, engine);
+      juce::Array<juce::var> applied;
+      juce::Array<juce::var> unchanged;
+      for (size_t i = 0; i < indices.size(); ++i)
+      {
+        const int index = indices[i];
+        const auto previous = before[static_cast<int>(i)].toString();
+        const auto current = noteEngineToString(project->getNotes()[static_cast<size_t>(index)].getEngine());
+        (previous == current ? unchanged : applied).add(index);
+      }
+      response->setProperty("applied_indices", juce::var(applied));
+      response->setProperty("unchanged_indices", juce::var(unchanged));
+      response->setProperty("refused", refused);
+      response->setProperty("overwritten", lastBlockEngineOverwritten);
+      juce::Array<juce::var> outOfRange;
+      for (const int index : lastBlockEngineOutOfRange)
+        outOfRange.add(index);
+      response->setProperty("out_of_range_indices", juce::var(outOfRange));
+      juce::Array<juce::var> overwrittenIndices;
+      for (const int index : lastBlockEngineOverwrittenIndices)
+        overwrittenIndices.add(index);
+      response->setProperty("overwritten_indices",
+                            juce::var(overwrittenIndices));
+      response->setProperty("block_message", lastEngineBlockMessage);
+      response->setProperty("engine", engineText);
+      response->setProperty("ok", refused == 0);
+      if (refused > 0)
+        response->setProperty("error", "D-129 rechazÃ³ notas sin silencio vÃ¡lido; ver refused y unchanged_indices.");
+    }
+  }
+}
+
+void MainComponent::handleMcpSetBypass(McpCommandContext &ctx)
+{
+  auto *project = ctx.project;
+  auto &request = ctx.request;
+  auto *response = &ctx.response;
+
+  // D-260 (S5): bypass del editor como estado del documento. Publica el
+  // original con crossfade corto en los bordes. D-267: mismo camino que el
+  // boton del rail.
+  const auto valueVar = request.getProperty("bypass", juce::var());
+  if (!valueVar.isBool() && !valueVar.isInt() && !valueVar.isDouble())
+    response->setProperty("error", "set_bypass necesita bypass=true/false.");
+  else
+  {
+    const bool value = static_cast<bool>(valueVar);
+    applyBypassProcessing(value);
+    response->setProperty("bypass", project->isBypassProcessing());
+    response->setProperty("ok", true);
+  }
+}
+
+void MainComponent::handleMcpClickBypass(McpCommandContext &ctx)
+{
+  auto *project = ctx.project;
+  auto *response = &ctx.response;
+
+  // D-267 (T3): pulsa el boton del rail por su onClick real. Sirve para
+  // verificar el cableado sin teclado/raton scriptable (D-126).
+  const bool before = project->isBypassProcessing();
+  toolbar.clickBypassNow();
+  response->setProperty("bypass_before", before);
+  response->setProperty("bypass", project->isBypassProcessing());
+  response->setProperty("button_visible", toolbar.isBypassButtonVisible());
+  response->setProperty("button_zone", "top_bar");
+  response->setProperty("bypass_view",
+                        pianoRoll.isBypassView() ? "original_curve_gray"
+                                                 : "edited");
+  response->setProperty("ok", true);
+}
+
+void MainComponent::handleMcpResetNotes(McpCommandContext &ctx)
+{
+  auto *project = ctx.project;
+  auto &request = ctx.request;
+  auto *response = &ctx.response;
+
+  // D-267 (T7): reset por el mismo camino del boton y del menu (undo y
+  // render). indices vacio = todas las notas.
+  const auto indicesVar = request.getProperty("indices", juce::var());
+  std::vector<int> indices;
+  if (indicesVar.isArray())
+    for (const auto &value : *indicesVar.getArray())
+      indices.push_back(static_cast<int>(value));
+  auto &notes = project->getNotes();
+  if (indices.empty())
+    for (int i = 0; i < static_cast<int>(notes.size()); ++i)
+      indices.push_back(i);
+
+  bool valid = true;
+  for (const int index : indices)
+    if (index < 0 || index >= static_cast<int>(notes.size()))
+      valid = false;
+
+  if (!valid)
+    response->setProperty("error", "reset_notes: indice fuera de rango; no se aplico nada.");
+  else
+  {
+    juce::Array<juce::var> resetIndices;
+    for (const int index : indices)
+    {
+      if (pianoRoll.resetNoteToOriginal(index))
+        resetIndices.add(index);
+    }
+    response->setProperty("reset_indices", juce::var(resetIndices));
+    response->setProperty("ok", true);
+  }
+}
+
+void MainComponent::handleMcpProbeAudio(McpCommandContext &ctx)
+{
+  auto *project = ctx.project;
+  auto &request = ctx.request;
+  auto *response = &ctx.response;
+
+  // D-267 (T2/T3/T7): huella del audio autoritativo. `buildPublishAudio`
+  // es exactamente lo que el ARA publica (PluginProcessor.cpp, D-239), asi
+  // que comparar hashes mide lo que el host recibe sin captura en tiempo
+  // real ni bounce. hash de FNV-1a sobre los bits float del canal 0.
+  const auto &audio = project->getAudioData();
+  const int totalSamples = audio.waveform.getNumSamples();
+  int first = static_cast<int>(request.getProperty("start_sample", 0));
+  int last = static_cast<int>(request.getProperty("end_sample", totalSamples));
+  first = juce::jlimit(0, totalSamples, first);
+  last = juce::jlimit(first, totalSamples, last);
+  auto hashRange = [first, last](const juce::AudioBuffer<float> &buffer) {
+    juce::uint64 hash = 1469598103934665603ull;
+    if (buffer.getNumChannels() <= 0)
+      return juce::String("none");
+    const auto *data = buffer.getReadPointer(0);
+    const int end = std::min(last, buffer.getNumSamples());
+    for (int i = first; i < end; ++i)
+    {
+      juce::uint32 bits = 0;
+      std::memcpy(&bits, data + i, sizeof(bits));
+      for (int byte = 0; byte < 4; ++byte)
+      {
+        hash ^= (bits >> (8 * byte)) & 0xFFu;
+        hash *= 1099511628211ull;
+      }
+    }
+    return juce::String::toHexString(static_cast<juce::int64>(hash));
+  };
+  double energy = 0.0;
+  float peak = 0.0f;
+  double originalEnergy = 0.0;
+  float originalPeak = 0.0f;
+  float stepWave = 0.0f;
+  float stepOriginal = 0.0f;
+  double diffWaveOriginal = 0.0;
+  int diffCount = 0;
+  int firstDiff = -1;
+  int lastDiff = -1;
+  auto published = project->buildPublishAudio();
+  double diffPublishWave = 0.0;
+  double diffPublishOriginal = 0.0;
+  if (audio.waveform.getNumChannels() > 0)
+  {
+    const auto *data = audio.waveform.getReadPointer(0);
+    const auto *original = audio.originalWaveform.getNumChannels() > 0
+                               ? audio.originalWaveform.getReadPointer(0)
+                               : nullptr;
+    const auto *publishedData =
+        published.getNumChannels() > 0 ? published.getReadPointer(0) : nullptr;
+    const int end = std::min(last, audio.waveform.getNumSamples());
+    for (int i = first; i < end; ++i)
+    {
+      energy += static_cast<double>(data[i]) * data[i];
+      peak = std::max(peak, std::abs(data[i]));
+      if (i > first)
+        stepWave = std::max(stepWave, std::abs(data[i] - data[i - 1]));
+      if (original != nullptr)
+      {
+        originalEnergy += static_cast<double>(original[i]) * original[i];
+        originalPeak = std::max(originalPeak, std::abs(original[i]));
+        if (i > first)
+          stepOriginal = std::max(
+              stepOriginal, std::abs(original[i] - original[i - 1]));
+        const double diff = std::abs(static_cast<double>(data[i]) - original[i]);
+        diffWaveOriginal = std::max(diffWaveOriginal, diff);
+        if (diff > 1.0e-7)
+        {
+          ++diffCount;
+          if (firstDiff < 0)
+            firstDiff = i;
+          lastDiff = i;
+        }
+      }
+      if (publishedData != nullptr)
+      {
+        diffPublishWave = std::max(
+            diffPublishWave,
+            std::abs(static_cast<double>(publishedData[i]) - data[i]));
+        if (original != nullptr)
+          diffPublishOriginal = std::max(
+              diffPublishOriginal,
+              std::abs(static_cast<double>(publishedData[i]) - original[i]));
+      }
+    }
+  }
+  const int count = std::max(0, std::min(last, totalSamples) - first);
+  response->setProperty("first_sample", first);
+  response->setProperty("last_sample", last);
+  response->setProperty("sample_rate", audio.sampleRate);
+  response->setProperty("waveform_hash", hashRange(audio.waveform));
+  response->setProperty("original_hash", hashRange(audio.originalWaveform));
+  response->setProperty("publish_hash",
+                        hashRange(project->buildPublishAudio()));
+  response->setProperty("peak", static_cast<double>(peak));
+  response->setProperty("rms",
+                        count > 0 ? std::sqrt(energy / count) : 0.0);
+  response->setProperty("original_peak", static_cast<double>(originalPeak));
+  response->setProperty("original_rms",
+                        count > 0 ? std::sqrt(originalEnergy / count) : 0.0);
+  response->setProperty("step_waveform", static_cast<double>(stepWave));
+  response->setProperty("step_original", static_cast<double>(stepOriginal));
+  // D-267 (T2): diff contra la medida anterior (mismo tramo). Separa "el
+  // audio no cambio" de "otro pase del mismo estado" y de "audio viejo".
+  double diffPrevious = 0.0;
+  int previousDiffs = 0;
+  bool comparable = static_cast<int>(lastProbeSamples.size()) == count &&
+                    lastProbeFirstSample == first;
+  if (comparable && audio.waveform.getNumChannels() > 0)
+  {
+    const auto *data = audio.waveform.getReadPointer(0);
+    for (int i = 0; i < count; ++i)
+    {
+      const double diff =
+          std::abs(static_cast<double>(data[first + i]) -
+                   lastProbeSamples[static_cast<size_t>(i)]);
+      diffPrevious = std::max(diffPrevious, diff);
+      if (diff > 1.0e-7)
+        ++previousDiffs;
+    }
+  }
+  response->setProperty("comparable_with_previous", comparable);
+  response->setProperty("max_diff_previous", diffPrevious);
+  response->setProperty("diff_samples_previous", previousDiffs);
+  lastProbeSamples.assign(count, 0.0f);
+  if (count > 0 && audio.waveform.getNumChannels() > 0)
+  {
+    const auto *data = audio.waveform.getReadPointer(0);
+    for (int i = 0; i < count; ++i)
+      lastProbeSamples[static_cast<size_t>(i)] = data[first + i];
+  }
+  lastProbeFirstSample = first;
+  response->setProperty("max_diff_wave_original", diffWaveOriginal);
+  response->setProperty("diff_samples", diffCount);
+  response->setProperty("first_diff_sample", firstDiff);
+  response->setProperty("last_diff_sample", lastDiff);
+  response->setProperty("max_diff_publish_waveform", diffPublishWave);
+  response->setProperty("max_diff_publish_original", diffPublishOriginal);
+  response->setProperty("dirty_notes", project->hasDirtyNotes());
+  response->setProperty("f0_dirty", project->hasF0DirtyRange());
+  response->setProperty("render_generation",
+                        static_cast<int>(renderState.generation));
+  response->setProperty("ok", true);
+}
+
+void MainComponent::handleMcpDumpAudio(McpCommandContext &ctx)
+{
+  auto *project = ctx.project;
+  auto &request = ctx.request;
+  auto *response = &ctx.response;
+
+  // D-267 (T8): escribe el audio publicado (buildPublishAudio) a un WAV,
+  // para que la escucha del usuario tenga el archivo exacto que el host
+  // recibe, sin depender del bounce offline ni de la captura en vivo.
+  const auto path = request.getProperty("path", "").toString();
+  const auto &audio = project->getAudioData();
+  const int totalSamples = audio.waveform.getNumSamples();
+  int first = static_cast<int>(request.getProperty("start_sample", 0));
+  int last = static_cast<int>(request.getProperty("end_sample", totalSamples));
+  first = juce::jlimit(0, totalSamples, first);
+  last = juce::jlimit(first, totalSamples, last);
+  auto published = project->buildPublishAudio();
+  if (path.isEmpty() || last <= first || published.getNumSamples() <= 0)
+    response->setProperty("error", "dump_audio necesita path y un tramo con audio.");
+  else
+  {
+    juce::File file(path);
+    file.getParentDirectory().createDirectory();
+    file.deleteFile();
+    auto stream = std::unique_ptr<juce::FileOutputStream>(file.createOutputStream());
+    if (stream == nullptr)
+      response->setProperty("error", "dump_audio: no se pudo abrir " + path);
+    else
+    {
+      const int channels = std::max(1, published.getNumChannels());
+      const int lastSample =
+          std::min(last, published.getNumSamples());
+      std::unique_ptr<juce::AudioFormatWriter> writer(
+          juce::WavAudioFormat().createWriterFor(
+              stream.get(), static_cast<double>(audio.sampleRate),
+              static_cast<unsigned int>(channels), 24, {}, 0));
+      if (writer == nullptr)
+        response->setProperty("error", "dump_audio: formato no soportado.");
+      else
+      {
+        stream.release();
+        writer->writeFromAudioSampleBuffer(published, first,
+                                           lastSample - first);
+        writer.reset();
+        response->setProperty("path", path);
+        response->setProperty("first_sample", first);
+        response->setProperty("last_sample", lastSample);
+        response->setProperty("sample_rate", audio.sampleRate);
+        response->setProperty("ok", true);
+      }
+    }
+  }
+}
+
+void MainComponent::handleMcpSetSynthesisEngine(McpCommandContext &ctx)
+{
+  auto *project = ctx.project;
+  auto &request = ctx.request;
+  auto *response = &ctx.response;
+
+  const auto engineText = request.getProperty("engine", "").toString();
+  SynthesisEngineType engine = SynthesisEngineType::Psola;
+  bool valid = true;
+  if (engineText == "PSOLA")
+    engine = SynthesisEngineType::Psola;
+  else if (engineText == "Pitchcore")
+    engine = SynthesisEngineType::Pitchcore;
+  else if (engineText == "Vocoder")
+    engine = SynthesisEngineType::Vocoder;
+  else
+    valid = false;
+
+  if (!valid)
+    response->setProperty("error", "engine debe ser PSOLA, Pitchcore o Vocoder.");
+  else if (isPlaying)
+  {
+    // D-288: misma regla que la UI.
+    response->setProperty("error",
+                          "Para cambiar de motor hay que parar la reproducciÃ³n (D-288).");
+    response->setProperty("blocked_while_playing", true);
+  }
+  else
+  {
+    // Same path as the Rendering card, so the document records its own
+    // engine instead of only the shared preference (D-174, I-19).
+    settingsManager->setSynthesisEngineType(engine);
+    settingsManager->saveConfig();
+    project->setSynthesisEngine(engine);
+    if (editorController)
+      editorController->setSynthesisEngineType(engine);
+    rerenderEditedNotes();
+    notifyProjectDataChanged();
+    response->setProperty("synthesis_engine", engineText);
+    response->setProperty("ok", true);
+  }
+}
+
+void MainComponent::handleMcpResetUiTrace(McpCommandContext &ctx)
+{
+  auto *response = &ctx.response;
+
+  latencyTrace.resizeCount = 0;
+  latencyTrace.firstResizeScrollBefore = 0.0;
+  latencyTrace.firstResizeScrollAfter = 0.0;
+  latencyTrace.firstResizeCursorVisibleBefore = false;
+  latencyTrace.firstResizeCursorVisibleAfter = false;
+  latencyTrace.firstResizeWidth = 0;
+  latencyTrace.firstResizePps = 0.0;
+  latencyTrace.firstResizeDuration = 0.0;
+  latencyTrace.firstResizeVisibleWidth = 0;
+  latencyTrace.layoutCount = 0;
+  latencyTrace.lastLayoutScrollBefore = 0.0;
+  latencyTrace.lastLayoutScrollAfter = 0.0;
+  latencyTrace.scrollResetCount = 0;
+  latencyTrace.scrollResetFrom = 0.0;
+  latencyTrace.scrollResetTo = 0.0;
+  latencyTrace.scrollResetAtMs = 0.0;
+  latencyTrace.lastObservedScrollX = pianoRoll.getScrollX();
+  latencyTrace.callbackResetCount = 0;
+  latencyTrace.callbackResetFrom = 0.0;
+  latencyTrace.callbackResetTo = 0.0;
+  latencyTrace.callbackResetAtMs = 0.0;
+  latencyTrace.lastCallbackScrollX = pianoRoll.getScrollX();
+  latencyTrace.layoutScrollGuardActive = false;
+  latencyTrace.layoutScrollGuardScroll = 0.0;
+  latencyTrace.layoutScrollGuardUntilMs = 0.0;
+  latencyTrace.layoutScrollGuardCursorVisible = false;
+  latencyTrace.layoutScrollGuardRestoreCount = 0;
+  latencyTrace.focusRestoreCount = 0;
+  latencyTrace.paintHistoryCount = 0;
+  latencyTrace.paintHistoryNext = 0;
+  latencyTrace.lastSampledPaintCount = pianoRoll.getPaintCount();
+  response->setProperty("ok", true);
+}
+
+void MainComponent::handleMcpPaintHistory(McpCommandContext &ctx)
+{
+  auto *response = &ctx.response;
+
+  juce::Array<juce::var> samples;
+  const int count = latencyTrace.paintHistoryCount;
+  const int start = count < UiLatencyTrace::kPaintHistorySize
+                        ? 0
+                        : latencyTrace.paintHistoryNext;
+  for (int i = 0; i < count; ++i)
+  {
+    const int index = (start + i) % UiLatencyTrace::kPaintHistorySize;
+    const auto &sample =
+        latencyTrace.paintHistory[static_cast<size_t>(index)];
+    auto object = new juce::DynamicObject();
+    object->setProperty("at_ms", sample.atMs);
+    object->setProperty("scroll_x", sample.scrollX);
+    object->setProperty("cursor_time", sample.cursorTime);
+    object->setProperty("visible_width", sample.visibleWidth);
+    object->setProperty("pixels_per_second", sample.pixelsPerSecond);
+    object->setProperty("cursor_visible", sample.cursorVisible);
+    object->setProperty("playback_active", sample.playbackActive);
+    object->setProperty("paint_count",
+                        static_cast<juce::int64>(sample.paintCount));
+    object->setProperty("project_notes", sample.projectNotes);
+    samples.add(juce::var(object));
+  }
+  response->setProperty("paint_count",
+                        static_cast<juce::int64>(pianoRoll.getPaintCount()));
+  response->setProperty("samples", juce::var(samples));
+  response->setProperty("ok", true);
+}
+
+void MainComponent::handleMcpUiState(McpCommandContext &ctx)
+{
+  auto *project = ctx.project;
+  auto *response = &ctx.response;
+
+  // D-180: measurement only. Internal timestamps let the probe compute the
+  // latency without trusting the file-poll interval.
+  auto span = [](double fromMs, double toMs) {
+    return (fromMs > 0.0 && toMs >= fromMs) ? toMs - fromMs : -1.0;
+  };
+  response->setProperty("now_ms", nowMs());
+  response->setProperty("wall_ms",
+                        static_cast<double>(juce::Time::currentTimeMillis()));
+  response->setProperty("playback_active", isPlaying);
+  response->setProperty("paint_count",
+                        static_cast<juce::int64>(pianoRoll.getPaintCount()));
+  response->setProperty("paint_last_ms", pianoRoll.getLastPaintDurationMs());
+  response->setProperty("paint_max_ms", pianoRoll.getMaxPaintDurationMs());
+  response->setProperty("timer_gap_max_ms", latencyTrace.maxTimerGapMs);
+  response->setProperty("exchange_last_ms", latencyTrace.lastExchangeMs);
+  response->setProperty("exchange_max_ms", latencyTrace.maxExchangeMs);
+  response->setProperty("region_refresh_last_ms",
+                        latencyTrace.lastRegionRefreshMs);
+  response->setProperty("region_refresh_max_ms",
+                        latencyTrace.maxRegionRefreshMs);
+  response->setProperty("archive_restore_last_ms",
+                        latencyTrace.lastArchiveRestoreMs);
+  response->setProperty("archive_restore_max_ms",
+                        latencyTrace.maxArchiveRestoreMs);
+  response->setProperty("activation_last_ms",
+                        latencyTrace.lastActivationMs);
+  response->setProperty("activation_max_ms",
+                        latencyTrace.maxActivationMs);
+  response->setProperty("activation_cancel_ms",
+                        latencyTrace.lastActivationCancelMs);
+  response->setProperty("activation_copy_ms",
+                        latencyTrace.lastActivationCopyMs);
+  response->setProperty("activation_parse_ms",
+                        latencyTrace.lastActivationParseMs);
+  response->setProperty("activation_install_ms",
+                        latencyTrace.lastActivationInstallMs);
+  response->setProperty("activation_focus_ms",
+                        latencyTrace.lastActivationFocusMs);
+  response->setProperty("activation_bind_ms",
+                        latencyTrace.lastActivationBindMs);
+  response->setProperty("activation_total_ms",
+                        latencyTrace.lastActivationTotalMs);
+
+  response->setProperty("selection_start_ms",
+                        latencyTrace.selectionStartedMs);
+  response->setProperty("selection_bound_ms",
+                        latencyTrace.selectionBoundMs);
+  response->setProperty("selection_first_paint_ms",
+                        latencyTrace.selectionFirstPaintMs);
+  response->setProperty("selection_bind_ms",
+                        span(latencyTrace.selectionStartedMs,
+                             latencyTrace.selectionBoundMs));
+  response->setProperty("selection_paint_ms",
+                        span(latencyTrace.selectionBoundMs,
+                             latencyTrace.selectionFirstPaintMs));
+  response->setProperty("selection_total_ms",
+                        span(latencyTrace.selectionStartedMs,
+                             latencyTrace.selectionFirstPaintMs));
+
+  response->setProperty("play_state_ms", latencyTrace.playStateMs);
+  response->setProperty("play_first_paint_ms",
+                        latencyTrace.playFirstPaintMs);
+  response->setProperty("play_state_to_paint_ms",
+                        span(latencyTrace.playStateMs,
+                             latencyTrace.playFirstPaintMs));
+  response->setProperty("play_cursor_ms", latencyTrace.playCursorMs);
+  response->setProperty("play_cursor_first_paint_ms",
+                        latencyTrace.playCursorFirstPaintMs);
+  response->setProperty("play_cursor_to_paint_ms",
+                        span(latencyTrace.playCursorMs,
+                             latencyTrace.playCursorFirstPaintMs));
+  response->setProperty("play_cursor_visible",
+                        latencyTrace.playCursorVisible);
+
+  response->setProperty("stopped_seek_ms", latencyTrace.stoppedSeekMs);
+  response->setProperty("stopped_seek_applied_ms",
+                        latencyTrace.stoppedSeekAppliedMs);
+  response->setProperty("stopped_seek_first_paint_ms",
+                        latencyTrace.stoppedSeekFirstPaintMs);
+  response->setProperty("stopped_seek_apply_ms",
+                        span(latencyTrace.stoppedSeekMs,
+                             latencyTrace.stoppedSeekAppliedMs));
+  response->setProperty("stopped_seek_paint_ms",
+                        span(latencyTrace.stoppedSeekAppliedMs,
+                             latencyTrace.stoppedSeekFirstPaintMs));
+  response->setProperty("stopped_seek_total_ms",
+                        span(latencyTrace.stoppedSeekMs,
+                             latencyTrace.stoppedSeekFirstPaintMs));
+  response->setProperty("stopped_seek_cursor_visible",
+                        latencyTrace.stoppedSeekCursorVisible);
+
+  response->setProperty("scroll_x", pianoRoll.getScrollX());
+  response->setProperty("cursor_time", pianoRoll.getCursorTime());
+  response->setProperty("pixels_per_second",
+                        static_cast<double>(pianoRoll.getPixelsPerSecond()));
+  response->setProperty("visible_width",
+                        pianoRoll.getVisibleContentWidth());
+  response->setProperty("cursor_visible",
+                        cursorIsVisible(pianoRoll.getCursorTime()));
+  response->setProperty("window_width", getWidth());
+  response->setProperty("window_height", getHeight());
+  response->setProperty("piano_roll_width", pianoRoll.getWidth());
+  response->setProperty("piano_roll_height", pianoRoll.getHeight());
+  response->setProperty("resize_count", latencyTrace.resizeCount);
+  response->setProperty("resize_at_ms", latencyTrace.lastResizeAtMs);
+  response->setProperty("resize_scroll_before",
+                        latencyTrace.lastResizeScrollBefore);
+  response->setProperty("resize_scroll_after",
+                        latencyTrace.lastResizeScrollAfter);
+  response->setProperty("resize_cursor", latencyTrace.lastResizeCursor);
+  response->setProperty("resize_cursor_visible_before",
+                        latencyTrace.lastResizeCursorVisibleBefore);
+  response->setProperty("resize_cursor_visible_after",
+                        latencyTrace.lastResizeCursorVisibleAfter);
+  response->setProperty("resize_width", latencyTrace.lastResizeWidth);
+  response->setProperty("resize_height", latencyTrace.lastResizeHeight);
+  response->setProperty("first_resize_scroll_before",
+                        latencyTrace.firstResizeScrollBefore);
+  response->setProperty("first_resize_scroll_after",
+                        latencyTrace.firstResizeScrollAfter);
+  response->setProperty("first_resize_cursor_visible_before",
+                        latencyTrace.firstResizeCursorVisibleBefore);
+  response->setProperty("first_resize_cursor_visible_after",
+                        latencyTrace.firstResizeCursorVisibleAfter);
+  response->setProperty("first_resize_width",
+                        latencyTrace.firstResizeWidth);
+  response->setProperty("first_resize_pps",
+                        latencyTrace.firstResizePps);
+  response->setProperty("first_resize_duration",
+                        latencyTrace.firstResizeDuration);
+  response->setProperty("first_resize_visible_width",
+                        latencyTrace.firstResizeVisibleWidth);
+  response->setProperty("layout_count", latencyTrace.layoutCount);
+  response->setProperty("layout_scroll_before",
+                        latencyTrace.lastLayoutScrollBefore);
+  response->setProperty("layout_scroll_after",
+                        latencyTrace.lastLayoutScrollAfter);
+  response->setProperty("layout_pps_before",
+                        latencyTrace.lastLayoutPpsBefore);
+  response->setProperty("layout_duration_before",
+                        latencyTrace.lastLayoutDurationBefore);
+  response->setProperty("layout_visible_width_before",
+                        latencyTrace.lastLayoutVisibleWidthBefore);
+  response->setProperty("scroll_reset_count",
+                        latencyTrace.scrollResetCount);
+  response->setProperty("scroll_reset_from",
+                        latencyTrace.scrollResetFrom);
+  response->setProperty("scroll_reset_to",
+                        latencyTrace.scrollResetTo);
+  response->setProperty("scroll_reset_at_ms",
+                        latencyTrace.scrollResetAtMs);
+  response->setProperty("callback_reset_count",
+                        latencyTrace.callbackResetCount);
+  response->setProperty("callback_reset_from",
+                        latencyTrace.callbackResetFrom);
+  response->setProperty("callback_reset_to",
+                        latencyTrace.callbackResetTo);
+  response->setProperty("callback_reset_at_ms",
+                        latencyTrace.callbackResetAtMs);
+  response->setProperty("focus_at_ms", latencyTrace.lastFocusAtMs);
+  response->setProperty("focus_span_start",
+                        latencyTrace.lastFocusSpanStart);
+  response->setProperty("focus_scroll_x", latencyTrace.lastFocusScrollX);
+  response->setProperty("focus_cursor_time",
+                        latencyTrace.lastFocusCursorTime);
+  response->setProperty("focus_cursor_was_visible",
+                        latencyTrace.lastFocusCursorWasVisible);
+  response->setProperty("focus_cursor_visible_after",
+                        latencyTrace.lastFocusCursorVisibleAfter);
+  response->setProperty("focus_cursor_restored",
+                        latencyTrace.lastFocusCursorRestored);
+  response->setProperty("focus_restore_count",
+                        latencyTrace.focusRestoreCount);
+  response->setProperty("layout_guard_active",
+                        latencyTrace.layoutScrollGuardActive);
+  response->setProperty("layout_guard_scroll",
+                        latencyTrace.layoutScrollGuardScroll);
+  response->setProperty("layout_guard_restore_count",
+                        latencyTrace.layoutScrollGuardRestoreCount);
+  response->setProperty("selection_scroll_at_bound",
+                        latencyTrace.selectionScrollAtBound);
+  response->setProperty("selection_scroll_at_paint",
+                        latencyTrace.selectionScrollAtPaint);
+  response->setProperty("selection_cursor_visible_at_paint",
+                        latencyTrace.selectionCursorVisibleAtPaint);
+  response->setProperty("timeline_start", pianoRoll.getTimelineStart());
+  response->setProperty("timeline_duration",
+                        pianoRoll.getTimelineDuration());
+  response->setProperty("project_notes",
+                        project != nullptr
+                            ? static_cast<int>(project->getNotes().size())
+                            : 0);
+  // D-267: verificacion de UI sin raton (bypass y aviso de motor).
+  response->setProperty("bypass",
+                        project != nullptr && project->isBypassProcessing());
+  response->setProperty("bypass_button_visible",
+                        toolbar.isBypassButtonVisible());
+  response->setProperty("bypass_button_zone", "top_bar");
+  response->setProperty("bypass_button_active", toolbar.isBypassActive());
+  response->setProperty("bypass_view",
+                        pianoRoll.isBypassView() ? "original_curve_gray"
+                                                 : "edited");
+  response->setProperty("block_notice_visible",
+                        enginePanel.isBlockNoticeVisible());
+  response->setProperty("block_notice_text",
+                        enginePanel.getBlockNoticeText());
+  response->setProperty("render_phase",
+                        RenderState::phaseName(renderState.phase()));
+  response->setProperty("ok", true);
 }
 
 void MainComponent::timerCallback()

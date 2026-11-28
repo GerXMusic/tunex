@@ -522,6 +522,41 @@ private:
   void applyUiBrightness(double brightnessPercent);
   // Local MCP commands are polled on the message thread, never the audio thread.
   void pollMcpControl();
+  // T1: el despacho del canal MCP es una tabla nombre -> handler. Cada handler
+  // conserva el cuerpo y el JSON del comando original; el contexto presta la
+  // peticion, la respuesta y el proyecto (puede ser nulo en los comandos que
+  // no lo necesitan).
+  struct McpCommandContext
+  {
+    const juce::var &request;
+    juce::DynamicObject &response;
+    Project *project;
+  };
+  void mcpWriteViewReport(juce::DynamicObject &out);
+  void handleMcpListNotes(McpCommandContext &ctx);
+  void handleMcpTempoMap(McpCommandContext &ctx);
+  void handleMcpMidiGuides(McpCommandContext &ctx);
+  void handleMcpGuideDebug(McpCommandContext &ctx);
+  void handleMcpViewSet(McpCommandContext &ctx);
+  void handleMcpNotesDebug(McpCommandContext &ctx);
+  void handleMcpGridDebug(McpCommandContext &ctx);
+  void handleMcpSyncMidiGuides(McpCommandContext &ctx);
+  void handleMcpApplyMidiGuide(McpCommandContext &ctx);
+  void handleMcpUndoRedo(McpCommandContext &ctx);
+  void handleMcpShowRailPanel(McpCommandContext &ctx);
+  void handleMcpListNoteModulators(McpCommandContext &ctx);
+  void handleMcpDumpCurve(McpCommandContext &ctx);
+  void handleMcpSetNoteMidi(McpCommandContext &ctx);
+  void handleMcpSetNoteEngine(McpCommandContext &ctx);
+  void handleMcpSetBypass(McpCommandContext &ctx);
+  void handleMcpClickBypass(McpCommandContext &ctx);
+  void handleMcpResetNotes(McpCommandContext &ctx);
+  void handleMcpProbeAudio(McpCommandContext &ctx);
+  void handleMcpDumpAudio(McpCommandContext &ctx);
+  void handleMcpSetSynthesisEngine(McpCommandContext &ctx);
+  void handleMcpResetUiTrace(McpCommandContext &ctx);
+  void handleMcpPaintHistory(McpCommandContext &ctx);
+  void handleMcpUiState(McpCommandContext &ctx);
 
   void reloadInferenceModels(bool async = false);
   bool isInferenceBusy() const;
