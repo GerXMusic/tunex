@@ -8,6 +8,7 @@
 #include "RMVPEPitchDetector.h"
 #include "GAMEDetector.h"
 #include "Synthesis/IncrementalSynthesizer.h"
+#include "Render/RenderEdge.h"
 #include "../Models/SynthesisEngineType.h"
 #include "Vocoder.h"
 #include "../Models/Project.h"
@@ -135,6 +136,12 @@ private:
       const std::function<void(bool)> &onComplete,
       std::atomic<bool> &pendingRerun, bool isPluginMode,
       std::shared_ptr<const renderPlan::Plan> plan, int blockIndex);
+
+  // V2/D-395: el borde del render. Vive aqui porque este es el unico sitio que
+  // llama a `synthesizeRegion` en produccion (VST3 y standalone). Se toca solo
+  // desde el hilo de mensajes; el audio lo escribe el hilo de aplicacion del
+  // sintetizador y se valida despues, en el cierre del pase.
+  renderSafety::RenderEdge renderEdge;
   GPUProvider getProviderFromDevice(const juce::String &device) const;
   std::unique_ptr<Project> project;
   std::unique_ptr<AudioEngine> audioEngine;

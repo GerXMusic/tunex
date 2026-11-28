@@ -37,7 +37,7 @@ RATCHET = {
     "Audio/Synthesis/IncrementalSynthesizer.cpp": 2796,
     "UI/PianoRollComponent.cpp": 2315,
     "Plugin/PluginEditor.cpp": 2117,
-    "Audio/EditorController.cpp": 1600,
+    "Audio/EditorController.cpp": 1388,
     "UI/ParameterPanel.cpp": 1474,
     "UI/SettingsComponent.cpp": 1448,
     "UI/PianoRoll/States/SelectHandler.cpp": 1415,
