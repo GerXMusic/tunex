@@ -1,0 +1,160 @@
+// TuneX - Copyright (C) 2026 Keinoaza
+// Part of TuneX, a modified version of PitchNet. Licensed under the GNU
+// Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
+// Settings overlay and inference/device refresh, extracted from
+// MainComponent.cpp without changing a setting or a callback.
+
+#include "SettingsOverlayController.h"
+
+#include "../MainComponent.h"
+#include "../SettingsOverlay.h"
+#include "../GpuDeviceList.h"
+
+void SettingsOverlayController::reloadInferenceModels(bool async)
+{
+  if (!owner.settingsManager || !owner.editorController)
+    return;
+
+  owner.editorController->setDeviceConfig(owner.settingsManager->getDevice(),
+                                    owner.settingsManager->getGPUDeviceId());
+  owner.editorController->reloadInferenceModels(async);
+}
+
+void SettingsOverlayController::refreshRenderDeviceOptions()
+{
+  if (owner.settingsManager == nullptr)
+    return;
+
+  const auto executionDevice = owner.settingsManager->getDevice();
+  owner.parameterPanel.setRenderDeviceOptions(
+      GpuDeviceList::getDeviceNames(executionDevice),
+      owner.settingsManager->getGPUDeviceId());
+  owner.enginePanel.setDeviceOptions(
+      GpuDeviceList::getDeviceNames(executionDevice),
+      owner.settingsManager->getGPUDeviceId());
+}
+
+void SettingsOverlayController::showSettings()
+{
+  if (!owner.settingsOverlay)
+  {
+    // Pass AudioDeviceManager only in standalone mode
+    juce::AudioDeviceManager *deviceMgr = nullptr;
+    if (!owner.isPluginMode() && owner.editorController &&
+        owner.editorController->getAudioEngine())
+      deviceMgr = &owner.editorController->getAudioEngine()->getDeviceManager();
+
+    owner.settingsOverlay =
+        std::make_unique<SettingsOverlay>(owner.settingsManager.get(), deviceMgr);
+    owner.addAndMakeVisible(owner.settingsOverlay.get());
+    owner.settingsOverlay->setVisible(false);
+    owner.settingsOverlay->onClose = [&owner = owner]()
+    {
+      if (owner.settingsOverlay)
+        owner.settingsOverlay->setVisible(false);
+    };
+
+    owner.settingsOverlay->getSettingsComponent()->onSettingsChanged = [&owner = owner]()
+    {
+      owner.settingsManager->applySettings();
+      owner.reloadInferenceModels(true);
+      // Execution provider or device may have changed; both decide what the
+      // Rendering card's device row offers.
+      owner.refreshRenderDeviceOptions();
+    };
+    owner.settingsOverlay->getSettingsComponent()->canChangeDevice = [&owner = owner]()
+    {
+      return !owner.isInferenceBusy();
+    };
+    owner.settingsOverlay->getSettingsComponent()->onPitchDetectorChanged =
+        [&owner = owner](PitchDetectorType type)
+    {
+      if (owner.editorController)
+        owner.editorController->setPitchDetectorType(type);
+    };
+    owner.settingsOverlay->getSettingsComponent()->onShowSegmentsDebugChanged =
+        [&owner = owner](bool show)
+    {
+      if (owner.settingsManager)
+      {
+        owner.settingsManager->setShowSegmentsDebug(show);
+        owner.settingsManager->saveConfig();
+      }
+      owner.pianoRoll.setShowSegmentsDebug(show);
+      owner.pianoRollView.setShowSegmentsDebug(show);
+      owner.pianoRollView.refreshOverview();
+      owner.pianoRoll.repaint();
+    };
+    owner.settingsOverlay->getSettingsComponent()->onShowGameValuesDebugChanged =
+        [&owner = owner](bool show)
+    {
+      if (owner.settingsManager)
+      {
+        owner.settingsManager->setShowGameValuesDebug(show);
+        owner.settingsManager->saveConfig();
+      }
+      owner.pianoRoll.setShowGameValuesDebug(show);
+      owner.pianoRoll.repaint();
+    };
+    owner.settingsOverlay->getSettingsComponent()->onShowNoteFramesDebugChanged =
+        [&owner = owner](bool show)
+    {
+      if (owner.settingsManager)
+      {
+        owner.settingsManager->setShowNoteFramesDebug(show);
+        owner.settingsManager->saveConfig();
+      }
+      owner.pianoRoll.setShowNoteFramesDebug(show);
+      owner.pianoRoll.repaint();
+    };
+    owner.settingsOverlay->getSettingsComponent()->onShowUvInterpolationDebugChanged =
+        [&owner = owner](bool show)
+    {
+      if (owner.settingsManager)
+      {
+        owner.settingsManager->setShowUvInterpolationDebug(show);
+        owner.settingsManager->saveConfig();
+      }
+      owner.pianoRoll.setShowUvInterpolationDebug(show);
+      owner.pianoRoll.repaint();
+    };
+    owner.settingsOverlay->getSettingsComponent()->onShowActualF0DebugChanged =
+        [&owner = owner](bool show)
+    {
+      if (owner.settingsManager)
+      {
+        owner.settingsManager->setShowActualF0Debug(show);
+        owner.settingsManager->saveConfig();
+      }
+      owner.pianoRoll.setShowActualF0Debug(show);
+      owner.pianoRoll.repaint();
+    };
+    owner.settingsOverlay->getSettingsComponent()->onShowCleanedF0DebugChanged =
+        [&owner = owner](bool show)
+    {
+      if (owner.settingsManager)
+      {
+        owner.settingsManager->setShowCleanedF0Debug(show);
+        owner.settingsManager->saveConfig();
+      }
+      owner.pianoRoll.setShowCleanedF0Debug(show);
+      owner.pianoRoll.repaint();
+    };
+    owner.settingsOverlay->getSettingsComponent()->onShowVocoderF0DebugChanged =
+        [&owner = owner](bool show)
+    {
+      if (owner.settingsManager)
+      {
+        owner.settingsManager->setShowVocoderF0Debug(show);
+        owner.settingsManager->saveConfig();
+      }
+      owner.pianoRoll.setShowVocoderF0Debug(show);
+      owner.pianoRoll.repaint();
+    };
+  }
+
+  owner.settingsOverlay->setBounds(owner.getLocalBounds());
+  owner.settingsOverlay->setVisible(true);
+  owner.settingsOverlay->toFront(true);
+  owner.settingsOverlay->grabKeyboardFocus();
+}

@@ -1,4 +1,4 @@
-#include "Main/DeferredRenderQueue.h"
+﻿#include "Main/DeferredRenderQueue.h"
 #include "MainComponent.h"
 #include "GpuDeviceList.h"
 #include "AraViewFocusPolicy.h"
@@ -15,6 +15,7 @@
 #include "Main/ProjectLifecycleController.h"
 #include "Main/HostTransportController.h"
 #include "Main/MidiGuideController.h"
+#include "Main/SettingsOverlayController.h"
 #include "Main/CommandController.h"
 #include "Main/MacMenuIconHelper.h"
 #include "Components/DarkLookAndFeel.h"
@@ -1223,25 +1224,12 @@ void MainComponent::restoreViewportState(
 
 void MainComponent::reloadInferenceModels(bool async)
 {
-  if (!settingsManager || !editorController)
-    return;
-
-  editorController->setDeviceConfig(settingsManager->getDevice(),
-                                    settingsManager->getGPUDeviceId());
-  editorController->reloadInferenceModels(async);
+  SettingsOverlayController(*this).reloadInferenceModels(async);
 }
 
 void MainComponent::refreshRenderDeviceOptions()
 {
-  if (settingsManager == nullptr)
-    return;
-
-  const auto executionDevice = settingsManager->getDevice();
-  parameterPanel.setRenderDeviceOptions(
-      GpuDeviceList::getDeviceNames(executionDevice),
-      settingsManager->getGPUDeviceId());
-  enginePanel.setDeviceOptions(GpuDeviceList::getDeviceNames(executionDevice),
-                               settingsManager->getGPUDeviceId());
+  SettingsOverlayController(*this).refreshRenderDeviceOptions();
 }
 
 bool MainComponent::isInferenceBusy() const
@@ -4448,127 +4436,7 @@ void MainComponent::finishBackendRender(bool success)
 // periodica: reparar en caliente cambiaria el audio sin que el usuario lo pida.
 void MainComponent::showSettings()
 {
-  if (!settingsOverlay)
-  {
-    // Pass AudioDeviceManager only in standalone mode
-    juce::AudioDeviceManager *deviceMgr = nullptr;
-    if (!isPluginMode() && editorController &&
-        editorController->getAudioEngine())
-      deviceMgr = &editorController->getAudioEngine()->getDeviceManager();
-
-    settingsOverlay =
-        std::make_unique<SettingsOverlay>(settingsManager.get(), deviceMgr);
-    addAndMakeVisible(settingsOverlay.get());
-    settingsOverlay->setVisible(false);
-    settingsOverlay->onClose = [this]()
-    {
-      if (settingsOverlay)
-        settingsOverlay->setVisible(false);
-    };
-
-    settingsOverlay->getSettingsComponent()->onSettingsChanged = [this]()
-    {
-      settingsManager->applySettings();
-      reloadInferenceModels(true);
-      // Execution provider or device may have changed; both decide what the
-      // Rendering card's device row offers.
-      refreshRenderDeviceOptions();
-    };
-    settingsOverlay->getSettingsComponent()->canChangeDevice = [this]()
-    {
-      return !isInferenceBusy();
-    };
-    settingsOverlay->getSettingsComponent()->onPitchDetectorChanged =
-        [this](PitchDetectorType type)
-    {
-      if (editorController)
-        editorController->setPitchDetectorType(type);
-    };
-    settingsOverlay->getSettingsComponent()->onShowSegmentsDebugChanged =
-        [this](bool show)
-    {
-      if (settingsManager)
-      {
-        settingsManager->setShowSegmentsDebug(show);
-        settingsManager->saveConfig();
-      }
-      pianoRoll.setShowSegmentsDebug(show);
-      pianoRollView.setShowSegmentsDebug(show);
-      pianoRollView.refreshOverview();
-      pianoRoll.repaint();
-    };
-    settingsOverlay->getSettingsComponent()->onShowGameValuesDebugChanged =
-        [this](bool show)
-    {
-      if (settingsManager)
-      {
-        settingsManager->setShowGameValuesDebug(show);
-        settingsManager->saveConfig();
-      }
-      pianoRoll.setShowGameValuesDebug(show);
-      pianoRoll.repaint();
-    };
-    settingsOverlay->getSettingsComponent()->onShowNoteFramesDebugChanged =
-        [this](bool show)
-    {
-      if (settingsManager)
-      {
-        settingsManager->setShowNoteFramesDebug(show);
-        settingsManager->saveConfig();
-      }
-      pianoRoll.setShowNoteFramesDebug(show);
-      pianoRoll.repaint();
-    };
-    settingsOverlay->getSettingsComponent()->onShowUvInterpolationDebugChanged =
-        [this](bool show)
-    {
-      if (settingsManager)
-      {
-        settingsManager->setShowUvInterpolationDebug(show);
-        settingsManager->saveConfig();
-      }
-      pianoRoll.setShowUvInterpolationDebug(show);
-      pianoRoll.repaint();
-    };
-    settingsOverlay->getSettingsComponent()->onShowActualF0DebugChanged =
-        [this](bool show)
-    {
-      if (settingsManager)
-      {
-        settingsManager->setShowActualF0Debug(show);
-        settingsManager->saveConfig();
-      }
-      pianoRoll.setShowActualF0Debug(show);
-      pianoRoll.repaint();
-    };
-    settingsOverlay->getSettingsComponent()->onShowCleanedF0DebugChanged =
-        [this](bool show)
-    {
-      if (settingsManager)
-      {
-        settingsManager->setShowCleanedF0Debug(show);
-        settingsManager->saveConfig();
-      }
-      pianoRoll.setShowCleanedF0Debug(show);
-      pianoRoll.repaint();
-    };
-    settingsOverlay->getSettingsComponent()->onShowVocoderF0DebugChanged =
-        [this](bool show)
-    {
-      if (settingsManager)
-      {
-        settingsManager->setShowVocoderF0Debug(show);
-        settingsManager->saveConfig();
-      }
-      pianoRoll.setShowVocoderF0Debug(show);
-      pianoRoll.repaint();
-    };
-  }
-
-  settingsOverlay->setBounds(getLocalBounds());
-  settingsOverlay->setVisible(true);
-  settingsOverlay->toFront(true);
-  settingsOverlay->grabKeyboardFocus();
+  SettingsOverlayController(*this).showSettings();
 }
 
 bool MainComponent::isInterestedInFileDrag(const juce::StringArray &files)
