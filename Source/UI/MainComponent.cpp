@@ -18,6 +18,7 @@
 #include "Main/SettingsOverlayController.h"
 #include "Main/CommandController.h"
 #include "Main/MacMenuIconHelper.h"
+#include "Main/MainLayout.h"
 #include "Components/DarkLookAndFeel.h"
 #include "Components/UiBrightnessEffect.h"
 #include "../Audio/RealtimePitchProcessor.h"
@@ -1289,139 +1290,17 @@ juce::Point<int> MainComponent::getSavedWindowSize() const
 
 void MainComponent::paint(juce::Graphics &g)
 {
-  g.fillAll(APP_COLOR_BACKGROUND);
+  MainLayout(*this).paint(g);
 }
 
 void MainComponent::paintOverChildren(juce::Graphics &g)
 {
-  if (settingsOverlay != nullptr && settingsOverlay->isVisible())
-    return;
-
-  constexpr int scrollBarWidth = 8;
-  const int y = toolbar.getBottom();
-  if (y >= getHeight())
-    return;
-
-  const int viewLeft = workspace.getX() + workspace.getMainViewX();
-  const int viewRight = workspace.getX() + workspace.getMainViewRight();
-  g.setColour(juce::Colour(0xFF3C3C3Cu));
-  g.fillRect(viewLeft, y, juce::jmax(0, viewRight - scrollBarWidth - viewLeft), 1);
+  MainLayout(*this).paintOverChildren(g);
 }
 
 void MainComponent::resized()
 {
-  // D-180-R: measurement only. Capture the scroll and cursor before the layout
-  // runs; the setters below can clamp it.
-  const bool traceResize =
-      getProject() != nullptr && getWidth() > 0 && getHeight() > 0;
-  const double resizeScrollBefore =
-      traceResize ? pianoRoll.getScrollX() : 0.0;
-  const double resizeCursor = traceResize ? pianoRoll.getCursorTime() : 0.0;
-  const bool resizeCursorVisibleBefore =
-      traceResize && cursorIsVisible(resizeCursor);
-  const double resizePpsBefore =
-      traceResize ? pianoRoll.getPixelsPerSecond() : 0.0;
-  const double resizeDurationBefore =
-      traceResize ? pianoRoll.getTimelineDuration() : 0.0;
-  const int resizeVisibleWidthBefore =
-      traceResize ? pianoRoll.getVisibleContentWidth() : 0;
-
-  if (auto *project = getProject(); project && getWidth() > 0 && getHeight() > 0)
-  {
-    project->uiWidth = getWidth();
-    project->uiHeight = getHeight();
-  }
-  auto bounds = getLocalBounds();
-
-#if !JUCE_MAC
-  // Menu bar at top for non-mac platforms
-  if (!isPluginMode() && menuHandler)
-    menuBar.setBounds(bounds.removeFromTop(24));
-#endif
-
-  // Toolbar
-  toolbar.setBounds(bounds.removeFromTop(60));
-
-  // Workspace takes remaining space (includes piano roll, panels, and sidebar)
-  const double layoutScrollBefore = pianoRoll.getScrollX();
-  const double layoutPpsBefore =
-      static_cast<double>(pianoRoll.getPixelsPerSecond());
-  const double layoutDurationBefore = pianoRoll.getTimelineDuration();
-  const int layoutVisibleWidthBefore = pianoRoll.getVisibleContentWidth();
-  workspace.setBounds(bounds);
-  latencyTrace.lastLayoutScrollBefore = layoutScrollBefore;
-  latencyTrace.lastLayoutScrollAfter = pianoRoll.getScrollX();
-  latencyTrace.lastLayoutPpsBefore = layoutPpsBefore;
-  latencyTrace.lastLayoutDurationBefore = layoutDurationBefore;
-  latencyTrace.lastLayoutVisibleWidthBefore = layoutVisibleWidthBefore;
-  ++latencyTrace.layoutCount;
-
-  if (settingsOverlay)
-    settingsOverlay->setBounds(getLocalBounds());
-
-  analysisBackdrop.setBounds(getLocalBounds());
-  analysisProgressPopup.setBounds(getLocalBounds().withSizeKeepingCentre(399, 98));
-
-  if (enableAudioDeviceFlag && settingsManager)
-    settingsManager->setWindowSize(getWidth(), getHeight());
-
-  if (hasPendingTimelineFocus)
-  {
-    const double start = pendingTimelineFocusStart;
-    const double end = pendingTimelineFocusEnd;
-    hasPendingTimelineFocus = false;
-    focusTimelineRange(start, end);
-  }
-
-  if (hasPendingPitchFit)
-    if (auto *project = getProject())
-    {
-      hasPendingPitchFit = false;
-      fitAnalyzedPitchRangeToView(*project);
-    }
-
-  // D-180-R3: re-apply with the layout's final pps/width. The flag stays set
-  // until a paint actually shows the cursor.
-  if (pendingOpenCursorReveal && getProject() != nullptr && !isPlaying)
-  {
-    const double openCursor = pianoRoll.getCursorTime();
-    const int openWidth = pianoRoll.getVisibleContentWidth();
-    const double openPps =
-        static_cast<double>(pianoRoll.getPixelsPerSecond());
-    if (openCursor > 0.01 && openWidth > 0 && openPps > 0.0)
-      pianoRoll.setScrollX(pitchnet::scrollXToRevealCursor(
-          openCursor, pianoRoll.getScrollX(), openPps, openWidth,
-          pianoRoll.getTimelineStart(), pianoRoll.getTimelineDuration()));
-  }
-
-
-  if (traceResize)
-  {
-    const bool firstResize = latencyTrace.resizeCount == 0;
-    ++latencyTrace.resizeCount;
-    latencyTrace.lastResizeAtMs = nowMs();
-    latencyTrace.lastResizeScrollBefore = resizeScrollBefore;
-    latencyTrace.lastResizeScrollAfter = pianoRoll.getScrollX();
-    latencyTrace.lastResizeCursor = resizeCursor;
-    latencyTrace.lastResizeCursorVisibleBefore = resizeCursorVisibleBefore;
-    latencyTrace.lastResizeCursorVisibleAfter =
-        cursorIsVisible(resizeCursor);
-    latencyTrace.lastResizeWidth = getWidth();
-    latencyTrace.lastResizeHeight = getHeight();
-    if (firstResize)
-    {
-      latencyTrace.firstResizeScrollBefore = resizeScrollBefore;
-      latencyTrace.firstResizeScrollAfter = pianoRoll.getScrollX();
-      latencyTrace.firstResizeCursorVisibleBefore =
-          resizeCursorVisibleBefore;
-      latencyTrace.firstResizeCursorVisibleAfter =
-          latencyTrace.lastResizeCursorVisibleAfter;
-      latencyTrace.firstResizeWidth = getWidth();
-      latencyTrace.firstResizePps = resizePpsBefore;
-      latencyTrace.firstResizeDuration = resizeDurationBefore;
-      latencyTrace.firstResizeVisibleWidth = resizeVisibleWidthBefore;
-    }
-  }
+  MainLayout(*this).resized();
 }
 
 void MainComponent::mouseDown(const juce::MouseEvent &e)
@@ -4216,63 +4095,7 @@ void MainComponent::setEditorUiMode(EditorUiMode mode)
 
 void MainComponent::refreshEditorChrome()
 {
-  static const char *roots[] = {"C", "C#", "D", "D#", "E", "F",
-                                "F#", "G", "G#", "A", "A#", "B"};
-  static const char *modeKeys[] = {
-      "scale.major", "scale.minor", "scale.blues", "scale.dorian",
-      "scale.harmonic_minor", "scale.locrian", "scale.lydian",
-      "scale.major_pentatonic", "scale.melodic_minor",
-      "scale.minor_pentatonic", "scale.mixolydian", "scale.phrygian",
-      "scale.phrygian_dominant", "scale.whole_tone"};
-
-  const auto *project = getProject();
-  const int root = project != nullptr ? juce::jlimit(0, 11, project->getScaleRootNote()) : 0;
-  juce::String mode = "Major";
-  if (project != nullptr)
-  {
-    const int modeValue = static_cast<int>(project->getPreferredScaleMode());
-    const int modeIndex = modeValue >= static_cast<int>(ScaleMode::Major)
-                              ? modeValue - static_cast<int>(ScaleMode::Major)
-                              : -1;
-    if (modeIndex >= 0 && modeIndex < 14)
-      mode = TR(modeKeys[modeIndex]);
-  }
-  toolbar.setScaleSummary(roots[root], mode);
-  if (project != nullptr)
-    toolbar.setTempoSummary(juce::String(project->getTimelineTempoBpm(), 2));
-
-  if (project != nullptr)
-  {
-    switch (project->getTimelineGridDivision())
-    {
-    case TimelineGridDivision::Eighth:        toolbar.setGridSummary("1/8"); break;
-    case TimelineGridDivision::Sixteenth:     toolbar.setGridSummary("1/16"); break;
-    case TimelineGridDivision::ThirtySecond:  toolbar.setGridSummary("1/32"); break;
-    case TimelineGridDivision::Quarter:
-    default:                                  toolbar.setGridSummary("1/4"); break;
-    }
-  }
-
-  const auto engine = settingsManager != nullptr ? settingsManager->getSynthesisEngineType()
-                                                 : defaultSynthesisEngineType();
-  // D-309: the canvas paints "Seguir global" with the engine it will render.
-  const std::optional<SynthesisEngineType> documentEngine =
-      project != nullptr ? project->getSynthesisEngine()
-                         : std::optional<SynthesisEngineType>{};
-  pianoRoll.setGlobalSynthesisEngine(
-      pitchnet::displayedSynthesisEngine(documentEngine, engine));
-  toolbar.setEngineSummary(engine == SynthesisEngineType::Vocoder   ? "Neural"
-                           : engine == SynthesisEngineType::Pitchcore ? "Pitchcore"
-                                                                      : "Classic");
-  enginePanel.setSynthesisEngine(engine);
-  toolbar.setUiMode(editorUiMode);
-  if (project != nullptr)
-  {
-    const bool bypass = project->isBypassProcessing();
-    // Tarea 2/3: boton de la barra y vista de la curva de fuente.
-    toolbar.setBypassState(bypass);
-    pianoRoll.setBypassView(bypass);
-  }
+  MainLayout(*this).refreshEditorChrome();
 }
 
 void MainComponent::applyProjectSynthesisEngine()
