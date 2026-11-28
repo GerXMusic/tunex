@@ -357,6 +357,10 @@ private:
   friend class SettingsOverlayController;
   // The window composition (paint, resize, chrome) lives in Main/MainLayout.
   friend class MainLayout;
+  // The local MCP channel lives in Mcp/McpCommandController (+ McpStateHandlers).
+  friend class McpCommandController;
+  // The 60 Hz tick lives in Main/TimerController.
+  friend class TimerController;
   // R9 (D-362): Apply with an explicit scope ("track" = SCOPE=A, the default;
   // "active" = R1). Returns the JSON report the local channel publishes.
   juce::var applyMidiGuideWithScope(const juce::String &scope);
