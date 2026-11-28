@@ -11,6 +11,7 @@
 #include "Main/ExportHelper.h"
 #include "Main/FileDropController.h"
 #include "Main/AuditionController.h"
+#include "Main/RenderUiController.h"
 #include "Main/CommandController.h"
 #include "Main/MacMenuIconHelper.h"
 #include "Components/DarkLookAndFeel.h"
@@ -4151,163 +4152,7 @@ void MainComponent::jumpTransport(bool forward)
 
 void MainComponent::resynthesizeIncremental()
 {
-
-  auto *project = getProject();
-  if (!project || !editorController)
-  {
-    return;
-  }
-
-  renderState.mcpRenderPending = true;
-  // D-285: el vigilante cuenta desde la primera peticion viva de esta cadena.
-  renderState.noteRenderInFlight(nowMs());
-  ++renderState.generation;
-  // D-266: que cubre este pase. El rango se afina con las notas sucias en la
-  // rama del plugin (abajo); si no hay notas, se usa el rango F0.
-  renderState.passRevision = dirtyRevision;
-  renderState.passStartFrame = project->getF0DirtyRange().first;
-  renderState.passEndFrame = project->getF0DirtyRange().second;
-  pushSweepState();
-  pianoRoll.repaint();
-
-  toolbar.showProgress(TR("progress.synthesizing"));
-  toolbar.setProgress(-1.0f);
-  setToolGroupEnabled(false);
-  showRenderStatus(ParameterPanel::RenderStatus::Rendering);
-
-  if (isPluginMode() && onRequestBackendRender)
-  {
-    // D-227: remember which revision this render is for. If an edit arrives
-    // before it completes, finishBackendRender re-renders instead of clearing
-    // the newer dirty state.
-    flushRenderRevision = dirtyRevision;
-    // D-254: instantanea de lo que este pase incluye, por revision de nota y
-    // del rango F0. Es lo unico que su cierre limpiara.
-    flushDirtyNoteSnapshot.clear();
-    const auto &notes = project->getNotes();
-    int passStart = std::numeric_limits<int>::max();
-    int passEnd = std::numeric_limits<int>::min();
-    for (int index = 0; index < static_cast<int>(notes.size()); ++index)
-    {
-      const auto &note = notes[static_cast<size_t>(index)];
-      if (note.isDirty())
-      {
-        flushDirtyNoteSnapshot.emplace_back(index, note.getDirtyRevision());
-        passStart = std::min(passStart, note.getStartFrame());
-        passEnd = std::max(passEnd, note.getEndFrame());
-      }
-    }
-    if (passEnd > passStart)
-    {
-      renderState.passStartFrame = passStart;
-      renderState.passEndFrame = passEnd;
-    }
-    const auto f0Range = project->getF0DirtyRange();
-    flushF0SnapshotStart = f0Range.first;
-    flushF0SnapshotEnd = f0Range.second;
-    flushF0SnapshotRevision = project->getF0DirtyRevision();
-    // D-292: identidad estructural. La instantanea se casa por indice; si un
-    // split/merge cambia la lista antes del cierre, se descarta entera.
-    flushSnapshotNoteCount = static_cast<int>(notes.size());
-    flushSnapshotValid = true;
-    onRequestBackendRender(*project);
-    return;
-  }
-
-  flushSnapshotValid = false;
-
-  // D-287: la revision que esta pasada en modo standalone representa, para
-  // marcar el audio publicado cuando cierre bien.
-  const auto thisPassRevision = renderState.passRevision;
-
-  juce::Component::SafePointer<MainComponent> safeThis(this);
-  editorController->resynthesizeIncrementalAsync(
-      *project,
-      [safeThis](const juce::String &message)
-      {
-        if (safeThis == nullptr)
-          return;
-        safeThis->toolbar.showProgress(message);
-        // P1b fase 6: el barrido avanza con los repintados; el progreso del
-        // render no toca el piano roll por su cuenta.
-        safeThis->pianoRoll.repaint();
-      },
-      [safeThis, thisPassRevision](bool success)
-      {
-        if (safeThis == nullptr)
-          return;
-
-        safeThis->renderState.mcpRenderPending = false;
-        safeThis->renderState.noteRenderClosed();
-        safeThis->pushSweepState();
-
-        safeThis->setToolGroupEnabled(true);
-        safeThis->toolbar.hideProgress();
-        safeThis->showRenderStatus(success ? ParameterPanel::RenderStatus::Done
-                                           : ParameterPanel::RenderStatus::Failed);
-
-        if (!success)
-        {
-          // D-285: un pase fallido no puede dejar clavada la cadena de flush
-          // (el pestillo que dejaba el editor sin poder pedir otro render).
-          safeThis->renderState.noteRenderClosed();
-          if (safeThis->renderState.flushChainActive)
-          {
-            safeThis->renderState.flushChainActive = false;
-            auto *chainProject = safeThis->getProject();
-            const bool stillDirty =
-                chainProject != nullptr &&
-                (chainProject->hasDirtyNotes() ||
-                 chainProject->hasF0DirtyRange());
-            if (!stillDirty && safeThis->playAfterFlush)
-            {
-              safeThis->playAfterFlush = false;
-              safeThis->play();
-            }
-            LOG("P1b: pase de edicion fallido; cadena liberada, queda pendiente");
-          }
-          return;
-        }
-
-        // P1b: the flush continues block by block. The project renders one
-        // silence-bounded block per pass (D-197), so the transport waits until
-        // none is left dirty.
-        if (safeThis->renderState.flushChainActive)
-        {
-          auto *chainProject = safeThis->getProject();
-          if (chainProject != nullptr &&
-              (chainProject->hasDirtyNotes() || chainProject->hasF0DirtyRange()))
-          {
-            safeThis->resynthesizeIncremental();
-            return;
-          }
-
-          safeThis->deferredRenders.clear();
-          safeThis->pushSweepState();
-          safeThis->renderState.flushChainActive = false;
-          if (safeThis->playAfterFlush)
-          {
-            safeThis->playAfterFlush = false;
-            safeThis->play();
-          }
-          // P1b fase 4: el guardado que esperaba al flush se reanuda aqui,
-          // con los bloques ya limpios.
-          if (safeThis->resumeSaveAfterFlush)
-          {
-            safeThis->resumeSaveAfterFlush = false;
-            safeThis->saveProject(safeThis->saveAsAfterFlush);
-          }
-        }
-
-        safeThis->pianoRoll.invalidateWaveformCache();
-        safeThis->pianoRoll.repaint();
-        if (safeThis->isPluginMode())
-          safeThis->notifyProjectDataChanged();
-        // D-287: el audio publicado ya representa la revision de este pase.
-        safeThis->publishedRevision = thisPassRevision;
-      },
-      pendingIncrementalResynth,
-      isPluginMode());
+  RenderUiController(*this).resynthesizeIncremental();
 }
 
 // P1b: an edit, an undo, an engine change, an MCP command or DAW automation
@@ -4315,29 +4160,7 @@ void MainComponent::resynthesizeIncremental()
 
 void MainComponent::markRenderDirty()
 {
-  auto *project = getProject();
-  if (project == nullptr || editorController == nullptr)
-    return;
-
-  const auto range = project->getDirtyFrameRange();
-  if (range.first >= 0 && range.second > range.first)
-    deferredRenders.markBlock(range.first, range.second);
-
-  ++dirtyRevision;
-  // D-285/2: una edicion nueva es intencion nueva: reinicia el presupuesto de
-  // reintento, para que el trabajo no herede un Â«ya lo intenteÂ» viejo.
-  retryAttemptsForRevision = 0;
-  lastRetryRevision = 0;
-  LOG("P1b: markRenderDirty rev=" + juce::String(dirtyRevision) +
-      " range=[" + juce::String(range.first) + "," +
-      juce::String(range.second) + ")");
-
-  renderState.deferredRenderPending = true;
-  // D-249 (politica A): toda edicion pide su render; el timer lo coalesce.
-  renderState.editRenderScheduled = true;
-  editRenderRequestedAtMs = juce::Time::getMillisecondCounterHiRes();
-  pushSweepState();
-  pianoRoll.repaint();
+  RenderUiController(*this).markRenderDirty();
 }
 
 // D-249: un render al soltar la edicion, con debounce y coalescing. Se sirve
@@ -4346,42 +4169,7 @@ void MainComponent::markRenderDirty()
 // finishBackendRender re-renderiza si la revision cambio.
 void MainComponent::serviceEditRender()
 {
-  if (!renderState.editRenderScheduled || renderState.editRenderInFlight)
-    return;
-  if (renderState.flushChainActive || renderState.mcpRenderPending)
-    return;
-
-  constexpr double kDebounceMs = 120.0;
-  if (juce::Time::getMillisecondCounterHiRes() - editRenderRequestedAtMs <
-      kDebounceMs)
-    return;
-
-  renderState.editRenderScheduled = false;
-
-  auto *project = getProject();
-  if (project == nullptr || editorController == nullptr)
-    return;
-  if (!project->hasDirtyNotes() && !project->hasF0DirtyRange())
-  {
-    // D-285/2: la cola del barrido puede tener un bloque que ya no responde a
-    // ninguna nota sucia (su nota se limpio en otro pase). Si se deja, el
-    // estado se queda en Dirty para siempre y el Play intenta un flush que no
-    // puede limpiar nada.
-    if (deferredRenders.dirtyBlockCount() > 0)
-    {
-      deferredRenders.clear();
-      renderState.deferredRenderPending = false;
-      pushSweepState();
-      pianoRoll.repaint();
-    }
-    return;
-  }
-
-  LOG("P1b: edit render rev=" + juce::String(dirtyRevision) +
-      " dirtyNotes=" + juce::String(project->hasDirtyNotes() ? 1 : 0) +
-      " f0Dirty=" + juce::String(project->hasF0DirtyRange() ? 1 : 0));
-  renderState.editRenderInFlight = true;
-  resynthesizeIncremental();
+  RenderUiController(*this).serviceEditRender();
 }
 
 // D-285: red por si un cierre se pierde igual. Si el estado dice que hay un
@@ -4391,54 +4179,7 @@ void MainComponent::serviceEditRender()
 // impide que un cierre perdido vuelva a dejar el editor sin poder renderizar.
 void MainComponent::rescueStalledRender()
 {
-  if (!renderState.shouldRescueStall(nowMs(), dirtyRevision))
-    return;
-
-  const bool wasChain = renderState.flushChainActive;
-  renderState.lastRescueRevision = dirtyRevision;
-  renderState.editRenderInFlight = false;
-  renderState.flushChainActive = false;
-  renderState.noteRenderClosed();
-
-  auto *project = getProject();
-  const bool stillDirty =
-      project != nullptr &&
-      (project->hasDirtyNotes() || project->hasF0DirtyRange());
-
-  LOG("P1b: rescate del render atascado rev=" + juce::String(dirtyRevision) +
-      " chain=" + juce::String(wasChain ? 1 : 0) +
-      " stillDirty=" + juce::String(stillDirty ? 1 : 0));
-
-  if (stillDirty)
-  {
-    // Sin debounce: ya se esperaron los 3 s del vigilante.
-    renderState.editRenderScheduled = true;
-    editRenderRequestedAtMs = 0.0;
-    if (wasChain)
-    {
-      renderState.deferredRenderPending = true;
-      flushDirtyBlocks();
-    }
-    else
-    {
-      serviceEditRender();
-    }
-    return;
-  }
-
-  renderState.deferredRenderPending = false;
-  if (wasChain && playAfterFlush)
-  {
-    playAfterFlush = false;
-    if (onRequestHostSeek)
-      onRequestHostSeek(flushResumePosition);
-    play();
-  }
-  if (resumeSaveAfterFlush)
-  {
-    resumeSaveAfterFlush = false;
-    saveProject(saveAsAfterFlush);
-  }
+  RenderUiController(*this).rescueStalledRender();
 }
 
 // D-287: el audio publicado tiene que ser el de la ultima revision editada.
@@ -4455,40 +4196,7 @@ void MainComponent::rescueStalledRender()
 // notas editadas, UNA vez por revision (mismo criterio que el vigilante).
 void MainComponent::catchUpStaleAudio()
 {
-  if (publishedRevision >= dirtyRevision)
-    return;
-  if (renderState.editRenderScheduled || renderState.editRenderInFlight ||
-      renderState.mcpRenderPending || renderState.flushChainActive)
-    return;
-  if (lastCatchUpRevision == dirtyRevision)
-    return; // un intento por revision; un fallo persistente no gira sin fin
-  if (playAfterFlush || resumeSaveAfterFlush)
-    return; // una cadena viva lo sirve ella misma
-
-  auto *project = getProject();
-  if (project == nullptr || editorController == nullptr)
-    return;
-
-  lastCatchUpRevision = dirtyRevision;
-  LOG("P1b: audio publicado en la rev " +
-      juce::String(static_cast<juce::int64>(publishedRevision)) +
-      " y el modelo en la " + juce::String(static_cast<juce::int64>(dirtyRevision)) +
-      "; se vuelve a pedir el render de lo editado");
-
-  // Se vuelve a marcar desde el modelo, no desde una cola que ya se perdio: la
-  // nota es la verdad del proyecto.
-  const int marked = project->markEditedNotesDirty();
-  if (marked == 0 && !project->hasF0DirtyRange())
-  {
-    // Nada con audio propio: el modelo no puede sonar distinto de lo publicado.
-    publishedRevision = dirtyRevision;
-    return;
-  }
-  markRenderDirty();
-  // `markRenderDirty` suma una revision: el presupuesto se consume en esa.
-  lastCatchUpRevision = dirtyRevision;
-  if (isPluginMode() && onPitchEditFinished)
-    onPitchEditFinished();
+  RenderUiController(*this).catchUpStaleAudio();
 }
 
 // P1b fase 6: el barrido se alimenta de la cola, no del proyecto. Solo se
@@ -4496,41 +4204,14 @@ void MainComponent::catchUpStaleAudio()
 // Play no se dibuja nada (el progreso vive en la barra superior).
 void MainComponent::pushSweepState()
 {
-  const auto state = sweep::fromQueue(deferredRenders, renderState.mcpRenderPending);
-  pianoRoll.setSweepState(state.active, state.blockStart, state.blockEnd,
-                          state.remaining);
+  RenderUiController(*this).pushSweepState();
 }
 
 // P1b: Play from the UI. Renders the dirty blocks first and only then starts
 // the transport; the cursor does not advance until the last block is done.
 void MainComponent::flushDirtyBlocks()
 {
-  // D-292: una cadena de ediciÃ³n/cambio de motor en vuelo manda. El Play no la
-  // cancela ni arranca otra: suena el Ãºltimo audio publicado y el cierre de esa
-  // cadena pide el pase que falte. Antes, este camino (toolbar/UI) llamaba a
-  // resynthesizeIncremental y el backend cancelaba el pase en curso.
-  if (renderState.editRenderInFlight || renderState.mcpRenderPending)
-  {
-    LOG("D-292: flush pedido con un render en vuelo; no se reinicia la cadena");
-    return;
-  }
-  if (!renderState.deferredRenderPending || renderState.flushChainActive)
-    return;
-
-  auto *project = getProject();
-  if (project == nullptr || editorController == nullptr)
-  {
-    renderState.deferredRenderPending = false;
-    return;
-  }
-
-  renderState.deferredRenderPending = false;
-  renderState.flushChainActive = true;
-  // D-290: cadena nueva, contadores a cero.
-  chainPassesTotal = 0;
-  chainPassesRevision = 0;
-  chainPassesForRevision = 0;
-  resynthesizeIncremental();
+  RenderUiController(*this).flushDirtyBlocks();
 }
 
 // P1b fase 3: the host started playback. With dirty blocks the transport is
@@ -4538,77 +4219,12 @@ void MainComponent::flushDirtyBlocks()
 // play edge goes through untouched (no stop/start).
 bool MainComponent::flushDirtyBlocksForHostPlay()
 {
-  auto *project = getProject();
-  if (project == nullptr || editorController == nullptr)
-    return false;
-
-  // D-292: Play no cancela una cadena en vuelo. Antes, pulsar Play con un render
-  // de edicion/cambio de motor a medias paraba el transporte y pedia otro pase:
-  // el backend cancelaba el que estaba y el trabajo se mezclaba con el plan
-  // viejo. Ahora el transporte arranca con el ultimo audio publicado y el
-  // render sigue en segundo plano; su cierre limpia y, si quedo trabajo, pide
-  // su propia cadena.
-  if (renderState.editRenderInFlight || renderState.mcpRenderPending)
-  {
-    LOG("D-292: Play con render en vuelo; suena el audio publicado y el render "
-        "termina en su cadena");
-    return false;
-  }
-
-  const bool hasDirtyBlocks =
-      project->hasDirtyNotes() || project->hasF0DirtyRange();
-  // Sin bloques en la cola ni rango F0 sucio no hay flush que hacer.
-  if (deferredRenders.dirtyBlockCount() == 0 && !project->hasF0DirtyRange())
-    return false;
-  if (!hasDirtyBlocks || renderState.flushChainActive)
-    return false;
-
-  // D-285/2: un Play es intencion del usuario: se intenta el flush (stop ->
-  // render -> play). Lo que NO puede pasar es que el transporte se quede
-  // parado: `finishBackendRender` lo reanuda siempre, con el audio nuevo si no
-  // queda trabajo y con el ultimo publicado si queda. Un fallo persistente
-  // cuesta un stop/play por Play, nunca un play muerto.
-  retryAttemptsForRevision = 0;
-  lastRetryRevision = 0;
-
-  // Peticiones ARA en cola: el host puede atenderlas tarde o ignorarlas.
-  // P1b: stop -> flush -> start tambien en plugin; el silencio tapa el audio viejo.
-  flushResumePosition = lastHostPlaybackSeconds;
-  // P1b: un arrastre pendiente no debe sobrevivir al stop del flush.
-  pianoRoll.dropTransientNotePointers();
-  if (onRequestHostPlayState)
-    onRequestHostPlayState(false);
-
-  renderState.deferredRenderPending = true;
-  playAfterFlush = true;
-  flushDirtyBlocks();
-  if (!renderState.flushChainActive)
-  {
-    playAfterFlush = false;
-    if (onRequestHostPlayState)
-      onRequestHostPlayState(true);
-  }
-  return true;
+  return RenderUiController(*this).flushDirtyBlocksForHostPlay();
 }
 
 void MainComponent::rerenderEditedNotes()
 {
-  auto *project = getProject();
-  if (!project || !editorController)
-    return;
-
-  // Marks exactly what an edit of those notes would mark, so the render
-  // window and the splice points are the ones the edits themselves produce.
-  if (project->markEditedNotesDirty() == 0)
-    return;
-
-  markRenderDirty();
-  // D-247: este camino lo usan los cambios de motor del documento/bloque. En
-  // modo plugin tiene que pedir el render como cualquier edicion: si solo se
-  // marca sucio, la modificacion queda con render pendiente y ARA silencia la
-  // region (a proposito) hasta que se recarga el documento.
-  if (isPluginMode() && onPitchEditFinished)
-    onPitchEditFinished();
+  RenderUiController(*this).rerenderEditedNotes();
 }
 
 void MainComponent::applyCorrectPitchMacro()
@@ -4657,20 +4273,7 @@ void MainComponent::resetSelection(PianoRollComponent::NoteRestoreMode mode)
 
 void MainComponent::showRenderStatus(ParameterPanel::RenderStatus status)
 {
-  const auto engine = editorController ? editorController->getSynthesisEngineType()
-                                       : defaultSynthesisEngineType();
-  parameterPanel.setRenderStatus(status, engine);
-  const char *text = status == ParameterPanel::RenderStatus::Rendering ? "RenderingÃ¢â‚¬Â¦"
-                     : status == ParameterPanel::RenderStatus::Done    ? "Last render: "
-                     : status == ParameterPanel::RenderStatus::Failed  ? "Render failed"
-                                                                       : "";
-  juce::String summary = text;
-  if (status == ParameterPanel::RenderStatus::Done ||
-      status == ParameterPanel::RenderStatus::Failed)
-    summary += engine == SynthesisEngineType::Vocoder   ? "Neural"
-               : engine == SynthesisEngineType::Pitchcore ? "Pitchcore"
-                                                          : "Classic";
-  enginePanel.setRenderStatusText(summary);
+  RenderUiController(*this).showRenderStatus(status);
 }
 
 void MainComponent::onNoteSelected(Note *note)
@@ -5179,191 +4782,7 @@ void MainComponent::hideAnalysisProgress()
 
 void MainComponent::finishBackendRender(bool success)
 {
-  // D-287: la revision que este pase representa. Se captura antes de nada:
-  // el relanzamiento de abajo vuelve a llamar a resynthesizeIncremental y
-  // reescribe passRevision.
-  const auto committedRevision = renderState.passRevision;
-  renderState.mcpRenderPending = false;
-  // D-285: el reloj del vigilante solo corre entre peticion y cierre.
-  renderState.noteRenderClosed();
-  pushSweepState();
-  setToolGroupEnabled(true);
-  toolbar.hideProgress();
-  showRenderStatus(success ? ParameterPanel::RenderStatus::Done
-                           : ParameterPanel::RenderStatus::Failed);
-
-  // P1b: el flush de Play acabo; se limpian los bloques renderizados (misma
-  // operacion que la ruta standalone), se baja la cadena y se arranca.
-  // D-249: el render al soltar la edicion (politica A) usa el mismo cierre,
-  // sin tocar el transporte. Asi el estado sucio del editor no puede quedarse
-  // puesto (que es lo que deja la region muda por renderPending).
-  renderState.editRenderInFlight = false;
-
-  // D-285: la instantanea se consume SIEMPRE. Antes, con `success == false`,
-  // este bloque se saltaba entero y los pestillos (`flushChainActive`) se
-  // quedaban clavados: despues ya no habia nadie que pudiera renderizar.
-  auto *projectNow = getProject();
-  // D-285/2: un cierre SIN instantanea no decide nada. La cadena de
-  // `EditorController` entrega `onComplete` y ademas relanza el pase con el
-  // mismo callback, asi que despues de un cierre bueno puede llegar un segundo
-  // cierre del relanzamiento (que no encontro nada que hacer). Ese cierre no
-  // puede juzgar el trabajo pendiente: ni limpia, ni reintenta, ni deja la cola
-  // clavada; solo desmonta y devuelve el transporte. Sin esto, el segundo
-  // cierre veia un rango F0 sucio que no habia pedido y se quedaba con
-  // `deferred_pending` para siempre (medido en vivo: phase=Dirty, nada en vuelo,
-  // play que se paraba a los 100 ms).
-  const bool hadSnapshot = flushSnapshotValid;
-  // D-292: si la lista de notas cambio (split/merge), los indices de la
-  // instantanea ya no identifican las mismas notas. No se limpia nada, no se
-  // da la revision por publicada y el cierre pide una cadena nueva con un plan
-  // reconstruido desde la estructura actual.
-  const bool structureChanged =
-      hadSnapshot && projectNow != nullptr &&
-      static_cast<int>(projectNow->getNotes().size()) !=
-          flushSnapshotNoteCount;
-  if (flushSnapshotValid)
-  {
-    // D-254: se limpia solo lo que este pase renderizo, por revision. Lo que
-    // llego despues conserva su dirty (D-227 no borra la edicion nueva) y se
-    // pide su propio pase aqui abajo. Un pase fallido no limpia nada.
-    if (success && projectNow != nullptr && !structureChanged)
-      projectNow->clearDirtyForPass(flushDirtyNoteSnapshot, flushF0SnapshotStart,
-                                    flushF0SnapshotEnd, flushF0SnapshotRevision);
-    if (structureChanged)
-      LOG("D-292: la lista de notas cambio durante el render; se descarta la "
-          "instantanea y se reconstruye el plan");
-    flushDirtyNoteSnapshot.clear();
-    flushSnapshotValid = false;
-  }
-
-  const bool stillDirty =
-      hadSnapshot && projectNow != nullptr &&
-      (structureChanged || projectNow->hasDirtyNotes() ||
-       projectNow->hasF0DirtyRange());
-
-  // D-287: este pase commiteo lo que su instantanea cubria; a partir de aqui el
-  // audio publicado representa esa revision. Si llego mas trabajo durante el
-  // pase, `dirtyRevision` ya la supera y el catch-up (o el re-render de abajo)
-  // se encarga. Un cierre sin instantanea no dice nada y no toca la marca.
-  if (success && hadSnapshot && !structureChanged)
-    publishedRevision = committedRevision;
-
-  LOG("P1b: finishBackendRender rev=" + juce::String(dirtyRevision) +
-      " requestRev=" + juce::String(flushRenderRevision) +
-      " success=" + juce::String(success ? 1 : 0) +
-      " snapshot=" + juce::String(hadSnapshot ? 1 : 0) +
-      " stillDirty=" + juce::String(stillDirty ? 1 : 0));
-
-  // Camino bueno con trabajo nuevo: el pase siguiente, sin tocar la cadena
-  // (D-227/D-254).
-  if (success && stillDirty)
-  {
-    // D-290: contabilidad por revision. Cada pase que no deja el proyecto
-    // limpio suma; al pasar del tope se deja de re-lanzar (suelta la cadena y
-    // el transporte vuelve a sonar con el ultimo publicado). Antes esto podia
-    // re-lanzarse indefinidamente y el Play no arrancaba nunca.
-    if (chainPassesRevision != dirtyRevision)
-    {
-      chainPassesRevision = dirtyRevision;
-      chainPassesForRevision = 0;
-    }
-    ++chainPassesForRevision;
-    ++chainPassesTotal;
-    if (chainPassesForRevision > kMaxChainPassesPerRevision ||
-        chainPassesTotal > kMaxChainPassesTotal)
-    {
-      LOG("P1b: rev " + juce::String(dirtyRevision) + " con " +
-          juce::String(chainPassesForRevision) + " pases (" +
-          juce::String(chainPassesTotal) +
-          " en la cadena) sin limpiar; se suelta la cadena (D-290)");
-      renderState.deferredRenderPending = true;
-      renderState.editRenderScheduled = false;
-      chainPassesTotal = 0;
-      // Cae al desmontaje de abajo en vez de re-lanzar.
-    }
-    else
-    {
-      if (!renderState.flushChainActive)
-        renderState.editRenderInFlight = true;
-      resynthesizeIncremental();
-      return;
-    }
-  }
-
-  if (!stillDirty)
-  {
-    deferredRenders.clear();
-    renderState.deferredRenderPending = false;
-    // D-266: ya no queda nada en vuelo ni en cola; el estado derivado pasa a
-    // Published aunque haya sido un render de edicion (no de Play).
-  }
-
-  // D-285: la cadena se desmonta en todo final. Si este flush paro el
-  // transporte, vuelve a sonar SIEMPRE: con el audio nuevo si no queda nada
-  // pendiente y con el ultimo publicado si queda. Un play que se queda parado
-  // es otro mute, solo que del transporte.
-  if (renderState.flushChainActive)
-  {
-    renderState.flushChainActive = false;
-    // D-285/2: pase lo que pase con el trabajo pendiente, el transporte vuelve
-    // a sonar (con el audio nuevo si esta listo, con el ultimo publicado si
-    // no). Un play que se queda parado es otro mute, solo que del transporte;
-    // el reintento sigue en segundo plano.
-    if (playAfterFlush)
-    {
-      playAfterFlush = false;
-      if (onRequestHostSeek)
-        onRequestHostSeek(flushResumePosition);
-      play();
-    }
-  }
-
-  // P1b fase 4: el guardado que esperaba al flush se reanuda aqui, con los
-  // bloques ya limpios.
-  if (!stillDirty && resumeSaveAfterFlush)
-  {
-    resumeSaveAfterFlush = false;
-    saveProject(saveAsAfterFlush);
-  }
-
-  // Fallo con trabajo pendiente: se re-arma un intento, con presupuesto de uno
-  // por revision (D-285). Agotado el presupuesto, el trabajo queda pendiente
-  // hasta la siguiente edicion o Play, se dice en el LOG y **el transporte no se
-  // bloquea**: `flushDirtyBlocksForHostPlay` ya no para un Play cuyo trabajo
-  // agoto el presupuesto (D-285/2), asi que el Play suena con el ultimo audio
-  // publicado en vez de morir a los milisegundos.
-  if (stillDirty)
-  {
-    // D-285/2: el presupuesto no puede ser un callejon sin salida. Se agenda
-    // con una espera (un fallo transitorio se resuelve; una cancelacion del
-    // vocoder deja paso al pase siguiente). Con tope, para no girar sin fin.
-    if (lastRetryRevision == dirtyRevision &&
-        retryAttemptsForRevision >= kMaxRetryAttempts)
-    {
-      LOG("P1b: cierre fallido sin mas reintentos (rev " +
-          juce::String(dirtyRevision) + "); queda pendiente hasta la proxima "
-          "edicion o Play");
-      renderState.deferredRenderPending = true;
-      return;
-    }
-    if (lastRetryRevision != dirtyRevision)
-    {
-      lastRetryRevision = dirtyRevision;
-      retryAttemptsForRevision = 0;
-    }
-    ++retryAttemptsForRevision;
-    renderState.deferredRenderPending = true;
-    renderState.editRenderScheduled = true;
-    editRenderRequestedAtMs =
-        juce::Time::getMillisecondCounterHiRes() + kRetryBackoffMs;
-    return;
-  }
-
-  if (!success)
-    return;
-
-  pianoRoll.invalidateWaveformCache();
-  pianoRoll.repaint();
+  RenderUiController(*this).finishBackendRender(success);
 }
 
 // D-285/2, corregido en D-286: la curva se dibuja y se sintetiza desde base +

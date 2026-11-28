@@ -345,6 +345,8 @@ private:
   friend class CommandController;
   // Auditions live in Main/AuditionController.
   friend class AuditionController;
+  // Render state and its closing path live in Main/RenderUiController.
+  friend class RenderUiController;
   // R9 (D-362): Apply with an explicit scope ("track" = SCOPE=A, the default;
   // "active" = R1). Returns the JSON report the local channel publishes.
   juce::var applyMidiGuideWithScope(const juce::String &scope);
