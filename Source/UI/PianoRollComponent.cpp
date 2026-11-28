@@ -930,98 +930,6 @@ std::vector<juce::Rectangle<float>> PianoRollComponent::trackNoteBounds(const No
   return result;
 }
 
-void PianoRollComponent::setDocumentNoteContext(
-    DocumentNoteIndexPtr index,
-    std::shared_ptr<DocumentNoteSelection> selection)
-{
-  documentNoteIndex = std::move(index);
-  documentNoteSelection = std::move(selection);
-}
-
-bool PianoRollComponent::selectAllDocumentNotes()
-{
-  if (documentNoteIndex == nullptr || documentNoteSelection == nullptr)
-    return false;
-  documentNoteSelection->selectAll(*documentNoteIndex);
-  applyDocumentSelection();
-  return true;
-}
-
-void PianoRollComponent::applyDocumentSelection()
-{
-  // Only a live document may derive the flags: without an index the set holds
-  // pointers of a previous publication and must not touch this item's notes.
-  if (documentSelectionAvailable())
-    documentNoteSelection->applyToNotes();
-  updatePitchToolHandlesFromSelection();
-  updatePreviewButtonBounds();
-  repaint();
-}
-
-void PianoRollComponent::selectOnlyNote(Project *owner, Note *note)
-{
-  // N9 (D-349): every "this note becomes the selection" gesture lands here. In
-  // track mode the document set is the target (and the rest of the document is
-  // released); in clip mode the item's own flags are.
-  if (owner == nullptr || note == nullptr)
-    return;
-  if (documentSelectionAvailable())
-  {
-    documentNoteSelection->setFromPairs({{owner, note}}, *documentNoteIndex);
-    applyDocumentSelection();
-    return;
-  }
-  owner->deselectAllNotes();
-  DocumentNoteSelection::setNoteSelected(*owner, *note, true);
-}
-
-void PianoRollComponent::toggleNoteSelection(Project *owner, Note *note)
-{
-  if (owner == nullptr || note == nullptr)
-    return;
-  if (documentSelectionAvailable())
-  {
-    documentNoteSelection->toggle(owner, note, *documentNoteIndex);
-    applyDocumentSelection();
-    return;
-  }
-  DocumentNoteSelection::setNoteSelected(*owner, *note, !note->isSelected());
-}
-
-void PianoRollComponent::clearNoteSelection()
-{
-  // The whole document when it is published, the active item otherwise.
-  if (documentSelectionAvailable())
-  {
-    documentNoteSelection->clear();
-    applyDocumentSelection();
-    return;
-  }
-  if (project != nullptr)
-    project->deselectAllNotes();
-}
-
-void PianoRollComponent::applyItemBoxSelection(const std::vector<Note *> &notes)
-{
-  if (project == nullptr)
-    return;
-  if (documentSelectionAvailable())
-  {
-    std::vector<std::pair<Project *, Note *>> pairs;
-    pairs.reserve(notes.size());
-    for (auto *note : notes)
-      if (note != nullptr)
-        pairs.push_back({project, note});
-    documentNoteSelection->setFromPairs(pairs, *documentNoteIndex);
-    applyDocumentSelection();
-    return;
-  }
-  project->deselectAllNotes();
-  for (auto *note : notes)
-    if (note != nullptr)
-      DocumentNoteSelection::setNoteSelected(*project, *note, true);
-}
-
 bool PianoRollComponent::beginTrackGesture(const juce::MouseEvent& e)
 {
   if (!trackViewMode || editMode != EditMode::Select || !getTrackEditTargets ||
@@ -4499,27 +4407,6 @@ void PianoRollComponent::updateMouseCursorForEditMode()
   {
     setMouseCursor(juce::MouseCursor::NormalCursor);
   }
-}
-
-std::vector<Note *> PianoRollComponent::getSelectedNotes() const
-{
-  if (!project)
-    return {};
-
-  std::vector<Note *> selected;
-  for (auto &note : project->getNotes())
-  {
-    if (note.isDeleted())
-      continue;
-    if (note.isSelected())
-      selected.push_back(&note);
-  }
-  return selected;
-}
-
-bool PianoRollComponent::hasDocumentSelection() const
-{
-  return documentSelectionAvailable() && !documentNoteSelection->isEmpty();
 }
 
 bool PianoRollComponent::documentBatchApplies() const
