@@ -441,6 +441,29 @@ if(WIN32 AND ONNXRUNTIME_DLLS)
     endforeach()
 endif()
 
+# V1 (D-393): oraculo sintetico determinista del render. Una partitura corta
+# (tres notas con silencio real) y siete escenarios: normal, split, mute,
+# timing, undo, seek y loop. Guarda hashes y huellas, no WAVs.
+add_executable(SyntheticRenderHarnessTests SyntheticRenderHarnessTests.cpp)
+target_link_libraries(SyntheticRenderHarnessTests PRIVATE pitchnet_ui)
+target_compile_features(SyntheticRenderHarnessTests PRIVATE cxx_std_17)
+add_test(NAME SyntheticRenderHarnessTests COMMAND SyntheticRenderHarnessTests)
+
+# V1 (D-393): caracterizacion del borde del render tal como esta hoy:
+# override viejo, plan sobre override, rango sucio, fuente no lista, costura
+# retenida/descartada y last-good/geometria. Las expectativas nuevas van en V2.
+add_executable(RenderFallbackCharTests RenderFallbackCharTests.cpp)
+target_link_libraries(RenderFallbackCharTests PRIVATE pitchnet_ui)
+target_compile_features(RenderFallbackCharTests PRIVATE cxx_std_17)
+add_test(NAME RenderFallbackCharTests COMMAND RenderFallbackCharTests)
+
+# V1 (D-393): orden de transiciones de D-261 en los tres caminos (edicion,
+# Play/carga y MCP) y su independencia. Puro estado, sin render.
+add_executable(RenderTransitionCharTests RenderTransitionCharTests.cpp)
+target_link_libraries(RenderTransitionCharTests PRIVATE pitchnet_core)
+target_compile_features(RenderTransitionCharTests PRIVATE cxx_std_17)
+add_test(NAME RenderTransitionCharTests COMMAND RenderTransitionCharTests)
+
 # Calls that must go through one entry point (see SourceGuard.cmake).
 foreach(guard_rule IN ITEMS pitch-writes note-selection region-copies midi-guides audition-output render-controllers)
     add_test(NAME SourceGuard_${guard_rule}
