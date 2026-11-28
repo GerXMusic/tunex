@@ -4,7 +4,7 @@
 #include "AraViewFocusPolicy.h"
 #include "CursorFollowPolicy.h"
 #include "HostTimelineStatePolicy.h"
-#include "../Plugin/AraDiagnostics.h"
+#include "../Utils/Diagnostics/AraDiagnostics.h"
 #include "Dialogs/AboutDialog.h"
 #include "Main/EditorTooltip.h"
 #include "Main/ExportController.h"

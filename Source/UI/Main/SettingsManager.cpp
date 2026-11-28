@@ -1,4 +1,5 @@
-#include "SettingsManager.h"
+#include "../../Utils/Settings/SettingsManager.h"
+#include "ExportHelper.h"
 #include "../../Utils/AppLogger.h"
 #include "../GpuDeviceList.h"
 

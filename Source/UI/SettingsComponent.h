@@ -4,7 +4,7 @@
 #include "../JuceHeader.h"
 #include "../Utils/Constants.h"
 #include "../Utils/Localization.h"
-#include "Main/SettingsManager.h"
+#include "../Utils/Settings/SettingsManager.h"
 #include "StyledComponents.h"
 #include <functional>
 

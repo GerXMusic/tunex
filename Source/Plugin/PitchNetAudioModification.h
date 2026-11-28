@@ -9,7 +9,7 @@
 #include <atomic>
 #include <memory>
 
-#include "AraDiagnostics.h"
+#include "../Utils/Diagnostics/AraDiagnostics.h"
 
 // PROCESSED audio and project archive owned by the ARA audio modification, so
 // the analysed/processed result lives independently of the editor: the timeline

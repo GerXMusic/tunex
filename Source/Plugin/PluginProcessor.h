@@ -3,7 +3,7 @@
 #include "../Audio/Engine/PluginTransportController.h"
 #include "../Audio/RealtimePitchProcessor.h"
 #include "../JuceHeader.h"
-#include "../UI/IMainView.h"
+#include "../App/Interfaces/IMainView.h"
 #include "../Undo/PitchUndoManager.h"
 #include "HostCompatibility.h"
 #include "NonAraCaptureController.h"

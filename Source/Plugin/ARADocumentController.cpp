@@ -8,14 +8,14 @@
 #include "AraSourceIdentity.h"
 #include "PluginProcessor.h"
 #include "PitchNetAudioModification.h"
-#include "../UI/IMainView.h"
+#include "../App/Interfaces/IMainView.h"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <utility>
 
-#include "AraDiagnostics.h"
+#include "../Utils/Diagnostics/AraDiagnostics.h"
 
 juce::String
 pitchnetModificationKey(const juce::ARAAudioModification &modification) {

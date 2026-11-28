@@ -4,8 +4,8 @@
 
 #include "../JuceHeader.h"
 #include "../Models/DocumentNoteIndex.h"
-#include "../UI/IMainView.h"
-#include "../UI/MainViewFactory.h"
+#include "../App/Interfaces/IMainView.h"
+#include "../App/Interfaces/MainViewFactory.h"
 #include <cstddef>
 #include <map>
 #include <memory>

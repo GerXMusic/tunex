@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../JuceHeader.h"
-#include "IMainView.h"
+#include "../App/Interfaces/IMainView.h"
 #include "Workspace/PanelContent.h"
 #include "Components/StyledWidgets.h"
 #include "../Utils/Localization.h"

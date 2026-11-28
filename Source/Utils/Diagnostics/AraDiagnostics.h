@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../JuceHeader.h"
+#include "../../JuceHeader.h"
 
 // ARA model-graph and render diagnostics, compiled out unless the build is
 // configured with -DPITCHNET_ARA_DIAGNOSTICS=ON.
@@ -13,7 +13,7 @@
 // Model-graph events are low frequency by nature. Render-path reporting must
 // only fire when an outcome CHANGES, never per block.
 
-#include "../Utils/AppLogger.h"
+#include "../AppLogger.h"
 
 #include <cstdlib>
 

@@ -533,6 +533,7 @@ file(GLOB_RECURSE PITCHNET_CORE_SOURCES CONFIGURE_DEPENDS
     "Source/Models/*.cpp" "Source/Models/*.h"
     "Source/Undo/*.cpp" "Source/Undo/*.h"
     "Source/Utils/*.cpp" "Source/Utils/*.h" "Source/Utils/*.mm"
+    "Source/App/*.cpp" "Source/App/*.h"
     "Source/JuceHeader.h")
 
 list(FILTER PITCHNET_CORE_SOURCES EXCLUDE REGEX "Source/Utils/UI/")

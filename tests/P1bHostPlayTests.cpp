@@ -31,7 +31,7 @@ std::string windowAfter(const std::string &text, const std::string &anchor,
 
 void testMainViewHookExists() {
   const std::string view =
-      readFile(std::string(P1B_SOURCE_DIR) + "/UI/IMainView.h");
+      readFile(std::string(P1B_SOURCE_DIR) + "/App/Interfaces/IMainView.h");
   CHECK(!view.empty());
   CHECK(view.find("flushDirtyBlocksForHostPlay") != std::string::npos);
 }

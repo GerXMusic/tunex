@@ -7,7 +7,7 @@
 #include "../Undo/UndoActions.h"
 #include "../Utils/Localization.h"
 #include "../Utils/UI/Theme.h"
-#include "IMainView.h"
+#include "../App/Interfaces/IMainView.h"
 #include "StyledComponents.h"
 #include "Sliders.h"
 #include "Workspace/PanelContent.h"

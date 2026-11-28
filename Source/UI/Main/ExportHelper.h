@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../../JuceHeader.h"
-#include "../../Utils/Constants.h"
+#include "../../Utils/Settings/ExportSettings.h"
 #include "../../Utils/UI/Theme.h"
 #include "../../Utils/Localization.h"
 #include <functional>
@@ -13,15 +13,6 @@
 // =============================================================================
 
 namespace ExportHelper {
-
-enum class ExportFormat { wav, flac, aiff, ogg };
-
-struct ExportSettings {
-  ExportFormat format = ExportFormat::wav;
-  int sampleRate = SAMPLE_RATE;
-  int channels = 1;
-  int bitsPerSample = 16;
-};
 
 juce::String getFormatDisplayName(ExportFormat format);
 juce::String getFormatExtension(ExportFormat format);

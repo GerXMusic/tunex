@@ -4,8 +4,8 @@
 #include "../../Models/SynthesisEngineType.h"
 #include "../../Audio/Vocoder.h"
 #include "../../JuceHeader.h"
-#include "ExportHelper.h"
-#include "../../Utils/PlatformPaths.h"
+#include "ExportSettings.h"
+#include "../PlatformPaths.h"
 #include <functional>
 
 /**

@@ -5,7 +5,7 @@
 
 #include "../Audio/EditorController.h"
 #include "../Audio/ResampledLoopAudition.h"
-#include "IMainView.h"
+#include "../App/Interfaces/IMainView.h"
 #include "../Audio/IO/AudioFileManager.h"
 #include "../JuceHeader.h"
 #include "../Models/DocumentMidiGuides.h"
@@ -19,7 +19,7 @@
 #include "Main/AuditionOutput.h"
 #include "Main/MenuHandler.h"
 #include "Main/RenderState.h"
-#include "Main/SettingsManager.h"
+#include "../Utils/Settings/SettingsManager.h"
 #include "ParameterPanel.h"
 #include "TrackListPanel.h"
 #include "EnginePanel.h"
