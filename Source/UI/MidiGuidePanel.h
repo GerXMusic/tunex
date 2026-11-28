@@ -50,13 +50,14 @@ private:
     juce::TextButton applyButton;
     juce::TextButton removeButton;
     // V4c: only a user action; no auto-fit on open/reopen (D-378).
+    // 2026-11-28: el boton alterna Ver guia / Ocultar guia; el tick de
+    // fantasmas se retiro y la visibilidad de la guia manda.
     juce::TextButton revealButton;
-    juce::ToggleButton ghostsButton;
+    bool guidesVisible = true;
     juce::StringArray guides;
     juce::StringArray guideIds;
     int selected = -1;
     juce::Rectangle<int> listBounds;
-    juce::Label hint;
     juce::Label status;
     juce::Label details;
 

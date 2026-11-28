@@ -337,11 +337,13 @@ void EnginePanel::setDeviceOptions(const juce::StringArray& names, int selectedI
 {
     deviceNames = names;
     deviceIndex = juce::jlimit(0, juce::jmax(0, names.size() - 1), selectedIndex);
-    hasDeviceRow = names.size() > 1;
-    deviceButton.setVisible(hasDeviceRow);
-    deviceTitle.setVisible(hasDeviceRow);
-    if (hasDeviceRow)
-        deviceButton.setButtonText(names[deviceIndex]);
+    // 2026-11-28: el selector de dispositivo de inferencia vive en Ajustes.
+    // El panel Motor ya no muestra la fila; se conserva la API para el resto.
+    juce::ignoreUnused(names, selectedIndex);
+    hasDeviceRow = false;
+    deviceButton.setVisible(false);
+    deviceTitle.setVisible(false);
+    deviceRow = {};
     resized();
     repaint();
 }

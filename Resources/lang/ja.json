@@ -352,6 +352,8 @@
   "midi.reveal": "ガイドを表示",
   "midi.remove": "削除",
   "midi.empty": "MIDIガイドなし",
+  "midi.hide": "Hide guide",
+  "midi.details_short": "%1 notes · updated %4",
   "midi.track_applied": "適用: %1 ノート（%2 変更）/%3 アイテム。スキップ: %4 アイテムなし、%5 未解析、%6 別ソース、%7 該当ノートなし",
   "midi.track_nothing": "変更なし。スキップ: %1 アイテムなし、%2 未解析、%3 別ソース、%4 該当ノートなし",
   "midi.track_render_missing": "ガイド未適用: レンダー経路のないアイテムがあります",

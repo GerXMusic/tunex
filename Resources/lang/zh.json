@@ -301,6 +301,8 @@
   "midi.reveal": "显示指南",
   "midi.remove": "移除",
   "midi.empty": "没有 MIDI 参考",
+  "midi.hide": "Hide guide",
+  "midi.details_short": "%1 notes · updated %4",
   "midi.track_applied": "已应用 %1 个音符（%2 个更改），共 %3 个项；跳过：%4 无项、%5 未分析、%6 其他来源、%7 无匹配音符",
   "midi.track_nothing": "没有音符更改；跳过：%1 无项、%2 未分析、%3 其他来源、%4 无匹配音符",
   "midi.track_render_missing": "未应用指南：某项没有渲染路径",

@@ -186,7 +186,7 @@ ToolbarComponent::ToolbarComponent()
     addAndMakeVisible(scaleButton);
     addAndMakeVisible(tempoButton);
     addAndMakeVisible(gridButton);
-    addAndMakeVisible(bypassButton);
+
     // The engine summary chip was removed: the engine in use is chosen in the
     // Motor drawer, and the top bar no longer announces it.
     addChildComponent(engineButton);
@@ -287,14 +287,8 @@ void ToolbarComponent::paint(juce::Graphics& g)
         g.drawRoundedRectangle(toolContainerBounds.toFloat().reduced(0.5f), 9.0f, 1.0f);
     }
 
-    // Right-side utility group.
-    if (!rightGroupBounds.isEmpty())
-    {
-        g.setColour(juce::Colour(0xFF101215u));
-        g.fillRoundedRectangle(rightGroupBounds.toFloat(), 9.0f);
-        g.setColour(APP_COLOR_BORDER_SUBTLE);
-        g.drawRoundedRectangle(rightGroupBounds.toFloat().reduced(0.5f), 9.0f, 1.0f);
-    }
+    // 2026-11-28: el grupo derecho (escala/tiempo/rejilla/undo/redo) ya no
+    // lleva recuadro de fondo; el resto de la barra tampoco lo tiene.
 
     // Engine chip: removed from the bar. The engine in use is shown in the
     // Motor drawer; the top bar keeps only the scale, tempo and grid.
@@ -381,9 +375,6 @@ void ToolbarComponent::resized()
     // offers track view; the rest of the group does not change.
     if (trackViewAvailable)
         placeRight(trackViewButton, 36);
-    // Tarea 2: Bypass a la derecha del grupo escala/tiempo/rejilla. Icono
-    // cuadrado estilo Melodyne.
-    placeRight(bypassButton, 36);
     placeRight(gridButton, 48);
 
     tempoButton.setVisible(showTempo);

@@ -301,6 +301,8 @@
   "midi.reveal": "가이드 보기",
   "midi.remove": "제거",
   "midi.empty": "MIDI 가이드 없음",
+  "midi.hide": "Hide guide",
+  "midi.details_short": "%1 notes · updated %4",
   "midi.track_applied": "적용: %1개 노트(%2개 변경), %3개 아이템. 건너뜀: %4 아이템 없음, %5 미분석, %6 다른 소스, %7 노트 없음",
   "midi.track_nothing": "변경된 노트 없음. 건너뜀: %1 아이템 없음, %2 미분석, %3 다른 소스, %4 노트 없음",
   "midi.track_render_missing": "가이드 미적용: 렌더 경로가 없는 아이템이 있습니다",

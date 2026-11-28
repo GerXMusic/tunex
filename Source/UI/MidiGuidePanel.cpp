@@ -38,27 +38,15 @@ MidiGuidePanel::MidiGuidePanel()
                            APP_COLOR_SURFACE_RAISED);
     revealButton.onClick = [this]
     {
-        if (onRevealRequested)
+        const bool next = !guidesVisible;
+        setGhostsVisible(next);
+        if (onGhostsToggled)
+            onGhostsToggled(next);
+        if (next && onRevealRequested)
             onRevealRequested();
     };
     revealButton.setEnabled(false);
     addAndMakeVisible(revealButton);
-
-    ghostsButton.setButtonText(TR("midi.ghosts"));
-    ghostsButton.setColour(juce::ToggleButton::textColourId,
-                           APP_COLOR_TEXT_PRIMARY);
-    ghostsButton.setToggleState(true, juce::dontSendNotification);
-    ghostsButton.onClick = [this]
-    {
-        if (onGhostsToggled)
-            onGhostsToggled(ghostsButton.getToggleState());
-    };
-    addAndMakeVisible(ghostsButton);
-
-    hint.setFont(AppFont::getFont(12.5f));
-    hint.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
-    hint.setJustificationType(juce::Justification::topLeft);
-    addAndMakeVisible(hint);
 
     status.setFont(AppFont::getFont(12.5f));
     status.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
@@ -78,9 +66,7 @@ void MidiGuidePanel::refreshLocalisedText()
     importButton.setButtonText(TR("midi.import"));
     applyButton.setButtonText(TR("midi.apply"));
     removeButton.setButtonText(TR("midi.remove"));
-    revealButton.setButtonText(TR("midi.reveal"));
-    ghostsButton.setButtonText(TR("midi.ghosts"));
-    hint.setText(TR("midi.hint"), juce::dontSendNotification);
+    revealButton.setButtonText(guidesVisible ? TR("midi.hide") : TR("midi.reveal"));
 }
 
 void MidiGuidePanel::setGuides(const juce::StringArray& labels,
@@ -108,7 +94,8 @@ void MidiGuidePanel::setGuideDetails(const juce::String& text)
 
 void MidiGuidePanel::setGhostsVisible(bool visible)
 {
-    ghostsButton.setToggleState(visible, juce::dontSendNotification);
+    guidesVisible = visible;
+    revealButton.setButtonText(guidesVisible ? TR("midi.hide") : TR("midi.reveal"));
 }
 
 void MidiGuidePanel::setApplyEnabled(bool enabled)
@@ -188,13 +175,9 @@ void MidiGuidePanel::resized()
     auto secondRow = area.removeFromTop(30);
     applyButton.setBounds(secondRow.removeFromLeft(secondRow.getWidth() / 2 - 3));
     secondRow.removeFromLeft(6);
-    ghostsButton.setBounds(secondRow);
-
-    area.removeFromTop(6);
-    revealButton.setBounds(area.removeFromTop(30));
+    revealButton.setBounds(secondRow);
 
     area.removeFromTop(10);
-    hint.setBounds(area.removeFromBottom(52));
     status.setBounds(area.removeFromBottom(44));
     details.setBounds(area.removeFromBottom(42));
     area.removeFromBottom(4);

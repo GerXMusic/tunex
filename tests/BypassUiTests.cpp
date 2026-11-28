@@ -5,9 +5,8 @@
 // - T1: todos los controles del cajon comparten el margen izquierdo (kPad = 12)
 //   y el ancho del area; ningun rotulo va centrado (justificacion a la
 //   izquierda).
-// - T2: el boton Bypass existe y es visible en la barra superior, a la derecha
-//   del boton de rejilla (1/16); su onClick avisa por onBypassClicked y
-//   setBypassState marca el estado activo.
+// - T2 (2026-11-28): el boton Bypass ya no esta en la barra; el estado sigue
+//   disponible para la vista y el resto del grupo no cambia.
 // - T3: con la vista de bypass activa, la curva que se dibuja es la F0 de la
 //   FUENTE: max|diff| <= 1 cent contra denseF0. Antes (vista editada) la curva
 //   difiere de la fuente en el desplazamiento de la nota (+200 cents con +2 st),
@@ -115,28 +114,17 @@ int main() {
     CHECK(checked >= 6);
   }
 
-  // ---------------- T2: bypass en la barra superior ------------------------
+  // ---------------- T2: bypass retirado de la barra ------------------------
   {
     ToolbarComponent bar;
     bar.setSize(1495, 60);
-    int clicks = 0;
-    bar.onBypassClicked = [&clicks] { ++clicks; };
-    CHECK(bar.isBypassButtonVisible());
+    CHECK(!bar.isBypassButtonVisible());
+    CHECK(bar.getBypassButtonBounds().isEmpty());
     bar.setBypassState(true);
     CHECK(bar.isBypassActive());
-    const auto bypassBounds = bar.getBypassButtonBounds();
-    const auto gridBounds = bar.getGridButtonBounds();
-    std::printf("T2 barra: bypass [%d,%d) 72x%d | rejilla [%d,%d)\n",
-                bypassBounds.getX(), bypassBounds.getRight(),
-                bypassBounds.getHeight(), gridBounds.getX(),
-                gridBounds.getRight());
-    CHECK(!bypassBounds.isEmpty());
-    CHECK(bypassBounds.getX() > gridBounds.getX());
-    CHECK(bypassBounds.getRight() <= 1495);
-    bar.clickBypassNow();
-    CHECK(clicks == 1);
     bar.setBypassState(false);
     CHECK(!bar.isBypassActive());
+    std::printf("T2 barra: boton Bypass retirado; estado disponible\n");
   }
 
   // ---------------- T3: curva de fuente con bypass -------------------------

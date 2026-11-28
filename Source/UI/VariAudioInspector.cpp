@@ -20,7 +20,6 @@ constexpr int kHeaderHeight = 24;
 constexpr int kMenuRowHeight = 28;
 constexpr int kToggleHeight = 24;
 constexpr int kTargetLabelHeight = 20;
-constexpr int kEngineStatusHeight = 34;
 constexpr int kValueRowHeight = 38;
 constexpr int kNumRows = 9;
 constexpr int kPlaceholderRowHeight = 34;
@@ -31,9 +30,8 @@ constexpr int kMacrosCardHeight = 3 * kMacroRowHeight + 2 * 4;
 
 constexpr int kRowsBoxHeight = kNumRows * kValueRowHeight + 4;
 constexpr int kVariAudioCardHeight =
-    kInnerPadY * 2 + kHeaderHeight + kRowGap + kMenuRowHeight * 3 + kRowGap +
-    kEngineStatusHeight + kRowGap + kTargetLabelHeight + kActionRowHeight +
-    kRowGap + kActionRowHeight + kRowGap + kRowsBoxHeight + kRowGap +
+    kInnerPadY * 2 + kTargetLabelHeight + kActionRowHeight + kRowGap +
+    kActionRowHeight + kRowGap + kRowsBoxHeight + kRowGap +
     kPlaceholderBoxHeight + kRowGap + kMacrosCardHeight;
 constexpr int kRootMenuWidth = 50;
 constexpr int kMenuGap = 4;
@@ -257,16 +255,9 @@ VariAudioInspector::VariAudioInspector()
     viewport.setScrollBarThickness(kScrollBarThickness);
     addAndMakeVisible(viewport);
 
-    variAudioHeader.setFont(AppFont::getBoldFont(18.0f));
-    variAudioHeader.setColour(juce::Label::textColourId, juce::Colour(0xFF9B9B9Bu));
-    content.addAndMakeVisible(variAudioHeader);
-
-    for (auto* label : {&smartControlsLabel, &snapModeLabel, &engineLabel})
-    {
-        label->setFont(AppFont::getFont(15.0f));
-        label->setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
-        content.addAndMakeVisible(*label);
-    }
+    // 2026-11-28: el bloque superior (Herramientas / Controles inteligentes /
+    // Modo de iman / Motor) se retiro del inspector; el motor vive en su panel
+    // y la seleccion de notas arranca directamente con "Seleccion".
 
     for (auto* box : {&smartControlsBox, &snapModeBox, &engineBox, &scaleRootBox, &scaleModeBox})
         box->setLookAndFeel(comboLookAndFeel.get());
@@ -277,7 +268,7 @@ VariAudioInspector::VariAudioInspector()
         if (onShowAllSmartControlsChanged)
             onShowAllSmartControlsChanged(smartControlsBox.getSelectedId() == 2);
     };
-    content.addAndMakeVisible(smartControlsBox);
+
 
     styleCombo(snapModeBox);
     snapModeBox.onChange = [this]
@@ -287,7 +278,7 @@ VariAudioInspector::VariAudioInspector()
         if (id >= 1 && id <= 3)
             setSnapModeInternal(static_cast<SnapMode>(id - 1), true);
     };
-    content.addAndMakeVisible(snapModeBox);
+
 
     styleCombo(engineBox);
     engineBox.onChange = [this]
@@ -306,7 +297,7 @@ VariAudioInspector::VariAudioInspector()
             }
         }
     };
-    content.addAndMakeVisible(engineBox);
+
 
     // D-185: never leave a refused pick unexplained. Shows the block's actual
     // engine and, only when there was a refusal, the requested one and why.
@@ -314,7 +305,6 @@ VariAudioInspector::VariAudioInspector()
     engineStatusLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
     engineStatusLabel.setJustificationType(juce::Justification::topLeft);
     engineStatusLabel.setMinimumHorizontalScale(0.85f);
-    content.addAndMakeVisible(engineStatusLabel);
 
     targetLabel.setFont(AppFont::getFont(13.5f));
     targetLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
@@ -829,22 +819,9 @@ void VariAudioInspector::layoutContent(int width)
 
     variAudioCardBounds = area.removeFromTop(kVariAudioCardHeight);
     auto card = variAudioCardBounds.reduced(kInnerPadX, kInnerPadY);
-    variAudioHeader.setBounds(card.removeFromTop(kHeaderHeight));
-    card.removeFromTop(kRowGap);
 
-    const int menuWidth = 92;
-    auto smartRow = card.removeFromTop(kMenuRowHeight);
-    smartControlsBox.setBounds(smartRow.removeFromRight(menuWidth).reduced(0, 1));
-    smartControlsLabel.setBounds(smartRow);
-    auto snapRow = card.removeFromTop(kMenuRowHeight);
-    snapModeBox.setBounds(snapRow.removeFromRight(menuWidth).reduced(0, 1));
-    snapModeLabel.setBounds(snapRow);
-    auto engineRow = card.removeFromTop(kMenuRowHeight);
-    engineBox.setBounds(engineRow.removeFromRight(menuWidth).reduced(0, 1));
-    engineLabel.setBounds(engineRow);
-    card.removeFromTop(kRowGap);
-    engineStatusLabel.setBounds(card.removeFromTop(kEngineStatusHeight));
-    card.removeFromTop(kRowGap);
+    // 2026-11-28: sin cabecera ni filas de motor/imán; la tarjeta arranca en
+    // la selección y sigue con las acciones de nota.
     targetLabel.setBounds(card.removeFromTop(kTargetLabelHeight));
 
     auto actionRow = card.removeFromTop(kActionRowHeight);

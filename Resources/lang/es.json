@@ -311,6 +311,8 @@
   "midi.ghosts": "Ver fantasmas",
   "midi.empty": "Sin guías MIDI",
   "midi.outside_item": "0 notas de guía dentro del ítem activo; guía %1–%2 s, ítem (host) %3–%4 s",
+  "midi.hide": "Ocultar guía",
+  "midi.details_short": "%1 notas · actualizada %4",
   "midi.track_applied": "Aplicado: %1 notas (%2 cambiadas) en %3 ítem(s); saltadas: %4 sin ítem, %5 sin analizar, %6 otra fuente, %7 sin nota",
   "midi.track_nothing": "Ninguna nota cambiada; saltadas: %1 sin ítem, %2 sin analizar, %3 otra fuente, %4 sin nota",
   "midi.track_render_missing": "Guía no aplicada: un ítem no tiene camino al render",

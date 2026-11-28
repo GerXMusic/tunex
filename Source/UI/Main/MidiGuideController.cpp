@@ -328,10 +328,10 @@ void MidiGuideController::refreshMidiGuideUi()
     const auto status = midiGuideLive::statusFor(
         *guide, tempo, owner.lastAppliedMidiGuideHash);
 
-    juce::String details = TR("midi.details");
+    // 2026-11-28: la linea de abajo ya no repite el tramo host; queda
+    // "N notas · actualizada <fecha>".
+    juce::String details = TR("midi.details_short");
     details = details.replace("%1", juce::String(status.notes));
-    details = details.replace("%2", juce::String(status.hostStartSeconds, 3));
-    details = details.replace("%3", juce::String(status.hostEndSeconds, 3));
     details = details.replace(
         "%4",
         status.updatedAt.isNotEmpty() ? status.updatedAt : juce::String("-"));

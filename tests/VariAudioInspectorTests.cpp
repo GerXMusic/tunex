@@ -699,7 +699,8 @@ int main()
               near(static_cast<float>(loopAfter.endSeconds), static_cast<float>(loopBefore.endSeconds)));
     }
 
-    // --- Defaults: Absolute snap, all smart controls, scale shown ---------
+    // --- Defaults: snap/scale siguen en el proyecto; el inspector ya no
+    // muestra los combos viejos de smart controls / modo de iman -----------
     {
         Project project;
         prepareAudio(project);
@@ -713,18 +714,11 @@ int main()
         VariAudioInspector inspector;
         inspector.getCurrentProject = [&project] { return &project; };
         inspector.refresh();
-        juce::ComboBox* smartBox = nullptr;
-        juce::ComboBox* snapBox = nullptr;
+        int oldCombos = 0;
         for (auto* box : findChildren<juce::ComboBox>(inspector))
-        {
-            if (box->getNumItems() == 2)
-                smartBox = box;
-            else if (box->getNumItems() == 3)
-                snapBox = box;
-        }
-        CHECK(smartBox != nullptr && snapBox != nullptr);
-        CHECK(smartBox->getSelectedId() == 2); // all smart controls
-        CHECK(snapBox->getSelectedId() == 1);  // Absolute
+            if (box->getNumItems() == 2 || box->getNumItems() == 3)
+                ++oldCombos;
+        CHECK(oldCombos == 0); // el bloque superior viejo ya no esta
     }
 
     // --- Option-double-click on empty space: zoom to show everything ------

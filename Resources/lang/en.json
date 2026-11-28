@@ -374,6 +374,8 @@
   "midi.ghosts": "Show ghosts",
   "midi.empty": "No MIDI guides",
   "midi.outside_item": "0 guide notes inside the active item; guide %1–%2 s, item (host) %3–%4 s",
+  "midi.hide": "Hide guide",
+  "midi.details_short": "%1 notes · updated %4",
   "midi.track_applied": "Applied %1 notes (%2 changed) in %3 item(s); skipped: %4 no item, %5 not analysed, %6 other source, %7 no note",
   "midi.track_nothing": "No note changed; skipped: %1 no item, %2 not analysed, %3 other source, %4 no note",
   "midi.track_render_missing": "Guide not applied: an item has no path to its render",
