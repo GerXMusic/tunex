@@ -1,0 +1,550 @@
+// TuneX - Copyright (C) 2026 Keinoaza
+// Part of TuneX, a modified version of PitchNet. Licensed under the GNU
+// Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
+
+#include "../../PianoRollComponent.h"
+#include <algorithm>
+#include <map>
+#include "../../../Utils/PitchMacroScope.h"
+#include "../../../Utils/AppLogger.h"
+#include "../../../Undo/AmplitudeAction.h"
+#include "../../../Undo/InspectorEditAction.h"
+#include "../../../Utils/BasePitchCurve.h"
+#include "../../../Utils/CurveResampler.h"
+#include "../../../Utils/Constants.h"
+#include "../../../Utils/Localization.h"
+#include "../../../Utils/UI/TimecodeFont.h"
+#include "../../../Utils/UI/Theme.h"
+#include "../../../Utils/PitchCurveProcessor.h"
+#include "../../../Utils/ScaleUtils.h"
+#include "../../../Utils/NotePitch.h"
+#include "../../../Utils/HarmonyUtils.h"
+#include "../../../Utils/TimingRegionUtils.h"
+#include "../../../Utils/TimingQuantize.h"
+#include "../../../Undo/TimingAction.h"
+#include "../../../Undo/ResetNoteEditsAction.h"
+#include "../../../Undo/TrackDragAction.h"
+#include "../../../Undo/NoteMuteAction.h"
+#include "../../../Undo/NoteDeleteAction.h"
+#include "../PianoRollViewHelpers.h"
+#include "../TimelineGridSnap.h"
+#include "../../Components/AppFont.h"
+#include "../VisualWaveformEnvelope.h"
+#include "../RegionNoteStyle.h"
+#include "../States/LoopDragHandler.h"
+#include "../States/SelectHandler.h"
+#include "../States/SplitHandler.h"
+#include "../States/PitchDrawingHandler.h"
+#include "../States/TimingHandler.h"
+#include "../States/NoteEditState.h"
+#include "../PitchDrawingConfirmationPanel.h"
+#include "../../Components/PitchPopupMenu.h"
+#include "../../Components/CanvasPopupMenu.h"
+#include "../../EngineColours.h"
+#include "BinaryData.h"
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace
+{
+  using pianoRollView::getScaleAccentColour;
+  using pianoRollView::isBlackKey;
+  using pianoRollView::ScaleToneState;
+  using pianoRollView::getScaleToneState;
+  using pianoRollView::isMultipleOf;
+  using pianoRollEditState::NoteEditState;
+  using pianoRollEditState::hasPitchEdits;
+  using pianoRollEditState::hasFormantEdits;
+  using pianoRollEditState::hasAmplitudeEdits;
+  using pianoRollEditState::hasTimingEdits;
+}
+
+
+bool PianoRollComponent::nudgeSelectedNotesBySemitones(int semitoneDelta)
+{
+  if (semitoneDelta == 0)
+    return false;
+
+  if (documentBatchApplies())
+    return applyDocumentBatch(
+        "Nudge Pitch",
+        [semitoneDelta](const std::vector<documentNoteBatch::Target> &targets)
+        {
+          return documentNoteBatch::shiftPitch(
+              targets, [semitoneDelta](const Project &, const Note &)
+              { return std::optional<float>(static_cast<float>(semitoneDelta)); });
+        });
+
+  if (project == nullptr)
+    return false;
+
+  return shiftNotesBySemitones(
+      project->getSelectedNotes(), [semitoneDelta](const Note &)
+      { return std::optional<float>(static_cast<float>(semitoneDelta)); });
+}
+
+bool PianoRollComponent::nudgeSelectedNotesToNextPitch(int direction)
+{
+  if (direction == 0)
+    return false;
+
+  const float reference = ScaleUtils::getReferenceOffsetSemitones(pitchReferenceHz);
+  const auto shiftFor = [=](const Project &owner, const Note &note)
+      -> std::optional<float>
+  {
+    const ScaleMode mode = owner.getPreferredScaleMode();
+    const int root = owner.getScaleRootNote();
+    const bool useScale = owner.getDragSnapMode() == DragSnapMode::Scale &&
+                          mode != ScaleMode::None && mode != ScaleMode::Chromatic &&
+                          root >= 0;
+    // Absolute: step from the nearest semitone (or scale tone) so the
+    // segment lands exactly on the next one.
+    const float adjusted = note.getAdjustedMidiNote();
+    int target = static_cast<int>(std::round(adjusted - reference)) + direction;
+    if (useScale)
+      for (int guard = 0;
+           guard < 12 && !ScaleUtils::isPitchClassInScale(mode, target, root);
+           ++guard)
+        target += direction;
+    return std::optional<float>(static_cast<float>(target) + reference - adjusted);
+  };
+
+  // N3: the batch reads the scale of each note's own item, not the active one.
+  // N4: the whole batch is one undo step.
+  if (documentBatchApplies())
+    return applyDocumentBatch(
+        "Nudge Pitch",
+        [&shiftFor](const std::vector<documentNoteBatch::Target> &targets)
+        { return documentNoteBatch::shiftPitch(targets, shiftFor); });
+
+  if (project == nullptr)
+    return false;
+
+  Project *const owner = project;
+  return shiftNotesBySemitones(
+      project->getSelectedNotes(),
+      [&shiftFor, owner](const Note &note)
+      { return shiftFor(*owner, note); });
+}
+
+bool PianoRollComponent::nudgeSelectedNotesByCents(int cents)
+{
+  if (cents == 0)
+    return false;
+
+  if (documentBatchApplies())
+    return applyDocumentBatch(
+        "Nudge Pitch",
+        [cents](const std::vector<documentNoteBatch::Target> &targets)
+        {
+          return documentNoteBatch::shiftPitch(
+              targets, [cents](const Project &, const Note &)
+              { return std::optional<float>(static_cast<float>(cents) / 100.0f); });
+        });
+
+  if (project == nullptr)
+    return false;
+
+  return shiftNotesBySemitones(
+      project->getSelectedNotes(), [cents](const Note &)
+      { return std::optional<float>(static_cast<float>(cents) / 100.0f); });
+}
+
+bool PianoRollComponent::quantizeTimeSelection(int strengthPercent)
+{
+  // The visible grid is the reference: tempo, beat signature and subdivision
+  // already come from the host (updateHostTimelineState).
+  const double gridSeconds = getTimelineGridSeconds();
+
+  // N3: with a selection that reaches other items, every item is quantized
+  // against the same host grid (its phase comes from the window offset), and
+  // the whole operation is refused if any item's plan is unsafe.
+  // N4: one Ctrl+Z undoes the whole quantize, neighbours included.
+  if (documentBatchApplies())
+  {
+    if (gridSeconds <= 1.0e-9)
+      return false;
+    return applyDocumentBatch(
+        "Quantize Time",
+        [gridSeconds, strengthPercent](
+            const std::vector<documentNoteBatch::Target> &targets)
+        {
+          return documentNoteBatch::quantize(targets, gridSeconds,
+                                             strengthPercent);
+        });
+  }
+
+  if (project == nullptr)
+    return false;
+
+  if (gridSeconds <= 1.0e-9)
+    return false;
+
+  // An empty selection means "every note", the same convention the harmony
+  // macros use.
+  auto selected = getSelectedNotes();
+  std::unordered_set<const Note *> selectedSet(selected.begin(), selected.end());
+
+  auto &notes = project->getNotes();
+  std::vector<timingQuantize::Span> spans;
+  spans.reserve(notes.size());
+  for (auto &note : notes)
+    spans.push_back({note.getStartFrame(), note.getEndFrame(),
+                     !note.isRest() && !selectedSet.empty() &&
+                         selectedSet.count(&note) > 0});
+
+  if (selectedSet.empty())
+    for (size_t i = 0; i < notes.size(); ++i)
+      spans[i].selected = !notes[i].isRest();
+
+  const double gridFrames =
+      gridSeconds * static_cast<double>(SAMPLE_RATE) / static_cast<double>(HOP_SIZE);
+  std::vector<timingQuantize::Span> quantized;
+  if (!timingQuantize::quantizeSpans(spans, gridFrames, strengthPercent,
+                                     quantized))
+    return false;
+
+  std::vector<NoteTimingState> before;
+  std::vector<NoteTimingState> after;
+  for (size_t i = 0; i < notes.size(); ++i)
+  {
+    if (spans[i].startFrame == quantized[i].startFrame &&
+        spans[i].endFrame == quantized[i].endFrame)
+      continue;
+    before.push_back(NoteTimingState::capture(notes[i]));
+    after.push_back({&notes[i], quantized[i].startFrame, quantized[i].endFrame});
+  }
+
+  if (before.empty())
+    return false;
+
+  applyNoteTimingStates(*project, after);
+  invalidateBasePitchCache();
+  if (undoManager)
+    undoManager->addAction(
+        std::make_unique<TimingAction>(*project, before, after));
+  if (onPitchEditFinished)
+    onPitchEditFinished();
+  repaint();
+  return true;
+}
+
+bool PianoRollComponent::setMutedForNotes(const std::vector<Note *> &notes,
+                                          bool muted)
+{
+  // N3: when the caller passed exactly the active item's part of a document
+  // selection, the action is the whole selection, each note in its own item.
+  // With a single clicked note that is not in the selection, nothing changes:
+  // it stays the one-note action it always was.
+  if (documentBatchApplies())
+  {
+    const auto activeSelected = getSelectedNotes();
+    const bool callerMeantSelection =
+        notes.size() == activeSelected.size() &&
+        std::all_of(notes.begin(), notes.end(),
+                    [&activeSelected](const Note *note)
+                    {
+                      return std::find(activeSelected.begin(),
+                                       activeSelected.end(),
+                                       note) != activeSelected.end();
+                    });
+    if (callerMeantSelection)
+      return applyDocumentBatch(
+          muted ? "Mute Notes" : "Unmute Notes",
+          [muted](const std::vector<documentNoteBatch::Target> &targets)
+          { return documentNoteBatch::setMuted(targets, muted); });
+  }
+
+  if (project == nullptr || notes.empty())
+    return false;
+
+  std::vector<NoteMuteAction::Entry> entries;
+  entries.reserve(notes.size());
+  int dirtyStart = notes.front()->getStartFrame();
+  int dirtyEnd = notes.front()->getEndFrame();
+  for (auto *note : notes)
+  {
+    if (note == nullptr || note->isMuted() == muted)
+      continue;
+    entries.push_back({note, note->isMuted(), muted});
+    note->setMuted(muted);
+    note->markDirty();
+    note->markSynthDirty();
+    dirtyStart = std::min(dirtyStart, note->getStartFrame());
+    dirtyEnd = std::max(dirtyEnd, note->getEndFrame());
+  }
+  if (entries.empty())
+    return false;
+
+  const int frameCount = project->getAudioData().getNumFrames();
+  project->setF0DirtyRange(std::max(0, dirtyStart - 24),
+                           std::min(frameCount, dirtyEnd + 24));
+  project->setModified(true);
+
+  if (undoManager)
+    undoManager->addAction(
+        std::make_unique<NoteMuteAction>(*project, std::move(entries)));
+  if (onPitchEditFinished)
+    onPitchEditFinished();
+  repaint();
+  return true;
+}
+
+bool PianoRollComponent::deleteSelection()
+{
+  // N3: one delete over the document selection, each note in its own item.
+  // N4: the tombstones of every item go back with one Ctrl+Z.
+  if (documentBatchApplies())
+    return applyDocumentBatch(
+        "Delete Notes",
+        [](const std::vector<documentNoteBatch::Target> &targets)
+        { return documentNoteBatch::deleteNotes(targets); });
+
+  if (project == nullptr)
+    return false;
+
+  auto selected = getSelectedNotes();
+  if (selected.empty())
+    return false;
+
+  std::vector<NoteDeleteAction::Entry> entries;
+  entries.reserve(selected.size());
+  int dirtyStart = -1;
+  int dirtyEnd = -1;
+  for (auto *note : selected)
+  {
+    if (note == nullptr || note->isRest() || note->isDeleted())
+      continue;
+    NoteDeleteAction::Entry entry{note, note->isDeleted(), note->isRest(),
+                                  note->isSelected(), /*afterDeleted=*/true,
+                                  /*afterRest=*/true, /*afterSelected=*/false};
+    entries.push_back(entry);
+    note->setDeleted(true);
+    note->setRest(true);
+    DocumentNoteSelection::setNoteSelected(*project, *note, false);
+    note->markDirty();
+    note->markSynthDirty();
+    dirtyStart = dirtyStart < 0 ? note->getStartFrame()
+                               : std::min(dirtyStart, note->getStartFrame());
+    dirtyEnd = dirtyEnd < 0 ? note->getEndFrame()
+                            : std::max(dirtyEnd, note->getEndFrame());
+  }
+  if (entries.empty())
+    return false;
+
+  if (dirtyEnd > dirtyStart)
+  {
+    const int frameCount = project->getAudioData().getNumFrames();
+    project->setF0DirtyRange(std::max(0, dirtyStart - 24),
+                             std::min(frameCount, dirtyEnd + 24));
+  }
+  project->setModified(true);
+
+  if (undoManager)
+    undoManager->addAction(
+        std::make_unique<NoteDeleteAction>(*project, std::move(entries)));
+  if (onPitchEditFinished)
+    onPitchEditFinished();
+  repaint();
+  return true;
+}
+
+bool PianoRollComponent::muteSelection()
+{
+  // N3: the whole document selection, toggled on its own notes.
+  if (documentBatchApplies())
+  {
+    bool allMuted = true;
+    for (const auto &target : documentBatchTargets())
+      if (target.note != nullptr)
+        allMuted = allMuted && target.note->isMuted();
+    const bool mute = !allMuted;
+    return applyDocumentBatch(
+        mute ? "Mute Notes" : "Unmute Notes",
+        [mute](const std::vector<documentNoteBatch::Target> &targets)
+        { return documentNoteBatch::setMuted(targets, mute); });
+  }
+
+  if (project == nullptr)
+    return false;
+
+  auto selected = getSelectedNotes();
+  if (selected.empty())
+    return false;
+
+  bool allMuted = true;
+  for (const auto *note : selected)
+    allMuted = allMuted && note->isMuted();
+  return setMutedForNotes(selected, ! allMuted);
+}
+
+HarmonyUtils::Result PianoRollComponent::applyHarmonyInterval(
+    HarmonyUtils::Interval interval, bool up)
+{
+  if (project == nullptr)
+    return HarmonyUtils::Result::NoNotes;
+
+  // N3: harmony is not a batch operation yet, and its "empty selection means
+  // every note" fallback must never fire when the selection is in other items:
+  // it would transpose the whole active item instead.
+  if (documentBatchApplies())
+  {
+    if (onBatchNotice)
+      onBatchNotice(TR("notice.batch_item_bound"));
+    return HarmonyUtils::Result::NoNotes;
+  }
+
+  // Harmony follows the project key even when drag-snap is set to chromatic.
+  const ScaleMode keyMode = project->getPreferredScaleMode();
+  const int keyRoot = project->getScaleRootNote();
+  if (interval != HarmonyUtils::Interval::Octave &&
+      !HarmonyUtils::supportsDiatonicIntervals(keyMode, keyRoot))
+    return HarmonyUtils::Result::ScaleUnsupported;
+
+  // One click should turn a duplicated lead track into a harmony line, so an
+  // empty selection means "every note".
+  auto targets = project->getSelectedNotes();
+  if (targets.empty())
+    for (auto &note : project->getNotes())
+      targets.push_back(&note);
+
+  const int referenceHz = pitchReferenceHz;
+  int outOfRangeCount = 0;
+  const bool moved = shiftNotesBySemitones(
+      targets,
+      [interval, up, keyMode, keyRoot, referenceHz,
+       &outOfRangeCount](const Note &note) -> std::optional<float>
+      {
+        const float adjustedMidi = note.getAdjustedMidiNote();
+        const auto shift = HarmonyUtils::intervalShiftSemitones(
+            adjustedMidi, interval, up, keyMode, keyRoot, referenceHz);
+        if (!shift)
+          return std::nullopt;
+
+        // Clamping at the editor's range would land on an arbitrary,
+        // possibly out-of-key pitch, so such notes stay where they are.
+        const float target = adjustedMidi + static_cast<float>(*shift);
+        if (target < static_cast<float>(MIN_MIDI_NOTE) ||
+            target > static_cast<float>(MAX_MIDI_NOTE))
+        {
+          ++outOfRangeCount;
+          return std::nullopt;
+        }
+        return static_cast<float>(*shift);
+      });
+
+  if (outOfRangeCount > 0)
+    return moved ? HarmonyUtils::Result::PartlyOutOfRange
+                 : HarmonyUtils::Result::OutOfRange;
+  return moved ? HarmonyUtils::Result::Applied : HarmonyUtils::Result::NoNotes;
+}
+
+bool PianoRollComponent::shiftNotesBySemitones(
+    const std::vector<Note *> &targets,
+    const std::function<std::optional<float>(const Note &)> &shiftForNote)
+{
+  if (project == nullptr || targets.empty())
+    return false;
+
+  const auto &selectedNotes = targets;
+
+  constexpr float minMidi = static_cast<float>(MIN_MIDI_NOTE);
+  constexpr float maxMidi = static_cast<float>(MAX_MIDI_NOTE);
+
+  std::vector<Note *> notesToMove;
+  std::vector<float> oldMidis;
+  std::vector<float> newMidis;
+  // Harmony and arrow-key moves keep the Correct Pitch reference (see
+  // NotePitch).
+  std::vector<float> oldSources;
+  std::vector<float> newSources;
+  notesToMove.reserve(selectedNotes.size());
+  oldMidis.reserve(selectedNotes.size());
+  newMidis.reserve(selectedNotes.size());
+
+  int dirtyStartFrame = std::numeric_limits<int>::max();
+  int dirtyEndFrame = std::numeric_limits<int>::min();
+
+  for (auto *note : selectedNotes)
+  {
+    if (!note || note->isRest())
+      continue;
+
+    const auto semitoneDelta = shiftForNote(*note);
+    if (!semitoneDelta)
+      continue;
+
+    // N3: the clamp and the carried reference are NotePitch::editTarget's, the
+    // same function the document-level batch uses, so a selection gives the
+    // same values whether it is edited one item at a time or all at once.
+    const auto edit = NotePitch::editTarget(*project, *note, *semitoneDelta,
+                                            minMidi, maxMidi);
+    if (!edit)
+      continue;
+
+    notesToMove.push_back(note);
+    oldMidis.push_back(note->getMidiNote());
+    newMidis.push_back(edit->midi);
+    oldSources.push_back(note->getLastNonMacroMidiNote());
+    newSources.push_back(edit->source);
+    dirtyStartFrame = std::min(dirtyStartFrame, note->getStartFrame());
+    dirtyEndFrame = std::max(dirtyEndFrame, note->getEndFrame());
+  }
+
+  if (notesToMove.empty())
+    return false;
+
+  auto rebuildAndNotify =
+      [this, dirtyStartFrame, dirtyEndFrame](const std::vector<Note *> &)
+  {
+    if (project == nullptr)
+      return;
+
+    PitchCurveProcessor::rebuildBaseFromNotes(*project);
+    invalidateBasePitchCache();
+
+    project->markNoteEditDirtyRange(dirtyStartFrame, dirtyEndFrame);
+
+    if (onPitchEdited)
+      onPitchEdited();
+    if (onPitchEditFinished)
+      onPitchEditFinished();
+
+    repaint();
+  };
+
+  if (undoManager)
+  {
+    auto *projectPtr = project;
+    auto action = std::make_unique<MultiNoteMidiNudgeAction>(
+        notesToMove, oldMidis, newMidis,
+        [projectPtr, dirtyStartFrame,
+         dirtyEndFrame](const std::vector<Note *> &notes)
+        {
+          if (!projectPtr)
+            return;
+          PitchCurveProcessor::rebuildBaseFromNotes(*projectPtr);
+          for (auto *note : notes)
+            if (note)
+              note->markSynthDirty();
+          projectPtr->markNoteEditDirtyRange(dirtyStartFrame, dirtyEndFrame);
+        },
+        oldSources, newSources);
+    undoManager->addAction(std::move(action));
+  }
+
+  for (size_t i = 0; i < notesToMove.size(); ++i)
+  {
+    NotePitch::restore(*notesToMove[i], newMidis[i], newSources[i]);
+    notesToMove[i]->markDirty();
+    notesToMove[i]->markSynthDirty();
+  }
+
+  rebuildAndNotify(notesToMove);
+  return true;
+}
