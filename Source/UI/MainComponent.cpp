@@ -1,4 +1,4 @@
-#include "Main/DeferredRenderQueue.h"
+﻿#include "Main/DeferredRenderQueue.h"
 #include "MainComponent.h"
 #include "GpuDeviceList.h"
 #include "AraViewFocusPolicy.h"
@@ -12,6 +12,7 @@
 #include "Main/FileDropController.h"
 #include "Main/AuditionController.h"
 #include "Main/RenderUiController.h"
+#include "Main/ProjectLifecycleController.h"
 #include "Main/CommandController.h"
 #include "Main/MacMenuIconHelper.h"
 #include "Components/DarkLookAndFeel.h"
@@ -3568,141 +3569,7 @@ bool MainComponent::keyPressed(const juce::KeyPress &key,
 
 void MainComponent::saveProject(bool saveAs)
 {
-  if (!juce::MessageManager::getInstance()->isThisTheMessageThread())
-  {
-    juce::Component::SafePointer<MainComponent> safeThis(this);
-    juce::MessageManager::callAsync([safeThis, saveAs]()
-                                    {
-      if (safeThis != nullptr)
-        safeThis->saveProject(saveAs); });
-    return;
-  }
-
-  auto *project = getProject();
-  if (!project)
-    return;
-
-  // P1b fase 4: no se persiste ningun bloque sucio. El flush corre antes de
-  // escribir el fichero; si sigue en vuelo, el guardado se reanuda cuando la
-  // cadena de flush termina (resynthesizeIncremental -> resumeSaveAfterFlush).
-  if (!resumeSaveAfterFlush &&
-      (project->hasDirtyNotes() || project->hasF0DirtyRange()))
-  {
-    resumeSaveAfterFlush = true;
-    saveAsAfterFlush = saveAs;
-    renderState.deferredRenderPending = true;
-    playAfterFlush = false;
-    toolbar.showProgress(TR("progress.synthesizing"));
-    toolbar.setProgress(-1.0f);
-    flushDirtyBlocks();
-    if (renderState.flushChainActive)
-      return; // the save resumes when the last block is clean
-    resumeSaveAfterFlush = false;
-  }
-
-  project->uiWidth = getWidth();
-  project->uiHeight = getHeight();
-
-  auto ensureAudioSha = [project]()
-  {
-    auto audioFile = project->getFilePath();
-    if (audioFile.existsAsFile())
-      project->setAudioSha256(SHA256Utils::fileSHA256(audioFile));
-  };
-
-  auto target = saveAs ? juce::File{} : project->getProjectFilePath();
-  if (target == juce::File{})
-  {
-    // Prevent re-triggering while dialog is open
-    if (fileChooser != nullptr)
-      return;
-
-    // Default next to audio if possible
-    auto audio = project->getFilePath();
-    if (audio.existsAsFile())
-      target = audio.withFileExtension("pitchnet");
-    else
-      target =
-          juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
-              .getChildFile("Untitled.pitchnet");
-
-#if JUCE_WINDOWS && JUCE_MODAL_LOOPS_PERMITTED
-    juce::FileChooser chooser(TR("dialog.save_project"), target, "*.pitchnet",
-                              true, false, this);
-    if (!chooser.browseForFileToSave(true))
-      return;
-
-    auto file = chooser.getResult();
-    if (file == juce::File{})
-      return;
-
-    if (file.getFileExtension().isEmpty())
-      file = file.withFileExtension("pitchnet");
-
-    toolbar.showProgress(TR("progress.saving"));
-    toolbar.setProgress(-1.0f);
-
-    ensureAudioSha();
-    const bool ok = ProjectSerializer::saveToFile(*project, file);
-    if (ok)
-      project->setProjectFilePath(file);
-
-    toolbar.hideProgress();
-    return;
-#else
-    fileChooser = std::make_unique<juce::FileChooser>(
-        TR("dialog.save_project"), target, "*.pitchnet");
-
-    auto chooserFlags = juce::FileBrowserComponent::saveMode |
-                        juce::FileBrowserComponent::canSelectFiles |
-                        juce::FileBrowserComponent::warnAboutOverwriting;
-
-    juce::Component::SafePointer<MainComponent> safeThis(this);
-    fileChooser->launchAsync(chooserFlags, [safeThis](
-                                               const juce::FileChooser &fc)
-                             {
-      if (safeThis == nullptr)
-        return;
-
-      auto file = fc.getResult();
-      safeThis->fileChooser
-          .reset(); // Allow next dialog to open (must be after getResult)
-
-      if (file == juce::File{})
-        return;
-
-      if (file.getFileExtension().isEmpty())
-        file = file.withFileExtension("pitchnet");
-
-      safeThis->toolbar.showProgress(TR("progress.saving"));
-      safeThis->toolbar.setProgress(-1.0f);
-
-      auto *project = safeThis ? safeThis->getProject() : nullptr;
-      if (!project) {
-        safeThis->toolbar.hideProgress();
-        return;
-      }
-      auto audioFile = project->getFilePath();
-      if (audioFile.existsAsFile())
-        project->setAudioSha256(SHA256Utils::fileSHA256(audioFile));
-      const bool ok = ProjectSerializer::saveToFile(*project, file);
-      if (ok)
-        project->setProjectFilePath(file);
-
-      safeThis->toolbar.hideProgress(); });
-
-    return;
-#endif
-  }
-
-  toolbar.showProgress(TR("progress.saving"));
-  toolbar.setProgress(-1.0f);
-
-  ensureAudioSha();
-  const bool ok = ProjectSerializer::saveToFile(*project, target);
-  juce::ignoreUnused(ok);
-
-  toolbar.hideProgress();
+  ProjectLifecycleController(*this).saveProject(saveAs);
 }
 
 void MainComponent::openFile()
@@ -3754,34 +3621,7 @@ void MainComponent::openRecentFile(const juce::File &file)
 
 void MainComponent::analyzeAudio()
 {
-  auto *project = getProject();
-  if (!project || !editorController)
-    return;
-
-  juce::Component::SafePointer<MainComponent> safeThis(this);
-  editorController->analyzeAudioAsync(
-      [safeThis](Project &projectRef)
-      {
-        if (safeThis == nullptr)
-          return;
-        safeThis->pianoRoll.setProject(&projectRef);
-        safeThis->pianoRollView.setProject(&projectRef);
-        safeThis->fitAnalyzedPitchRangeToView(projectRef);
-        safeThis->pianoRoll.repaint();
-
-        // Analysis may have fallen back to CPU inference and taken the
-        // synthesis engine with it. Keep the Synthesis card showing whatever
-        // is actually rendering.
-        if (safeThis->editorController != nullptr)
-          safeThis->parameterPanel.setSynthesisEngine(
-              safeThis->editorController->getSynthesisEngineType());
-      },
-      [safeThis]()
-      {
-        if (safeThis == nullptr)
-          return;
-        safeThis->notifyProjectDataChanged();
-      });
+  ProjectLifecycleController(*this).analyzeAudio();
 }
 
 void MainComponent::analyzeAudio(
@@ -3789,10 +3629,8 @@ void MainComponent::analyzeAudio(
     const std::function<void(double, const juce::String &)> &onProgress,
     std::function<void()> onComplete)
 {
-  if (editorController)
-  {
-    editorController->analyzeAudio(targetProject, onProgress, onComplete);
-  }
+  ProjectLifecycleController(*this).analyzeAudio(targetProject, onProgress,
+                                                 std::move(onComplete));
 }
 
 void MainComponent::zoomToFull()
@@ -6172,105 +6010,19 @@ void MainComponent::bindRealtimeProcessor(RealtimePitchProcessor &processor)
 
 juce::String MainComponent::serializeProjectJson() const
 {
-  if (auto *project = getProject())
-  {
-    auto json = ProjectSerializer::toJson(*project);
-    return juce::JSON::toString(json, false);
-  }
-  return {};
+  // Serialization is logically const; the controller only reads the project.
+  return ProjectLifecycleController(const_cast<MainComponent &>(*this))
+      .serializeProjectJson();
 }
 
 bool MainComponent::restoreProjectJson(const juce::String &jsonString)
 {
-  if (jsonString.isEmpty())
-    return false;
-  if (auto *project = getProject())
-  {
-    auto json = juce::JSON::parse(jsonString);
-    if (json.isObject())
-    {
-      if (!ProjectSerializer::fromJson(*project, json))
-        return false;
-
-      // D-285/3: mismo chequeo que en la restauracion del ARA; ver alli.
-      {
-        const float desync = project->maxCurveNotesDisagreement();
-        if (desync > 0.5f)
-        {
-          ++curveRepairAttempts;
-          LOG("P1b: proyecto abierto con la base desfasada de las notas (" +
-              juce::String(desync, 3) + " st); reconstruyo la base desde las notas");
-          PitchCurveProcessor::rebuildBaseFromNotes(*project);
-          project->markEditedNotesDirty();
-          // D-247/D-287: marcar sucio sin pedir el render deja el audio viejo
-          // sonando con el modelo ya cambiado.
-          markRenderDirty();
-        }
-      }
-      applyProjectSynthesisEngine();
-      pianoRoll.setProject(project);
-      pianoRollView.setProject(project);
-      restoreProjectPresentation();
-      parameterPanel.setProject(project);
-      toolbar.setTotalTime(project->getAudioData().getDuration());
-      toolbar.setTransportEnabled(true);
-      toolbar.setLoopEnabled(project->getLoopRange().enabled);
-      applyCachedHostLoopRange();
-      if (hasAnalyzedProject())
-        fitAnalyzedPitchRangeToView(*project);
-      repaint();
-      notifyProjectDataChanged();
-      return true;
-    }
-  }
-  return false;
+  return ProjectLifecycleController(*this).restoreProjectJson(jsonString);
 }
 
 bool MainComponent::restoreProjectSnapshot(const Project &snapshot)
 {
-  liveRecordingActive = false;
-  if (auto *project = getProject())
-  {
-    const auto macroParameters =
-        isPluginMode() ? project->getMacroParameters() : nullptr;
-    *project = snapshot;
-    if (macroParameters)
-      project->setMacroParameters(macroParameters);
-    // D-285/3: un archivo restaurado puede traer las notas ya transpuestas y la
-    // base de antes (visto en vivo: notas +7 semitonos y la curva 7 por debajo).
-    // La nota es la verdad del proyecto: si la base no esta en su centro, se
-    // reconstruye desde las notas. Una vez, al cargar. D-286: se mide la BASE,
-    // no la curva compuesta (la vibracion del delta es legitima).
-    {
-      const float desync = project->maxCurveNotesDisagreement();
-      if (desync > 0.5f)
-      {
-        ++curveRepairAttempts;
-        LOG("P1b: archivo restaurado con la base desfasada de las notas (" +
-            juce::String(desync, 3) + " st); reconstruyo la base desde las notas");
-        PitchCurveProcessor::rebuildBaseFromNotes(*project);
-        project->markEditedNotesDirty();
-        // D-247/D-287: marcar sucio sin pedir el render deja el audio viejo
-        // sonando con el modelo ya cambiado.
-        markRenderDirty();
-      }
-    }
-    applyProjectSynthesisEngine();
-    pianoRoll.setProject(project);
-    pianoRollView.setProject(project);
-    restoreProjectPresentation();
-    parameterPanel.setProject(project);
-    toolbar.setTotalTime(project->getAudioData().getDuration());
-    toolbar.setTransportEnabled(true);
-    toolbar.setLoopEnabled(project->getLoopRange().enabled);
-    applyCachedHostLoopRange();
-    if (hasAnalyzedProject())
-      fitAnalyzedPitchRangeToView(*project);
-    repaint();
-    notifyProjectDataChanged();
-    return true;
-  }
-  return false;
+  return ProjectLifecycleController(*this).restoreProjectSnapshot(snapshot);
 }
 
 void MainComponent::notifyHostStopped()
@@ -6602,30 +6354,5 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
 
 void MainComponent::restoreProjectPresentation()
 {
-  auto *project = getProject();
-  if (project == nullptr)
-    return;
-  const int width = project->uiWidth;
-  const int height = project->uiHeight;
-  // N12 (D-354): the overview is view state and it has ONE owner: the settings
-  // manager, which the toggle also writes (see onOverviewVisibilityChanged).
-  // Loading an explicit project may still seed it from the JSON field, which
-  // stays for compatibility (FORMAT_VERSION 5); changing item never does.
-  if (project->thumbnailVisible != settingsManager->getOverviewVisible())
-  {
-    settingsManager->setOverviewVisible(project->thumbnailVisible);
-    pianoRollView.setOverviewVisible(project->thumbnailVisible);
-  }
-  if (width <= 0 || height <= 0)
-    return;
-  auto size = juce::Point<int>(width, height);
-  if (auto *display = WindowSizing::getDisplayForComponent(this))
-    size = WindowSizing::getClampedSize(width, height, *display,
-                                       WindowSizing::Constraints());
-  if (auto *editor = findParentComponentOfClass<juce::AudioProcessorEditor>())
-    editor->setSize(size.x, size.y);
-  else if (auto *window = findParentComponentOfClass<juce::DocumentWindow>())
-    window->setContentComponentSize(size.x, size.y);
-  else
-    setSize(size.x, size.y);
+  ProjectLifecycleController(*this).restoreProjectPresentation();
 }
