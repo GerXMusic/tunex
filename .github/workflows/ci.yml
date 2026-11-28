@@ -46,6 +46,12 @@ jobs:
       - name: Check that Source has no network code
         run: python tools/check-no-network.py
 
+      # D-392: no file of Source passes 1.000 lines unless it is in the ratchet
+      # (and it may only shrink), and the layer rules hold (Audio != UI/Plugin,
+      # Models != Audio, Utils/Core != Models). Cheap: reads Source, no build.
+      - name: Check modularity (size ratchet and layers)
+        run: python tools/check-modularity.py
+
       - name: Set up sccache
         uses: Mozilla-Actions/sccache-action@v0.0.11
 
