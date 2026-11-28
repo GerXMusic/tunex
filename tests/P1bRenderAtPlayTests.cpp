@@ -119,11 +119,20 @@ void testSourceWiring() {
   const std::string mainComponent =
       readFile(std::string(P1B_SOURCE_DIR) + "/UI/MainComponent.cpp");
   CHECK(!mainComponent.empty());
+  // T2: el render vive en los controladores; MainComponent solo reenvia.
+  const std::string renderUi =
+      readFile(std::string(P1B_SOURCE_DIR) + "/UI/Main/RenderUiController.cpp");
+  const std::string renderCompletion =
+      readFile(std::string(P1B_SOURCE_DIR) + "/UI/Main/RenderCompletion.cpp");
+  CHECK(!renderUi.empty());
+  CHECK(!renderCompletion.empty());
 
   // Phase 1: every editing trigger only marks. The flush primitive is the
   // only remaining caller of resynthesizeIncremental.
   const int marks = countOccurrences(mainComponent, "markRenderDirty();");
-  const int renders = countOccurrences(mainComponent, "resynthesizeIncremental();");
+  const int renders =
+      countOccurrences(renderUi, "resynthesizeIncremental();") +
+      countOccurrences(renderCompletion, "resynthesizeIncremental();");
   std::cout << "markRenderDirty()=" << marks
             << " resynthesizeIncremental()=" << renders << "\n";
   CHECK(marks >= 7);
@@ -131,23 +140,24 @@ void testSourceWiring() {
   // while the requested render was in flight. D-249 (politica A) adds the
   // fourth: the debounced edit render served from the UI timer. D-285/2 quito
   // el quinto (el reintento de un cierre fallido ya no arranca un render
-  // inmediato: deja el pase agendado).
+  // inmediato: deja el pase agendado). T2: el recuento sigue a los cuatro
+  // disparadores, que viven en los controladores (MainComponent solo reenvia).
   CHECK(renders == 4);
 
   // D-227/D-254: un cierre limpia solo la instantanea del pase (por revision);
   // lo que llego despues conserva su dirty y se renderiza en su propio pase.
-  CHECK(mainComponent.find("++dirtyRevision;") != std::string::npos);
+  CHECK(renderUi.find("++owner.dirtyRevision;") != std::string::npos);
   const auto finishHook =
-      mainComponent.find("void MainComponent::finishBackendRender");
+      renderCompletion.find("void RenderUiController::finishBackendRender");
   CHECK(finishHook != std::string::npos);
   const auto perPassClear =
-      mainComponent.find("->clearDirtyForPass(", finishHook);
-  const auto stillGuard = mainComponent.find("if (stillDirty)", finishHook);
+      renderCompletion.find("->clearDirtyForPass(", finishHook);
+  const auto stillGuard = renderCompletion.find("if (stillDirty)", finishHook);
   CHECK(perPassClear != std::string::npos);
   CHECK(stillGuard != std::string::npos);
   CHECK(perPassClear < stillGuard);
   // El barrido global ya no puede volver en el cierre del plugin.
-  CHECK(mainComponent.find("->clearAllDirty();", finishHook) ==
+  CHECK(renderCompletion.find("->clearAllDirty();", finishHook) ==
         std::string::npos);
 
   // Phase 2: the UI Play flushes the dirty blocks before starting playback.
@@ -161,8 +171,8 @@ void testSourceWiring() {
   // D-292: la instantánea del cierre se casa por índice, así que un split/merge
   // durante el render la invalida: el cierre tiene que detectar el cambio de
   // estructura y no limpiar nada (la cadena siguiente reconstruye el plan).
-  CHECK(mainComponent.find("flushSnapshotNoteCount") != std::string::npos);
-  CHECK(mainComponent.find("structureChanged") != std::string::npos);
+  CHECK(renderCompletion.find("flushSnapshotNoteCount") != std::string::npos);
+  CHECK(renderCompletion.find("structureChanged") != std::string::npos);
 
   // History: 100 steps, without renders of previous states.
   const std::string undoManager =

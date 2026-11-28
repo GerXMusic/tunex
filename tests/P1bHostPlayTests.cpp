@@ -54,10 +54,11 @@ void testPlayStateEdgeCallsTheHook() {
 }
 
 void testStopFlushStartOrder() {
+  // T2 extrajo el flush al controlador; el invariante sigue en su cuerpo.
   const std::string mainComponent =
-      readFile(std::string(P1B_SOURCE_DIR) + "/UI/MainComponent.cpp");
+      readFile(std::string(P1B_SOURCE_DIR) + "/UI/Main/RenderUiController.cpp");
   const std::string body = windowAfter(
-      mainComponent, "MainComponent::flushDirtyBlocksForHostPlay", 3200);
+      mainComponent, "RenderUiController::flushDirtyBlocksForHostPlay", 3200);
   CHECK(!body.empty());
   const auto stop = body.find("onRequestHostPlayState(false)");
   const auto flush = body.find("flushDirtyBlocks()");
@@ -93,12 +94,13 @@ void testNoBackendFlushMuteInAudioProcessor() {
 }
 
 void testFinishBackendRenderAlwaysUnmountsChain() {
+  // T2: el cierre vive en RenderCompletion.cpp, ya no en MainComponent.cpp.
   const std::string mainComponent =
-      readFile(std::string(P1B_SOURCE_DIR) + "/UI/MainComponent.cpp");
+      readFile(std::string(P1B_SOURCE_DIR) + "/UI/Main/RenderCompletion.cpp");
   // D-292: la ventana crece con la guarda estructural (flushSnapshotNoteCount)
   // y la contabilidad D-290 del cierre; el invariante es el mismo.
   const std::string body =
-      windowAfter(mainComponent, "MainComponent::finishBackendRender", 9000);
+      windowAfter(mainComponent, "RenderUiController::finishBackendRender", 9000);
   CHECK(!body.empty());
   // El desmontaje de la cadena no puede vivir dentro de `if (success ...)`.
   CHECK(body.find("if (success && flushSnapshotValid)") == std::string::npos);

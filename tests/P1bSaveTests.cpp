@@ -28,12 +28,13 @@ std::string windowAfter(const std::string &text, const std::string &anchor,
 }
 
 void testSaveFlushesBeforeWriting() {
+  // T2: el guardado vive en ProjectLifecycleController.cpp.
   const std::string mainComponent =
-      readFile(std::string(P1B_SOURCE_DIR) + "/UI/MainComponent.cpp");
+      readFile(std::string(P1B_SOURCE_DIR) + "/UI/Main/ProjectLifecycleController.cpp");
   CHECK(!mainComponent.empty());
 
   const std::string save = windowAfter(
-      mainComponent, "void MainComponent::saveProject", 4200);
+      mainComponent, "ProjectLifecycleController::saveProject", 4200);
   CHECK(!save.empty());
   const auto flush = save.find("flushDirtyBlocks()");
   const auto write = save.find("ProjectSerializer::saveToFile");
@@ -48,8 +49,9 @@ void testSaveFlushesBeforeWriting() {
 }
 
 void testFlushChainResumesTheSave() {
+  // T2: el cierre del render vive en RenderCompletion.cpp.
   const std::string mainComponent =
-      readFile(std::string(P1B_SOURCE_DIR) + "/UI/MainComponent.cpp");
+      readFile(std::string(P1B_SOURCE_DIR) + "/UI/Main/RenderCompletion.cpp");
   // D-285: el ancla es el cierre del render del plugin, no la primera aparicion
   // de `flushChainActive = false` (que ahora esta tambien en el camino
   // standalone de un pase fallido).
@@ -58,9 +60,9 @@ void testFlushChainResumesTheSave() {
   // D-292: la ventana crece con la guarda estructural del cierre; el guardado
   // diferido sigue después del desmontaje de la cadena.
   const auto finish = windowAfter(
-      mainComponent, "void MainComponent::finishBackendRender", 9000);
+      mainComponent, "RenderUiController::finishBackendRender", 9000);
   CHECK(!finish.empty());
-  CHECK(finish.find("saveProject(saveAsAfterFlush)") != std::string::npos);
+  CHECK(finish.find("saveProject(owner.saveAsAfterFlush)") != std::string::npos);
   CHECK(mainComponent.find("resumeSaveAfterFlush = false") !=
         std::string::npos);
 }

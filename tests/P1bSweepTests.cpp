@@ -102,9 +102,9 @@ void testWiring() {
             .find("DeferredRenderQueue deferredRenders;") != std::string::npos);
 
   const std::string mainSource =
-      readFile(std::string(P1B_SOURCE_DIR) + "/UI/MainComponent.cpp");
+      readFile(std::string(P1B_SOURCE_DIR) + "/UI/Main/RenderUiController.cpp");
   const std::string mark =
-      windowAfter(mainSource, "void MainComponent::markRenderDirty()", 1200);
+      windowAfter(mainSource, "RenderUiController::markRenderDirty()", 1200);
   CHECK(!mark.empty());
   std::cout << "markRenderDirty: " << mark.substr(0, 260) << "\n";
   CHECK(mark.find("deferredRenders.markBlock(") != std::string::npos);
