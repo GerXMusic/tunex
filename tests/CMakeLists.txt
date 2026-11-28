@@ -457,6 +457,15 @@ target_link_libraries(RenderFallbackCharTests PRIVATE pitchnet_ui)
 target_compile_features(RenderFallbackCharTests PRIVATE cxx_std_17)
 add_test(NAME RenderFallbackCharTests COMMAND RenderFallbackCharTests)
 
+# V2 (D-395): el borde nuevo. Scheduler explicito (una cola, coalescing,
+# latest-plan-wins, presupuesto), puerta por bloque, staging con vuelta atras
+# bit a bit, last-good por bloque y la prueba de que la cadena con borde da los
+# mismos bits que la cadena sin borde.
+add_executable(RenderSchedulerTests RenderSchedulerTests.cpp)
+target_link_libraries(RenderSchedulerTests PRIVATE pitchnet_ui)
+target_compile_features(RenderSchedulerTests PRIVATE cxx_std_17)
+add_test(NAME RenderSchedulerTests COMMAND RenderSchedulerTests)
+
 # V1 (D-393): orden de transiciones de D-261 en los tres caminos (edicion,
 # Play/carga y MCP) y su independencia. Puro estado, sin render.
 add_executable(RenderTransitionCharTests RenderTransitionCharTests.cpp)
