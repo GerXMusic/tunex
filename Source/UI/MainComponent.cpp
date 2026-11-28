@@ -13,6 +13,7 @@
 #include "Main/AuditionController.h"
 #include "Main/RenderUiController.h"
 #include "Main/ProjectLifecycleController.h"
+#include "Main/HostTransportController.h"
 #include "Main/CommandController.h"
 #include "Main/MacMenuIconHelper.h"
 #include "Components/DarkLookAndFeel.h"
@@ -3741,162 +3742,22 @@ void MainComponent::exportMidiFile()
 
 void MainComponent::play()
 {
-  auditionOutput.yieldToTransport(); // the user's transport choice wins
-  auto *project = getProject();
-
-  // In plugin mode, playback is controlled by the host. Update immediately for
-  // responsiveness; host/ARA callbacks will keep the state in sync.
-  if (isPluginMode())
-  {
-    if (onRequestHostPlayState)
-      onRequestHostPlayState(true);
-    isPlaying = true;
-    toolbar.setPlaying(true);
-    pianoRoll.setPlaybackActive(true);
-    return;
-  }
-
-  if (!project || project->getAudioData().waveform.getNumSamples() == 0)
-  {
-    isPlaying = false;
-    toolbar.setPlaying(false);
-    pianoRoll.setPlaybackActive(false);
-    return;
-  }
-
-  // Standalone mode: use AudioEngine for playback
-  auto *audioEngine = editorController ? editorController->getAudioEngine() : nullptr;
-  if (!audioEngine)
-    return;
-
-  const auto &loopRange = project->getLoopRange();
-  if (loopRange.isValid())
-  {
-    double position = audioEngine->getPosition();
-    if (position < loopRange.startSeconds || position >= loopRange.endSeconds)
-    {
-      audioEngine->seek(loopRange.startSeconds);
-      pianoRoll.setCursorTime(loopRange.startSeconds);
-      toolbar.setCurrentTime(loopRange.startSeconds);
-    }
-  }
-
-  isPlaying = true;
-  toolbar.setPlaying(true);
-  pianoRoll.setPlaybackActive(true);
-  audioEngine->play();
+  HostTransportController(*this).play();
 }
 
 void MainComponent::pause()
 {
-  auditionOutput.yieldToTransport(); // the user's transport choice wins
-  if (previewRegionActive)
-  {
-    finishPreviewRegion(true);
-    return;
-  }
-
-  // In plugin mode, playback is controlled by the host
-  if (isPluginMode())
-  {
-    if (onRequestHostPlayState)
-      onRequestHostPlayState(false);
-    isPlaying = false;
-    toolbar.setPlaying(false);
-    pianoRoll.setPlaybackActive(false);
-    return;
-  }
-
-  // Standalone mode: use AudioEngine for playback
-  auto *audioEngine = editorController ? editorController->getAudioEngine() : nullptr;
-  if (!audioEngine)
-    return;
-  isPlaying = false;
-  toolbar.setPlaying(false);
-  pianoRoll.setPlaybackActive(false);
-  audioEngine->pause();
+  HostTransportController(*this).pause();
 }
 
 void MainComponent::stop()
 {
-  auditionOutput.yieldToTransport(); // the user's transport choice wins
-  if (previewRegionActive)
-  {
-    finishPreviewRegion(false);
-  }
-
-  // In plugin mode, playback is controlled by the host
-  if (isPluginMode())
-  {
-    if (onRequestHostStop)
-      onRequestHostStop();
-    isPlaying = false;
-    toolbar.setPlaying(false);
-    pianoRoll.setPlaybackActive(false);
-    seek(0.0);
-    return;
-  }
-
-  // Standalone mode: use AudioEngine for playback
-  auto *audioEngine = editorController ? editorController->getAudioEngine() : nullptr;
-  if (!audioEngine)
-    return;
-  isPlaying = false;
-  toolbar.setPlaying(false);
-  pianoRoll.setPlaybackActive(false);
-  audioEngine->stop();
-  // With Auto Scroll off, don't jump the view back to the start.
-  seek(0.0, toolbar.isFollowPlayback());
+  HostTransportController(*this).stop();
 }
 
 void MainComponent::seek(double time, bool scrollToCursor)
 {
-  // In plugin mode, request a host seek when the host supports it and update
-  // the UI cursor immediately for responsiveness.
-  if (isPluginMode())
-  {
-    // 'time' is project time; the host expects its own timeline.
-    if (onRequestHostSeek)
-      onRequestHostSeek(pianoRoll.projectToTimeline(time));
-    pendingCursorTime.store(time);
-    pianoRoll.setCursorTime(time);
-    toolbar.setCurrentTime(time);
-    return;
-  }
-
-  // Standalone mode: use AudioEngine for seeking
-  auto *audioEngine = editorController ? editorController->getAudioEngine() : nullptr;
-  if (!audioEngine)
-    return;
-  audioEngine->seek(time);
-  pendingCursorTime.store(time);
-  pianoRoll.setCursorTime(time);
-  toolbar.setCurrentTime(time);
-
-  if (!scrollToCursor)
-    return;
-
-  // Scroll view to make cursor visible
-  float cursorX = static_cast<float>(time * pianoRoll.getPixelsPerSecond());
-  float viewWidth = static_cast<float>(pianoRoll.getVisibleContentWidth());
-  float scrollX = static_cast<float>(pianoRoll.getScrollX());
-
-  // If cursor is outside visible area, scroll to show it
-  if (cursorX < scrollX || cursorX > scrollX + viewWidth)
-  {
-    // Center cursor in view, or scroll to start if time is 0
-    double newScrollX;
-    if (time < 0.001)
-    {
-      newScrollX = 0.0; // Go to start
-    }
-    else
-    {
-      newScrollX =
-          std::max(0.0, static_cast<double>(cursorX - viewWidth * 0.3));
-    }
-    pianoRoll.setScrollX(newScrollX);
-  }
+  HostTransportController(*this).seek(time, scrollToCursor);
 }
 
 void MainComponent::previewNoteRegion(int startFrame, int endFrame)
@@ -3946,46 +3807,7 @@ void MainComponent::finishPianoKeyAudition()
 
 void MainComponent::jumpTransport(bool forward)
 {
-  auto *project = getProject();
-  if (!project)
-    return;
-
-  double currentTime = pendingCursorTime.load();
-  if (!isPluginMode())
-  {
-    if (auto *audioEngine = editorController ? editorController->getAudioEngine() : nullptr)
-      currentTime = audioEngine->getPosition();
-  }
-
-  const double duration = project->getAudioData().getDuration();
-  double targetTime = currentTime;
-
-  if (project->getTimelineDisplayMode() == TimelineDisplayMode::Beats)
-  {
-    const double bpm = juce::jlimit(20.0, 300.0, project->getTimelineTempoBpm());
-    const int numerator = juce::jmax(1, project->getTimelineBeatNumerator());
-    const int denominator = juce::jmax(1, project->getTimelineBeatDenominator());
-    const double beatSeconds = (60.0 / bpm) * (4.0 / static_cast<double>(denominator));
-    const double barSeconds = beatSeconds * static_cast<double>(numerator);
-
-    if (barSeconds > 1.0e-6)
-    {
-      constexpr double epsilon = 1.0e-6;
-      const double barPosition = currentTime / barSeconds;
-      targetTime = forward
-                       ? (std::floor(barPosition + epsilon) + 1.0) * barSeconds
-                       : (std::ceil(barPosition - epsilon) - 1.0) * barSeconds;
-    }
-  }
-  else
-  {
-    constexpr double epsilon = 1.0e-6;
-    targetTime = forward
-                     ? (std::floor(currentTime / 2.0 + epsilon) + 1.0) * 2.0
-                     : (std::ceil(currentTime / 2.0 - epsilon) - 1.0) * 2.0;
-  }
-
-  seek(juce::jlimit(0.0, duration, targetTime));
+  HostTransportController(*this).jumpTransport(forward);
 }
 
 void MainComponent::resynthesizeIncremental()
@@ -4771,550 +4593,67 @@ void MainComponent::openFileFromPath(const juce::File &file)
 }
 
 void MainComponent::setHostAudio(const juce::AudioBuffer<float> &buffer,
-                                 double sampleRate,
-                                 double timelineOffsetSeconds)
+                                  double sampleRate,
+                                  double timelineOffsetSeconds)
 {
-  if (!isPluginMode())
-    return;
-
-  if (!editorController)
-    return;
-
-  showAnalysisProgress(0.0);
-
-  juce::Component::SafePointer<MainComponent> safeThis(this);
-  editorController->setHostAudioAsync(
-      buffer, sampleRate,
-      [safeThis](double p, const juce::String &msg)
-      {
-        if (safeThis == nullptr)
-          return;
-        juce::MessageManager::callAsync([safeThis, p, msg]()
-                                        {
-          if (safeThis == nullptr)
-            return;
-
-          safeThis->toolbar.hideProgress();
-          safeThis->showAnalysisProgress(p); });
-      },
-      [safeThis, timelineOffsetSeconds](const juce::AudioBuffer<float> &original)
-      {
-        if (safeThis == nullptr)
-          return;
-
-        if (safeThis->undoManager)
-          safeThis->undoManager->clear();
-
-        auto *project = safeThis->getProject();
-        if (!project)
-          return;
-
-        project->getAudioData().timelineOffsetSeconds =
-            std::max(0.0, timelineOffsetSeconds);
-
-        safeThis->pianoRoll.setProject(project);
-        safeThis->pianoRollView.setProject(project);
-        safeThis->parameterPanel.setProject(project);
-        safeThis->toolbar.setTotalTime(project->getAudioData().getDuration());
-        safeThis->toolbar.setTransportEnabled(true);
-        safeThis->applyCachedHostLoopRange();
-
-        safeThis->fitAnalyzedPitchRangeToView(*project);
-
-        auto *vocoder = safeThis->editorController
-                            ? safeThis->editorController->getVocoder()
-                            : nullptr;
-        if (vocoder && !vocoder->isLoaded())
-        {
-          auto modelPath = PlatformPaths::getVocoderModelFile();
-          if (modelPath.exists())
-          {
-            if (!vocoder->loadModel(modelPath))
-            {
-              juce::AlertWindow::showMessageBoxAsync(
-                  juce::AlertWindow::WarningIcon, TR("error.inference_failed"),
-                  TR("error.vocoder_load_failed") + "\n" +
-                      modelPath.getFullPathName() + "\n\n" +
-                      TR("error.check_model_install"));
-              safeThis->toolbar.hideProgress();
-              return;
-            }
-          }
-          else
-          {
-            juce::AlertWindow::showMessageBoxAsync(
-                juce::AlertWindow::WarningIcon, TR("error.missing_model"),
-                TR("error.vocoder_not_found") + "\n" +
-                    modelPath.getFullPathName() + "\n\n" +
-                    TR("error.install_models"));
-            safeThis->toolbar.hideProgress();
-            return;
-          }
-        }
-
-        safeThis->repaint();
-
-        safeThis->notifyProjectDataChanged();
-
-        safeThis->hideAnalysisProgress();
-        safeThis->toolbar.hideProgress();
-      });
+  HostTransportController(*this).setHostAudio(buffer, sampleRate,
+                                             timelineOffsetSeconds);
 }
 
 void MainComponent::beginLiveRecording(double sampleRate,
                                        double timelineOffsetSeconds)
 {
-  if (!isPluginMode())
-    return;
-  liveRecordingActive = true;
-  pianoRoll.beginLiveRecordingWaveform(sampleRate, timelineOffsetSeconds);
+  HostTransportController(*this).beginLiveRecording(sampleRate,
+                                                    timelineOffsetSeconds);
 }
 
 void MainComponent::appendLiveRecordingAudio(
     const juce::AudioBuffer<float> &buffer)
 {
-  if (!isPluginMode())
-    return;
-  pianoRoll.appendLiveRecordingWaveform(buffer);
+  HostTransportController(*this).appendLiveRecordingAudio(buffer);
 }
 
 void MainComponent::setTimelineDisplayOffset(double seconds)
 {
-  // Switching active modifications changes project-time coordinates, not the
-  // host transport. Preserve both the drawn cursor and any queued host update
-  // in host time so the next timer tick cannot restore the old coordinates.
-  const bool preserveTrackCursor = pianoRoll.isTrackViewMode();
-  const double cursorHostTime =
-      pianoRoll.projectToTimeline(pianoRoll.getCursorTime());
-  const double pendingHostTime =
-      pianoRoll.projectToTimeline(pendingCursorTime.load());
-
-  pianoRoll.setTimelineDisplayOffset(seconds);
-
-  if (preserveTrackCursor)
-  {
-    const double cursorTime = pianoRoll.timelineToProject(cursorHostTime);
-    pianoRoll.setCursorTime(cursorTime);
-    pendingCursorTime.store(pianoRoll.timelineToProject(pendingHostTime));
-    toolbar.setCurrentTime(cursorTime);
-  }
-
-  // pianoRoll's own setter skips repainting when the offset is unchanged,
-  // which a right-edge-only resize never changes (the offset is purely
-  // start-derived). This is the only signal PluginProcessor sends on ANY
-  // active-region property update though, so the highlighted region's
-  // extent - which does change on a right-edge resize - would otherwise
-  // stay stale until the region is deselected and reselected.
-  pianoRoll.repaint();
-
-  // The cached loop range is host timeline seconds, mapped to project time
-  // through this same offset - a moved region invalidates that mapping until
-  // it is recomputed here.
-  applyCachedHostLoopRange();
-  // Track mode places every other region through this offset.
-  if (pianoRoll.isTrackViewMode())
-    pianoRollView.refreshOverview();
+  HostTransportController(*this).setTimelineDisplayOffset(seconds);
 }
 
 void MainComponent::updateHostAudioTimelineOffset(double timelineOffsetSeconds)
 {
-  if (!isPluginMode())
-    return;
-
-  auto *project = getProject();
-  if (!project)
-    return;
-
-  auto &audioData = project->getAudioData();
-  if (audioData.waveform.getNumSamples() == 0 || audioData.sampleRate <= 0)
-  {
-    audioData.timelineOffsetSeconds = std::max(0.0, timelineOffsetSeconds);
-    return;
-  }
-
-  const double newOffsetSeconds = std::max(0.0, timelineOffsetSeconds);
-  const double oldOffsetSeconds = std::max(0.0, audioData.timelineOffsetSeconds);
-  if (std::abs(newOffsetSeconds - oldOffsetSeconds) < 0.000001)
-    return;
-
-  const int sampleRate = audioData.sampleRate;
-  const int oldOffsetSamples = std::max(
-      0, static_cast<int>(std::llround(oldOffsetSeconds * sampleRate)));
-  const int newOffsetSamples = std::max(
-      0, static_cast<int>(std::llround(newOffsetSeconds * sampleRate)));
-  const int oldOffsetFrames = std::max(
-      0, static_cast<int>(std::llround(oldOffsetSeconds * sampleRate /
-                                       static_cast<double>(HOP_SIZE))));
-  const int newOffsetFrames = std::max(
-      0, static_cast<int>(std::llround(newOffsetSeconds * sampleRate /
-                                       static_cast<double>(HOP_SIZE))));
-  const int frameDelta = newOffsetFrames - oldOffsetFrames;
-
-  auto repadBuffer = [&](juce::AudioBuffer<float> &buffer)
-  {
-    const int oldSamples = buffer.getNumSamples();
-    if (oldSamples <= 0)
-      return;
-
-    const int contentStart = std::min(oldOffsetSamples, oldSamples);
-    const int contentSamples = oldSamples - contentStart;
-    const int newSamples = newOffsetSamples + contentSamples;
-    juce::AudioBuffer<float> shifted(buffer.getNumChannels(), newSamples);
-    shifted.clear();
-    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
-      shifted.copyFrom(ch, newOffsetSamples, buffer, ch, contentStart,
-                       contentSamples);
-    buffer = std::move(shifted);
-  };
-
-  auto repadFloatVector = [&](std::vector<float> &values)
-  {
-    const int oldSize = static_cast<int>(values.size());
-    const int contentStart = std::min(oldOffsetFrames, oldSize);
-    std::vector<float> shifted(static_cast<size_t>(
-        newOffsetFrames + std::max(0, oldSize - contentStart)));
-    std::copy(values.begin() + contentStart, values.end(),
-              shifted.begin() + newOffsetFrames);
-    values = std::move(shifted);
-  };
-
-  auto repadBoolVector = [&](std::vector<bool> &values)
-  {
-    const int oldSize = static_cast<int>(values.size());
-    const int contentStart = std::min(oldOffsetFrames, oldSize);
-    std::vector<bool> shifted(static_cast<size_t>(
-        newOffsetFrames + std::max(0, oldSize - contentStart)), false);
-    for (int i = contentStart; i < oldSize; ++i)
-      shifted[static_cast<size_t>(newOffsetFrames + i - contentStart)] =
-          values[static_cast<size_t>(i)];
-    values = std::move(shifted);
-  };
-
-  auto repadMel = [&](std::vector<std::vector<float>> &frames)
-  {
-    const int oldSize = static_cast<int>(frames.size());
-    const int contentStart = std::min(oldOffsetFrames, oldSize);
-    const size_t numMels = oldSize > 0 ? frames[static_cast<size_t>(
-                                             std::min(contentStart, oldSize - 1))]
-                                             .size()
-                                       : 0;
-    std::vector<std::vector<float>> shifted(
-        static_cast<size_t>(newOffsetFrames + std::max(0, oldSize - contentStart)),
-        std::vector<float>(numMels, 0.0f));
-    std::move(frames.begin() + contentStart, frames.end(),
-              shifted.begin() + newOffsetFrames);
-    frames = std::move(shifted);
-  };
-
-  repadBuffer(audioData.waveform);
-  repadBuffer(audioData.originalWaveform);
-  repadMel(audioData.melSpectrogram);
-  repadFloatVector(audioData.rawF0);
-  repadFloatVector(audioData.cleanedF0);
-  repadFloatVector(audioData.denseF0);
-  repadFloatVector(audioData.f0);
-  repadFloatVector(audioData.baseF0);
-  repadFloatVector(audioData.basePitch);
-  repadFloatVector(audioData.deltaPitch);
-  repadBoolVector(audioData.voicedMask);
-  repadBoolVector(audioData.vadMask);
-
-  auto shiftFrame = [frameDelta](int frame)
-  {
-    return std::max(0, frame + frameDelta);
-  };
-
-  for (auto &note : project->getNotes())
-  {
-    note.setStartFrame(shiftFrame(note.getStartFrame()));
-    note.setEndFrame(shiftFrame(note.getEndFrame()));
-    note.setSrcStartFrame(shiftFrame(note.getSrcStartFrame()));
-    note.setSrcEndFrame(shiftFrame(note.getSrcEndFrame()));
-    note.setRenderedFrames(shiftFrame(note.getRenderedStartFrame()),
-                           shiftFrame(note.getRenderedEndFrame()));
-  }
-
-  for (auto &range : audioData.segmentChunkRanges)
-  {
-    range.first = shiftFrame(range.first);
-    range.second = shiftFrame(range.second);
-  }
-
-  for (auto &chunk : audioData.segmentDebugChunks)
-  {
-    chunk.startFrame = shiftFrame(chunk.startFrame);
-    chunk.endFrame = shiftFrame(chunk.endFrame);
-    for (auto &event : chunk.events)
-    {
-      event.startFrame = shiftFrame(event.startFrame);
-      event.endFrame = shiftFrame(event.endFrame);
-      event.attachedStartFrame = shiftFrame(event.attachedStartFrame);
-    }
-  }
-
-  audioData.timelineOffsetSeconds = newOffsetSeconds;
-  toolbar.setTotalTime(audioData.getDuration());
-  pianoRoll.setProject(project);
-  pianoRollView.setProject(project);
-  parameterPanel.setProject(project);
-  repaint();
-  notifyProjectDataChanged();
+  HostTransportController(*this).updateHostAudioTimelineOffset(timelineOffsetSeconds);
 }
 
 void MainComponent::clearHostAudio()
 {
-  if (!isPluginMode())
-    return;
-
-  clearProjectForNewLoad();
-  hideAnalysisProgress();
-  toolbar.hideProgress();
-  notifyProjectDataChanged();
+  HostTransportController(*this).clearHostAudio();
 }
 
 void MainComponent::focusTimelineRange(double startSeconds, double endSeconds)
 {
-  const double pixelsPerSecond = pianoRoll.getPixelsPerSecond();
-  const int visibleWidth = pianoRoll.getVisibleContentWidth();
-#if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
-  ARA_DIAG("focusTimelineRange start=" + juce::String(startSeconds, 3) +
-           " end=" + juce::String(endSeconds, 3) +
-           " timelineStart=" + juce::String(pianoRoll.getTimelineStart(), 3) +
-           " duration=" + juce::String(pianoRoll.getTimelineDuration(), 3) +
-           " pps=" + juce::String(pixelsPerSecond, 3) +
-           " width=" + juce::String(visibleWidth) +
-           " scrollBefore=" + juce::String(pianoRoll.getScrollX(), 1));
-#endif
-  if (pixelsPerSecond <= 0.0 || visibleWidth <= 0)
-  {
-    // D-176: setupARAMode applies the initial host selection before the editor
-    // is sized. Keep the span and retry after the layout has run.
-    hasPendingTimelineFocus = true;
-    pendingTimelineFocusStart = startSeconds;
-    pendingTimelineFocusEnd = endSeconds;
-    if (!pendingViewRetryScheduled && pendingViewRetries < 10)
-    {
-      pendingViewRetryScheduled = true;
-      juce::Component::SafePointer<MainComponent> safeThis(this);
-      juce::Timer::callAfterDelay(200, [safeThis]() {
-        if (safeThis == nullptr)
-          return;
-        safeThis->pendingViewRetryScheduled = false;
-        ++safeThis->pendingViewRetries;
-        if (safeThis->hasPendingPitchFit)
-          if (auto *pendingProject = safeThis->getProject())
-          {
-            safeThis->hasPendingPitchFit = false;
-            safeThis->fitAnalyzedPitchRangeToView(*pendingProject);
-          }
-        if (safeThis->hasPendingTimelineFocus)
-        {
-          const double pendingStart = safeThis->pendingTimelineFocusStart;
-          const double pendingEnd = safeThis->pendingTimelineFocusEnd;
-          safeThis->hasPendingTimelineFocus = false;
-          safeThis->focusTimelineRange(pendingStart, pendingEnd);
-        }
-      });
-    }
-    return;
-  }
-
-  hasPendingTimelineFocus = false;
-  pendingViewRetries = 0;
-  const bool fromOpen = pendingOpenCursorReveal;
-
-  const double timelineStart = pianoRoll.getTimelineStart();
-  const double timelineDuration = pianoRoll.getTimelineDuration();
-  const auto focus = pitchnet::computeAraViewFocus(
-      startSeconds, endSeconds, timelineStart, timelineDuration,
-      pixelsPerSecond, visibleWidth);
-
-  // D-176: cover the selected region before clamping the scroll. Otherwise a
-  // region beyond the current project window is unreachable until playback
-  // extends the timeline.
-  if (focus.timelineEnd > timelineStart + timelineDuration)
-    pianoRoll.extendTimelineTo(focus.timelineEnd);
-
-  // D-180-R: a selection focus must not hide an edit cursor that was already
-  // on screen while the transport is stopped (R2).
-  const double focusCursorTime = pianoRoll.getCursorTime();
-  const bool focusCursorWasVisible = cursorIsVisible(focusCursorTime);
-
-  bool focusCursorRestored = false;
-  if (pitchnet::shouldApplyFocusScroll(isPlaying))
-  {
-    pianoRoll.setScrollX(focus.scrollX); // clamps to the timeline start/end
-    if ((fromOpen && !isPlaying && focusCursorTime > 0.01) ||
-        pitchnet::shouldRestoreCursorAfterFocus(
-            isPlaying, focusCursorWasVisible,
-            cursorIsVisible(focusCursorTime)))
-    {
-      pianoRoll.setScrollX(pitchnet::scrollXToRevealCursor(
-          focusCursorTime, pianoRoll.getScrollX(),
-          static_cast<double>(pianoRoll.getPixelsPerSecond()),
-          pianoRoll.getVisibleContentWidth(), pianoRoll.getTimelineStart(),
-          pianoRoll.getTimelineDuration()));
-      focusCursorRestored = true;
-      ++latencyTrace.focusRestoreCount;
-    }
-  }
-#if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
-  ARA_DIAG("focusTimelineRange applied timelineEnd=" +
-           juce::String(focus.timelineEnd, 3) +
-           " scrollAfter=" + juce::String(pianoRoll.getScrollX(), 1) +
-           " cursorRestored=" + (focusCursorRestored ? "1" : "0"));
-#endif
-  pianoRollView.repaintOverviewViewport();
-
-  // D-180-R: measurement only. What the selection focus actually left on screen.
-  latencyTrace.lastFocusAtMs = nowMs();
-  latencyTrace.lastFocusSpanStart = startSeconds;
-  latencyTrace.lastFocusScrollX = pianoRoll.getScrollX();
-  latencyTrace.lastFocusCursorTime = focusCursorTime;
-  latencyTrace.lastFocusCursorWasVisible = focusCursorWasVisible;
-  latencyTrace.lastFocusCursorVisibleAfter = cursorIsVisible(focusCursorTime);
-  latencyTrace.lastFocusCursorRestored = focusCursorRestored;
-
-  // D-180-R5: while playing, a track switch must not suppress follow; the
-  // current view stays until the next position update keeps the playhead
-  // visible. Stopped selections still get the 1.2 s selection priority.
-  if (pitchnet::shouldApplyFocusScroll(isPlaying))
-    suppressPlaybackFollowUntilMs =
-        juce::Time::getMillisecondCounterHiRes() + 1200.0;
-  else
-    suppressPlaybackFollowUntilMs = 0.0;
+  HostTransportController(*this).focusTimelineRange(startSeconds, endSeconds);
 }
 
 void MainComponent::updatePlaybackPosition(double timeSeconds)
 {
-  if (!isPluginMode())
-    return;
-
-  lastHostPlaybackSeconds = timeSeconds;
-
-  // The host reports transport position on ITS timeline; everything below is
-  // in project time. Convert here, at the boundary. Do not clamp before the
-  // conversion - with a negative display offset a valid host position maps to
-  // a valid project position that a zero clamp would destroy.
-  // Track mode may show host time before the active take's own zero, i.e. a
-  // negative project time; the canvas's timeline start is the true floor.
-  double displayTime = std::max(pianoRoll.getTimelineStart(),
-                                pianoRoll.timelineToProject(timeSeconds));
-
-  // The host playhead can continue past the active ARA region. Retain that
-  // furthest position as part of the timeline so follow-playback can scroll
-  // there instead of stopping at the region's audio end.
-  if (pianoRoll.extendTimelineTo(displayTime))
-    pianoRollView.refreshOverview();
-
-  // D-180: measurement only. Split a stopped seek from playback so the first
-  // paint after each can be timed separately. pendingStoppedHostSeek is the
-  // behaviour flag: the view follows a host seek even with the transport
-  // stopped.
-  if (!isPlaying)
-  {
-    const bool newSeek =
-        latencyTrace.stoppedSeekMs == 0.0 ||
-        std::abs(displayTime - latencyTrace.stoppedSeekTarget) > 0.05;
-    if (newSeek)
-    {
-      if (latencyTrace.stoppedSeekAppliedMs != 0.0 ||
-          latencyTrace.stoppedSeekMs == 0.0)
-      {
-        latencyTrace.stoppedSeekMs = nowMs();
-        latencyTrace.stoppedSeekAppliedMs = 0.0;
-        latencyTrace.stoppedSeekFirstPaintMs = 0.0;
-        latencyTrace.stoppedSeekCursorVisible = false;
-        latencyTrace.stoppedSeekPaintBase = pianoRoll.getPaintCount();
-      }
-      latencyTrace.stoppedSeekTarget = displayTime;
-      pendingStoppedHostSeek = true;
-    }
-  }
-  else if (latencyTrace.playStateMs > 0.0 &&
-           latencyTrace.playCursorMs == 0.0)
-  {
-    latencyTrace.playCursorMs = nowMs();
-    latencyTrace.playCursorPaintBase = pianoRoll.getPaintCount();
-  }
-
-  // Update cursor position using the same mechanism as AudioEngine
-  pendingCursorTime.store(displayTime);
-  hasPendingCursorUpdate.store(true);
+  HostTransportController(*this).updatePlaybackPosition(timeSeconds);
 }
 
 void MainComponent::updateHostPlaybackState(bool hostIsPlaying)
 {
-  if (!isPluginMode())
-    return;
-
-  // D-180: measurement only. A stopped -> playing transition starts the clock
-  // for the first frame with playback.
-  if (!isPlaying && hostIsPlaying)
-  {
-    // D-180: a selection near the play start must not hide the playhead for
-    // the 1.2 s suppression window. Starting the transport is an explicit
-    // request to see where it is playing.
-    if (pitchnet::shouldClearFollowSuppression(isPlaying, hostIsPlaying))
-      suppressPlaybackFollowUntilMs = 0.0;
-    latencyTrace.playStateMs = nowMs();
-    latencyTrace.playFirstPaintMs = 0.0;
-    latencyTrace.playPaintBase = pianoRoll.getPaintCount();
-    latencyTrace.playCursorMs = 0.0;
-    latencyTrace.playCursorFirstPaintMs = 0.0;
-    latencyTrace.playCursorVisible = false;
-  }
-
-  isPlaying = hostIsPlaying;
-  toolbar.setPlaying(hostIsPlaying);
-  pianoRoll.setPlaybackActive(hostIsPlaying);
-  // D-288: un cambio de motor re-renderiza todo el proyecto; con el transporte
-  // sonando la publicacion por bloque mezclaria dos motores durante un rato
-  // (medido en vivo: 10 notas en Pitchcore y el resto en Vocoder). Se bloquea el
-  // selector del rail mientras suena y se explica en el propio rail.
-  enginePanel.setEngineEditingEnabled(!hostIsPlaying);
+  HostTransportController(*this).updateHostPlaybackState(hostIsPlaying);
 }
 
 void MainComponent::updateHostTimelineState(double bpm, int numerator,
                                             int denominator)
 {
-  if (!isPluginMode())
-    return;
-
-  hasCachedHostTimelineState = true;
-  cachedHostTempoBpm = bpm;
-  cachedHostBeatNumerator = numerator;
-  cachedHostBeatDenominator = denominator;
-
-  // Analysis and project restoration can replace timeline settings without a
-  // host tempo change. Reapply the host values whenever a project is bound.
-  //
-  // R4 (D-317): with a real host tempo map the cursor BPM is display only and
-  // the project keeps its saved fallback; without a map it is the fallback and
-  // is stored, as it always was.
-  const bool persist = shouldPersistHostCursorTempo(hostTempoMap);
-  if (auto *project = getProject())
-    applyHostTimelineStateToProject(*project, hostTempoMap, bpm, numerator,
-                                    denominator);
-  parameterPanel.setHostTimelineState(bpm, numerator, denominator, persist);
-  pianoRoll.setTimelineTempoBpm(bpm, persist);
-  pianoRoll.setTimelineBeatSignature(numerator, denominator, persist);
+  HostTransportController(*this).updateHostTimelineState(bpm, numerator,
+                                                          denominator);
 }
 
 void MainComponent::updateHostTempoMap(
     std::shared_ptr<const HostTempoMap> tempoMap)
 {
-  if (!isPluginMode())
-    return;
-
-  // Same snapshot: nothing to repaint or rebuild.
-  if (hostTempoMap == tempoMap)
-    return;
-
-  hostTempoMap = std::move(tempoMap);
-  pianoRoll.setHostTempoMap(hostTempoMap);
-  // The ghosts are placed through the tempo map, so a new map moves them.
-  refreshMidiGuideUi();
+  HostTransportController(*this).updateHostTempoMap(std::move(tempoMap));
 }
 
 namespace
@@ -5953,44 +5292,13 @@ MainComponent::applyMidiGuideWithScope(const juce::String &requestedScope)
 void MainComponent::updateHostLoopRange(double startSeconds, double endSeconds,
                                         bool enabled, bool hasRange)
 {
-  hasCachedHostLoopRange = true;
-  cachedHostLoopStartSeconds = startSeconds;
-  cachedHostLoopEndSeconds = endSeconds;
-  cachedHostLoopEnabled = enabled;
-  cachedHostLoopHasRange = hasRange;
-
-  applyCachedHostLoopRange();
+  HostTransportController(*this).updateHostLoopRange(startSeconds, endSeconds,
+                                                       enabled, hasRange);
 }
 
 void MainComponent::applyCachedHostLoopRange()
 {
-  if (!hasCachedHostLoopRange)
-    return;
-
-  auto *project = getProject();
-  if (!project)
-    return;
-
-  if (cachedHostLoopHasRange &&
-      cachedHostLoopEndSeconds > cachedHostLoopStartSeconds)
-  {
-    // Cached values are host timeline seconds; the project's loop range is
-    // stored in project (modification) time, same as everything else drawn.
-    project->setLoopRange(
-        pianoRoll.timelineToProject(cachedHostLoopStartSeconds),
-        pianoRoll.timelineToProject(cachedHostLoopEndSeconds));
-    project->setLoopEnabled(cachedHostLoopEnabled);
-  }
-  else
-  {
-    if (cachedHostLoopHasRange)
-      project->clearLoopRange();
-    else
-      project->setLoopEnabled(false);
-  }
-
-  toolbar.setLoopEnabled(cachedHostLoopEnabled);
-  pianoRoll.repaint();
+  HostTransportController(*this).applyCachedHostLoopRange();
 }
 
 bool MainComponent::hasAnalyzedProject() const
@@ -6027,13 +5335,7 @@ bool MainComponent::restoreProjectSnapshot(const Project &snapshot)
 
 void MainComponent::notifyHostStopped()
 {
-  if (!isPluginMode())
-    return;
-
-  if (previewRegionActive)
-    return;
-
-  updateHostPlaybackState(false);
+  HostTransportController(*this).notifyHostStopped();
 }
 
 double MainComponent::nowMs() const
