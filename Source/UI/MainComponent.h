@@ -341,6 +341,8 @@ private:
   friend class ExportController;
   // File opening and the recent-files list live in Main/FileDropController.
   friend class FileDropController;
+  // Application commands and shortcuts live in Main/CommandController.
+  friend class CommandController;
   // R9 (D-362): Apply with an explicit scope ("track" = SCOPE=A, the default;
   // "active" = R1). Returns the JSON report the local channel publishes.
   juce::var applyMidiGuideWithScope(const juce::String &scope);
