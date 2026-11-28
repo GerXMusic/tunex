@@ -1,0 +1,343 @@
+// TuneX - Copyright (C) 2026 Keinoaza
+// Part of TuneX, a modified version of PitchNet. Licensed under the GNU
+// Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
+
+#include "../../PianoRollComponent.h"
+#include <algorithm>
+#include <map>
+#include "../../../Utils/PitchMacroScope.h"
+#include "../../../Utils/AppLogger.h"
+#include "../../../Undo/AmplitudeAction.h"
+#include "../../../Undo/InspectorEditAction.h"
+#include "../../../Utils/BasePitchCurve.h"
+#include "../../../Utils/CurveResampler.h"
+#include "../../../Utils/Constants.h"
+#include "../../../Utils/Localization.h"
+#include "../../../Utils/UI/TimecodeFont.h"
+#include "../../../Utils/UI/Theme.h"
+#include "../../../Utils/PitchCurveProcessor.h"
+#include "../../../Utils/ScaleUtils.h"
+#include "../../../Utils/NotePitch.h"
+#include "../../../Utils/HarmonyUtils.h"
+#include "../../../Utils/TimingRegionUtils.h"
+#include "../../../Utils/TimingQuantize.h"
+#include "../../../Undo/TimingAction.h"
+#include "../../../Undo/ResetNoteEditsAction.h"
+#include "../../../Undo/TrackDragAction.h"
+#include "../../../Undo/NoteMuteAction.h"
+#include "../../../Undo/NoteDeleteAction.h"
+#include "../PianoRollViewHelpers.h"
+#include "../TimelineGridSnap.h"
+#include "../../Components/AppFont.h"
+#include "../VisualWaveformEnvelope.h"
+#include "../RegionNoteStyle.h"
+#include "../States/LoopDragHandler.h"
+#include "../States/SelectHandler.h"
+#include "../States/SplitHandler.h"
+#include "../States/PitchDrawingHandler.h"
+#include "../States/TimingHandler.h"
+#include "../States/NoteEditState.h"
+#include "../PitchDrawingConfirmationPanel.h"
+#include "../../Components/PitchPopupMenu.h"
+#include "../../Components/CanvasPopupMenu.h"
+#include "../../EngineColours.h"
+#include "BinaryData.h"
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace
+{
+  using pianoRollView::getScaleAccentColour;
+  using pianoRollView::isBlackKey;
+  using pianoRollView::ScaleToneState;
+  using pianoRollView::getScaleToneState;
+  using pianoRollView::isMultipleOf;
+  using pianoRollEditState::NoteEditState;
+  using pianoRollEditState::hasPitchEdits;
+  using pianoRollEditState::hasFormantEdits;
+  using pianoRollEditState::hasAmplitudeEdits;
+  using pianoRollEditState::hasTimingEdits;
+}
+
+
+void PianoRollComponent::drawNotes(juce::Graphics &g, NoteRenderPass pass)
+{
+  auto rendererPass = NoteRenderer::Pass::Overlay;
+  if (pass == NoteRenderPass::Body)
+    rendererPass = NoteRenderer::Pass::Body;
+  else if (pass == NoteRenderPass::HoverShadow)
+    rendererPass = NoteRenderer::Pass::HoverShadow;
+  else if (pass == NoteRenderPass::HoveredBody)
+    rendererPass = NoteRenderer::Pass::HoveredBody;
+
+  const bool splitModeActive = editMode == EditMode::Split;
+  noteRenderer->setHoveredNote(hoveredNote);
+  noteRenderer->setShowNoteFramesDebug(showNoteFramesDebug);
+  // N12 (D-354): the active item is painted with the same style as every other
+  // item of the track. No branch on "active" here: only the selection, which
+  // lives on the note (D-349), can make a note look different.
+  const RegionNoteStyle style =
+      trackRegionNoteStyle(showDeltaPitch, showBasePitch);
+  applyRegionNoteStyle(*noteRenderer, style);
+  // Tarea 3: con el bypass, las notas se ven en gris y en su posicion y altura
+  // de fuente (la melodia original, sin las modificaciones).
+  noteRenderer->setGreyscale(bypassView);
+  noteRenderer->setOriginalPitchView(bypassView);
+  noteRenderer->setPreviewPlaybackState(previewPlaybackActive,
+                                        previewPlaybackStartFrame,
+                                        previewPlaybackEndFrame,
+                                        previewPlaybackCurrentTime);
+  // D-309: the engine drawer pushes the visual block map and the blocks of the
+  // explicit selection; the renderer only looks them up per note.
+  if (engineViewActive)
+  {
+    const auto &map = ensureEngineBlockMap();
+    noteRenderer->setEngineBlockView(true, &map,
+                                     getActiveEngineBlockIndices());
+  }
+  else
+  {
+    noteRenderer->setEngineBlockView(false, nullptr, {});
+  }
+  // D-309: inactive regions never paint engine borders, but they must not
+  // draw the white sweep line either while the engine drawer is open.
+  if (previewNoteRenderer)
+    previewNoteRenderer->setEngineBlockView(engineViewActive, nullptr, {});
+  // The layer alpha is part of the style (1.0 for every item of the track).
+  // Wrapping the body pass consumes it on this path too, so the two paths
+  // cannot disagree about it.
+  std::optional<juce::Graphics::ScopedSaveState> itemLayer;
+  if (pass == NoteRenderPass::Body)
+  {
+    itemLayer.emplace(g);
+    g.setOpacity(style.layerOpacity);
+  }
+  noteRenderer->draw(g, rendererPass, splitModeActive, getWidth());
+}
+
+void PianoRollComponent::drawBypassSourceCurve(juce::Graphics &g)
+{
+  if (project == nullptr)
+    return;
+  const auto &audio = project->getAudioData();
+  const auto &f0 = audio.denseF0.empty() ? audio.f0 : audio.denseF0;
+  if (f0.empty() || audio.sampleRate <= 0.0)
+    return;
+  const auto &voiced = audio.voicedMask;
+  const double frameSeconds =
+      static_cast<double>(HOP_SIZE) / audio.sampleRate;
+  juce::Path path;
+  bool started = false;
+  for (int frame = 0; frame < static_cast<int>(f0.size()); ++frame)
+  {
+    const bool isVoiced = voiced.empty() ||
+                          (frame < static_cast<int>(voiced.size()) &&
+                           static_cast<bool>(voiced[static_cast<size_t>(frame)]));
+    const float hz = f0[static_cast<size_t>(frame)];
+    if (!isVoiced || hz <= 0.0f)
+    {
+      started = false;
+      continue;
+    }
+    const float midi = 69.0f + 12.0f * std::log2(hz / 440.0f);
+    const float x = timeToX(frame * frameSeconds);
+    // midiToY() devuelve el borde superior de la fila; el centro esta medio
+    // semitono mas abajo (mismo criterio que NoteRenderer). Sin esto la curva
+    // de la fuente se dibujaba medio semitono por encima de las notas.
+    const float y = midiToY(midi) + pixelsPerSemitone * 0.5f;
+    if (!started)
+    {
+      path.startNewSubPath(x, y);
+      started = true;
+    }
+    else
+    {
+      path.lineTo(x, y);
+    }
+  }
+  g.setColour(juce::Colour(0xFF9A9A9A));
+  g.strokePath(path, juce::PathStrokeType(1.5f));
+}
+
+void PianoRollComponent::drawPitchCurves(juce::Graphics &g)
+{
+  PitchCurveRenderer::Params params;
+  // N12 (D-354): the curve of an item is part of the same style, so the active
+  // item and the neighbours share these two switches.
+  const RegionNoteStyle style =
+      trackRegionNoteStyle(showDeltaPitch, showBasePitch);
+  params.showDeltaPitch = style.showDeltaPitch;
+  params.showBasePitch = style.showBasePitch;
+  params.showUvInterpolationDebug = showUvInterpolationDebug;
+  params.showActualF0Debug = showActualF0Debug;
+  params.showCleanedF0Debug = showCleanedF0Debug;
+  params.showVocoderF0Debug = showVocoderF0Debug;
+  params.hidePitchCurves = false;
+  params.componentWidth = getWidth();
+
+  if (editMode == EditMode::PitchDrawing && pitchDrawingHandler_ &&
+      pitchDrawingHandler_->hasAnchors())
+  {
+    auto oldParams = params;
+    oldParams.showDeltaPitch = true;
+    oldParams.showBasePitch = false;
+    oldParams.showUvInterpolationDebug = false;
+    oldParams.showActualF0Debug = false;
+    oldParams.showCleanedF0Debug = false;
+    oldParams.showVocoderF0Debug = false;
+    oldParams.pitchCurveAlpha = 0.24f;
+    oldParams.midiCurveOverride = &pitchDrawingHandler_->getOriginalMidiCurve();
+    pitchCurveRenderer->draw(g, oldParams);
+
+    params.showDeltaPitch = true;
+    params.pitchCurveAlpha = 1.0f;
+    params.midiCurveOverride = &pitchDrawingHandler_->getPreviewMidiCurve();
+  }
+  pitchCurveRenderer->draw(g, params);
+}
+
+void PianoRollComponent::drawMidiGuideGhosts(juce::Graphics &g)
+{
+  midiGuideGhostsPaintedLast = 0;
+  if (midiGuideGhosts.empty() || coordMapper == nullptr)
+    return;
+  if (!(pixelsPerSecond > 0.0f))
+    return;
+
+  // V2/D-373: the window really on screen, the same rule drawRegionPreviews and
+  // the note layer use. V1 measured the old clip [0, getWidth()/pps]: with the
+  // view scrolled past it the ghosts were dropped (painted 0 with 51 in view).
+  const auto window = getVisibleProjectRange();
+  if (!(window.second > window.first))
+    return;
+  const double edgeMargin = 1.0 / static_cast<double>(pixelsPerSecond);
+
+  // Read-only layer: dashed cyan blocks. Deliberately not the grey source curve
+  // retired in D-305: this is the imported reference.
+  const juce::Colour ghostColour(0xFF35C4CF);
+
+  const float dashLengths[] = {4.0f, 3.0f};
+  juce::PathStrokeType stroke(1.2f);
+
+  for (const auto &ghost : midiGuideGhosts.all())
+  {
+    // R2/D-313: host -> project here, with the offset the mapper publishes
+    // now. The ghost keeps its host instant whatever item is active, so
+    // selecting another item cannot leave the list where the old one put it.
+    // R5b/D-356: this is the same mapping frameForRegion applies to the notes
+    // (project = host - projectHostOffsetSeconds), and it does not ask which
+    // item the ghost belongs to: a guide covers the whole track (SCOPE=A).
+    const double startProject =
+        coordMapper->timelineToProject(ghost.startHostSeconds);
+    const double endProject =
+        coordMapper->timelineToProject(ghost.endHostSeconds);
+
+    // One pixel of slack so a note that crosses the border is still painted;
+    // the main-area clip trims it. The count below keeps the exact window, so
+    // painted_last == in_view is reproducible (the sliver is not counted).
+    if (endProject < window.first - edgeMargin ||
+        startProject > window.second + edgeMargin)
+      continue;
+    if (endProject >= window.first && startProject <= window.second)
+      ++midiGuideGhostsPaintedLast;
+
+    const float x = timeToX(startProject);
+    const float right = timeToX(endProject);
+    const float width = juce::jmax(2.0f, right - x);
+    auto rect = juce::Rectangle<float>(x, midiToY(ghost.pitch), width,
+                                       juce::jmax(6.0f, pixelsPerSemitone));
+    rect = rect.reduced(0.0f, 1.0f);
+
+    g.setColour(ghostColour.withAlpha(0.10f));
+    g.fillRoundedRectangle(rect, 3.0f);
+
+    juce::Path outline;
+    outline.addRoundedRectangle(rect, 3.0f);
+    juce::Path dashed;
+    stroke.createDashedStroke(dashed, outline, dashLengths, 2);
+    g.setColour(ghostColour.withAlpha(0.85f));
+    g.fillPath(dashed);
+
+    if (width > 26.0f)
+    {
+      g.setColour(ghostColour.withAlpha(0.9f));
+      g.setFont(AppFont::getFont(juce::jmin(11.0f, pixelsPerSemitone * 0.9f)));
+      g.drawText(juce::String(ghost.label),
+                 rect.withTrimmedLeft(3.0f).toNearestInt(),
+                 juce::Justification::centredLeft, false);
+    }
+  }
+}
+
+void PianoRollComponent::drawMidiGuideGhostOutlines(juce::Graphics &g)
+{
+  if (midiGuideGhosts.empty() || coordMapper == nullptr || project == nullptr)
+    return;
+  if (!(pixelsPerSecond > 0.0f) || !(pixelsPerSemitone > 0.0f))
+    return;
+
+  const auto window = getVisibleProjectRange();
+  if (!(window.second > window.first))
+    return;
+
+  // V2/D-373: the guide sits below the active notes on purpose (the body of an
+  // edit stays readable). V1/V2 measured 0 cyan pixels under an active note, so
+  // the ghost is redrawn here as outline only - no fill, no label, same colour
+  // and size - when an active note covers it.
+  const juce::Colour ghostColour(0xFF35C4CF);
+  const float dashLengths[] = {4.0f, 3.0f};
+  juce::PathStrokeType stroke(1.2f);
+  const double sampleRate =
+      SAMPLE_RATE > 0 ? static_cast<double>(SAMPLE_RATE) : 44100.0;
+  const double hopSize = static_cast<double>(HOP_SIZE);
+
+  const auto noteCovers = [this, sampleRate, hopSize](double startProject,
+                                                      double endProject,
+                                                      float pitch) {
+    for (const auto &note : project->getNotes())
+    {
+      if (note.isRest())
+        continue;
+      const double noteStart =
+          static_cast<double>(note.getStartFrame()) * hopSize / sampleRate;
+      const double noteEnd =
+          static_cast<double>(note.getEndFrame()) * hopSize / sampleRate;
+      if (endProject < noteStart || startProject > noteEnd)
+        continue;
+      if (std::abs(note.getAdjustedMidiNote() - pitch) <= 0.5f)
+        return true;
+    }
+    return false;
+  };
+
+  for (const auto &ghost : midiGuideGhosts.all())
+  {
+    const double startProject =
+        coordMapper->timelineToProject(ghost.startHostSeconds);
+    const double endProject =
+        coordMapper->timelineToProject(ghost.endHostSeconds);
+    if (endProject < window.first || startProject > window.second)
+      continue;
+    if (!noteCovers(startProject, endProject, ghost.pitch))
+      continue;
+
+    const float x = timeToX(startProject);
+    const float right = timeToX(endProject);
+    const float width = juce::jmax(2.0f, right - x);
+    auto rect = juce::Rectangle<float>(x, midiToY(ghost.pitch), width,
+                                       juce::jmax(6.0f, pixelsPerSemitone));
+    rect = rect.reduced(0.0f, 1.0f);
+
+    juce::Path outline;
+    outline.addRoundedRectangle(rect, 3.0f);
+    juce::Path dashed;
+    stroke.createDashedStroke(dashed, outline, dashLengths, 2);
+    g.setColour(ghostColour.withAlpha(0.85f));
+    g.fillPath(dashed);
+  }
+}
