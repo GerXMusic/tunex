@@ -9,8 +9,8 @@
 #include "VisualWaveformEnvelope.h"
 #include "../Components/AppFont.h"
 #include "../EngineColours.h"
-#include "../../Utils/Constants.h"
-#include "../../Utils/ScaleUtils.h"
+#include "../../Utils/Core/Constants.h"
+#include "../../Domain/ScaleUtils.h"
 #include "../../Utils/UI/Theme.h"
 
 #include <algorithm>

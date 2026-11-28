@@ -10,7 +10,7 @@
 #include "../Components/StyledMessageBox.h"
 #include "ExportHelper.h"
 #include "../../Audio/IO/MidiExporter.h"
-#include "../../Utils/Localization.h"
+#include "../../Utils/Core/Localization.h"
 
 #include <thread>
 

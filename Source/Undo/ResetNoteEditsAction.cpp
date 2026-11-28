@@ -4,7 +4,7 @@
 #include "ResetNoteEditsAction.h"
 
 #include "../Models/Project.h"
-#include "../Utils/PitchCurveProcessor.h"
+#include "../Domain/PitchCurveProcessor.h"
 
 #include <algorithm>
 #include <limits>

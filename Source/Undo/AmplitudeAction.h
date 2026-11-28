@@ -2,8 +2,8 @@
 
 #include "UndoableAction.h"
 #include "../Models/Project.h"
-#include "../Utils/Constants.h"
-#include "../Utils/NoteGainCurve.h"
+#include "../Utils/Core/Constants.h"
+#include "../Utils/Core/NoteGainCurve.h"
 #include <functional>
 
 // Gain-only edits operate on the existing composite, without pitch synthesis.

@@ -1,6 +1,6 @@
 #include "BasePitchPreview.h"
-#include "BasePitchCurve.h"
-#include "Constants.h"
+#include "../Utils/Core/BasePitchCurve.h"
+#include "../Utils/Core/Constants.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>

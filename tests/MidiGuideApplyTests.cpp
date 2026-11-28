@@ -7,8 +7,8 @@
 #include "../Source/Models/MidiGuide.h"
 #include "../Source/Models/Project.h"
 #include "../Source/Undo/UndoActions.h"
-#include "../Source/Utils/NotePitch.h"
-#include "../Source/Utils/PitchCurveProcessor.h"
+#include "../Source/Domain/NotePitch.h"
+#include "../Source/Domain/PitchCurveProcessor.h"
 
 #include <cmath>
 #include <cstdio>

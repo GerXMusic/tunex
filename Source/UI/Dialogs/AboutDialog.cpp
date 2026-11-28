@@ -9,7 +9,7 @@
 #include "../Components/AppFont.h"
 #include "../Components/DarkLookAndFeel.h"
 #include "BinaryData.h"
-#include "../../Utils/Localization.h"
+#include "../../Utils/Core/Localization.h"
 #include "../../Utils/UI/Theme.h"
 
 namespace

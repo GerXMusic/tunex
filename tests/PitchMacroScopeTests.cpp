@@ -1,4 +1,4 @@
-#include "../Source/Utils/PitchMacroScope.h"
+#include "../Source/Domain/PitchMacroScope.h"
 #include "TestAssert.h"
 #include <iostream>
 

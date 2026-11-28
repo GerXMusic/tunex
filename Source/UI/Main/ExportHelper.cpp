@@ -1,6 +1,6 @@
 #include "ExportHelper.h"
-#include "../../Utils/AudioResampler.h"
-#include "../../Utils/Localization.h"
+#include "../../Utils/Core/AudioResampler.h"
+#include "../../Utils/Core/Localization.h"
 #include "../StyledComponents.h"
 #include <cmath>
 

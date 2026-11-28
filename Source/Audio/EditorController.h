@@ -11,7 +11,7 @@
 #include "../Models/SynthesisEngineType.h"
 #include "Vocoder.h"
 #include "../Models/Project.h"
-#include "../Utils/AppLogger.h"
+#include "../Utils/Core/AppLogger.h"
 
 #include <atomic>
 #include <cstdint>

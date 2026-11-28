@@ -3,8 +3,8 @@
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 #include "MidiGuideTrackApply.h"
 
-#include "../Utils/NotePitch.h"
-#include "../Utils/PitchCurveProcessor.h"
+#include "../Domain/NotePitch.h"
+#include "../Domain/PitchCurveProcessor.h"
 
 #include <algorithm>
 #include <cmath>

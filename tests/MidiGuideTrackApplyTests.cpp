@@ -22,11 +22,11 @@
 #include "../Source/UI/MainComponent.h"
 #include "../Source/Undo/DocumentBatchAction.h"
 #include "../Source/Undo/PitchUndoManager.h"
-#include "../Source/Utils/Localization.h"
-#include "../Source/Utils/NotePitch.h"
-#include "../Source/Utils/OnnxRuntime.h"
-#include "../Source/Utils/PitchCurveProcessor.h"
-#include "../Source/Utils/TransformParams.h"
+#include "../Source/Utils/Core/Localization.h"
+#include "../Source/Domain/NotePitch.h"
+#include "../Source/Utils/Core/OnnxRuntime.h"
+#include "../Source/Domain/PitchCurveProcessor.h"
+#include "../Source/Domain/TransformParams.h"
 
 #include <algorithm>
 #include <cmath>

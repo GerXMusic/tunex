@@ -1,7 +1,7 @@
 // D-197: dirty range per silence-bounded block + vocoder background load.
 #include "../Source/Models/Project.h"
 #include "../Source/Audio/Vocoder.h"
-#include "../Source/Utils/Constants.h"
+#include "../Source/Utils/Core/Constants.h"
 #include "TestAssert.h"
 #include <chrono>
 #include <cmath>

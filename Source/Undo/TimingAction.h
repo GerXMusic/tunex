@@ -2,8 +2,8 @@
 
 #include "UndoableAction.h"
 #include "../Models/Project.h"
-#include "../Utils/PitchCurveProcessor.h"
-#include "../Utils/TimingRegionUtils.h"
+#include "../Domain/PitchCurveProcessor.h"
+#include "../Domain/TimingRegionUtils.h"
 
 #include <algorithm>
 #include <limits>

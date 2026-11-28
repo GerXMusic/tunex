@@ -1,6 +1,6 @@
 #include "RMVPEPitchDetector.h"
-#include "../Utils/AppLogger.h"
-#include "../Utils/OnnxRuntime.h"
+#include "../Utils/Core/AppLogger.h"
+#include "../Utils/Core/OnnxRuntime.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>

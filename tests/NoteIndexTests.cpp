@@ -8,7 +8,7 @@
 
 #include "../Source/Models/DocumentNoteIndex.h"
 #include "../Source/Models/Project.h"
-#include "../Source/Utils/NotePitch.h"
+#include "../Source/Domain/NotePitch.h"
 
 #include <algorithm>
 #include <cmath>

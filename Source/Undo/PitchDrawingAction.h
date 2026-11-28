@@ -3,8 +3,8 @@
 #include "UndoableAction.h"
 #include "../Models/Note.h"
 #include "../Models/Project.h"
-#include "../Utils/PitchCurveProcessor.h"
-#include "../Utils/TransformParams.h"
+#include "../Domain/PitchCurveProcessor.h"
+#include "../Domain/TransformParams.h"
 
 #include <algorithm>
 #include <limits>

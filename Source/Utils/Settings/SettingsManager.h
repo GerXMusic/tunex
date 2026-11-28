@@ -5,7 +5,7 @@
 #include "../../Audio/Vocoder.h"
 #include "../../JuceHeader.h"
 #include "ExportSettings.h"
-#include "../PlatformPaths.h"
+#include "../Core/PlatformPaths.h"
 #include <functional>
 
 /**

@@ -17,7 +17,7 @@
 
 #include "../Source/Models/Project.h"
 #include "../Source/Models/ProjectSerializer.h"
-#include "../Source/Utils/Constants.h"
+#include "../Source/Utils/Core/Constants.h"
 #include "TestAssert.h"
 
 #include <iostream>

@@ -8,7 +8,7 @@
 
 #include "../MainComponent.h"
 #include "../Commands.h"
-#include "../../Utils/Localization.h"
+#include "../../Utils/Core/Localization.h"
 
 void CommandController::getAllCommands(juce::Array<juce::CommandID> &commands)
 {

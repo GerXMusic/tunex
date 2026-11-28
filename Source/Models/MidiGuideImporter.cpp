@@ -3,8 +3,8 @@
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 #include "MidiGuideImporter.h"
 
-#include "../Utils/Constants.h"
-#include "../Utils/SHA256Utils.h"
+#include "../Utils/Core/Constants.h"
+#include "../Utils/Core/SHA256Utils.h"
 
 MidiGuideImporter::Result
 MidiGuideImporter::importMidiFile(const juce::File &file)

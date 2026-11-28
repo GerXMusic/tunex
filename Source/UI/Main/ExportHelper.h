@@ -3,7 +3,7 @@
 #include "../../JuceHeader.h"
 #include "../../Utils/Settings/ExportSettings.h"
 #include "../../Utils/UI/Theme.h"
-#include "../../Utils/Localization.h"
+#include "../../Utils/Core/Localization.h"
 #include <functional>
 #include <optional>
 

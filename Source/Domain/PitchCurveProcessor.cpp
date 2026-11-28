@@ -1,9 +1,9 @@
 #include "PitchCurveProcessor.h"
-#include "BasePitchCurve.h"
-#include "CurveResampler.h"
-#include "PitchToolOperations.h"
-#include "AppLogger.h"
-#include "Constants.h"
+#include "../Utils/Core/BasePitchCurve.h"
+#include "../Utils/Core/CurveResampler.h"
+#include "../Utils/Core/PitchToolOperations.h"
+#include "../Utils/Core/AppLogger.h"
+#include "../Utils/Core/Constants.h"
 #include <algorithm>
 #include <cmath>
 

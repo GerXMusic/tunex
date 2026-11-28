@@ -9,7 +9,7 @@
 #   cmake -DSOURCE_DIR=<repo>/Source -DRULE=<rule> -P SourceGuard.cmake
 #
 # pitch-writes:     a note's pitch and its Correct Pitch reference are written
-#                   only through Source/Utils/NotePitch.h, so the reference
+#                   only through Source/Domain/NotePitch.h, so the reference
 #                   rule cannot be forgotten by a new feature.
 # note-selection:   Note::selected is derived from the document selection, so it
 #                   is written only in Source/Models/DocumentNoteSelection.cpp
@@ -37,9 +37,9 @@ endif()
 
 if("${RULE}" STREQUAL "pitch-writes")
     set(scan_dir "${SOURCE_DIR}")
-    set(allowed "${SOURCE_DIR}/Models/Note.h" "${SOURCE_DIR}/Utils/NotePitch.h")
+    set(allowed "${SOURCE_DIR}/Models/Note.h" "${SOURCE_DIR}/Domain/NotePitch.h")
     set(pattern "(setMidiNote|setLastNonMacroMidiNote|setMidiNoteFromPitchCorrection)[ \t]*\\(")
-    set(hint "Use NotePitch::applyEdit / restore / applyCorrection / setCorrectionSource / setSungPitch instead (see Source/Utils/NotePitch.h).")
+    set(hint "Use NotePitch::applyEdit / restore / applyCorrection / setCorrectionSource / setSungPitch instead (see Source/Domain/NotePitch.h).")
 elseif("${RULE}" STREQUAL "note-selection")
     # N9 (D-349): a note's selected flag is a derived view of the document
     # selection, never a second truth. The set lives in

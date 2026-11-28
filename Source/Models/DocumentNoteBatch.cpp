@@ -4,10 +4,10 @@
 #include "DocumentNoteBatch.h"
 
 #include "../Undo/TimingAction.h"
-#include "../Utils/Constants.h"
-#include "../Utils/NotePitch.h"
-#include "../Utils/PitchCurveProcessor.h"
-#include "../Utils/TimingQuantize.h"
+#include "../Utils/Core/Constants.h"
+#include "../Domain/NotePitch.h"
+#include "../Domain/PitchCurveProcessor.h"
+#include "../Utils/Core/TimingQuantize.h"
 
 #include <algorithm>
 #include <cmath>

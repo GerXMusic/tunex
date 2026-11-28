@@ -15,13 +15,20 @@ archivo citado aquí ya no existe, el mapa está viejo.
 | Caja | Qué hace (una frase) | Dónde vive hoy |
 |---|---|---|
 | `UI` | ventana, piano roll, inspector, diálogos y todo lo que se pinta | `UI/` |
-| `App/Interfaces` | contratos entre el plugin y la UI (`IMainView`, factory); hoy no tiene carpeta propia | `UI/IMainView.h`, `UI/MainViewFactory.{h,cpp}` |
+| `App/Interfaces` | contratos entre el plugin y la UI (`IMainView`, factory) | `App/Interfaces/IMainView.h`, `App/Interfaces/MainViewFactory.h` (la implementación sigue en `UI/MainViewFactory.cpp`) |
 | `Plugin` | host VST3/ARA: estado, captura, regiones, scheduler de publicación | `Plugin/` |
-| `Audio` | motor, síntesis, IO, tiempo real y mapa de tempo del host | `Audio/` |
+| `Audio` | motor, síntesis, IO, tiempo real y mapa de tempo del host | `Audio/`, `Audio/DSP/` (mel) |
 | `Undo` | acciones reversibles sobre `Models` | `Undo/` |
 | `Models` | `Project`, `Note`, `RenderPlan`, serialización y guías MIDI | `Models/` |
-| `Utils/Core` | cadenas, archivos, logging, plataforma, curvas de pitch | `Utils/` |
+| `Utils/Core` | cadenas, archivos, logging, plataforma, curvas de pitch | `Utils/Core/` |
 | `pitchcore` | render matemático puro (F0 → segmentar → PSOLA/espectral/neuronal → WAV) | `codigo/pitchcore/`, sin JUCE |
+
+**`Domain` (F2.5, D-389).** `Utils` se partió en dos: `Utils/Core` es hoja y
+`Domain/` guarda las reglas que conocen `Models` (`NotePitch`,
+`PitchCurveProcessor`, `NoteAmplitude`, `ScaleUtils`, `HarmonyUtils`,
+`TimingRegionUtils`, `TransformParams`, `PitchMacroScope`, `BasePitchPreview` y
+la declaración `MelRebuild.h`). `Models` y `Domain` se incluyen mutuamente; el
+ciclo que se rompió es `Utils ↔ Models`.
 
 ## Dos flujos que hay que tener en la cabeza
 
@@ -45,9 +52,9 @@ archivo citado aquí ya no existe, el mapa está viejo.
 | El undo de una nota | `Undo/NoteActions.h`, `Undo/PitchUndoManager.h`; tras un cambio de historial se llama `MainComponent::afterHistoryChange` y `PianoRollComponent::dropTransientNotePointers()` |
 | El audio de una nota muda | se decide en `Models/Note.h:193` (`isMuted()`), `Models/Project.cpp:173-208` (`shouldResetNeutralNoteToOriginal`, `noteHasAudioRelevantEdit`) y se escribe por `Models/DocumentNoteBatch.cpp:287` (`setMuted`) |
 | El corte / la unión | geometría en `UI/PianoRoll/NoteSplitter.cpp` (`splitNote`, `mergeNotes`); gesto en `UI/PianoRoll/States/SplitHandler.cpp` y `PianoRollComponent.cpp`; undo en `Undo/InspectorEditAction.h` / `NoteActions.h` |
-| La inclinación (tilt) | datos en `Models/Note.h` (`tilt`, `tiltFineLeft`, `tiltFineRight`); matemática en `Utils/PitchToolOperations.cpp:10` (`tiltDeltaPitch`) y `Utils/PitchCurveProcessor.cpp:82` (`collectNoteSegments`); UI en `UI/VariAudioInspector.cpp:329-335` y `UI/PianoRoll/PitchToolHandles.h` |
-| El tempo del host | `Audio/Engine/HostTempoMap.{h,cpp}` y `Audio/Engine/HostSyncService.cpp`; en ARA lo lee `Plugin/ARATempoMapReader.{h,cpp}` |
-| La guía MIDI | `Models/MidiGuide.h`, `DocumentMidiGuides.h`, `MidiGuidePersistence.cpp`, `MidiGuideTrackApply.cpp`; panel en `UI/MidiGuidePanel.cpp`; importación en `Audio/IO/MidiGuideImporter.cpp` |
+| La inclinación (tilt) | datos en `Models/Note.h` (`tilt`, `tiltFineLeft`, `tiltFineRight`); matemática en `Utils/Core/PitchToolOperations.cpp:10` (`tiltDeltaPitch`) y `Domain/PitchCurveProcessor.cpp:82` (`collectNoteSegments`); UI en `UI/VariAudioInspector.cpp:329-335` y `UI/PianoRoll/PitchToolHandles.h` |
+| El tempo del host | `Models/HostTempoMap.h`, `Audio/Engine/HostTempoMap.cpp` y `Audio/Engine/HostSyncService.cpp`; en ARA lo lee `Plugin/ARATempoMapReader.{h,cpp}` |
+| La guía MIDI | `Models/MidiGuide.h`, `DocumentMidiGuides.h`, `MidiGuidePersistence.cpp`, `MidiGuideTrackApply.cpp`; panel en `UI/MidiGuidePanel.cpp`; importación en `Models/MidiGuideImporter.cpp` |
 | El estado al guardar/reabrir | `Models/ProjectSerializer.cpp` (`toBinaryArchive`/`fromBinaryArchive`, `FORMAT_VERSION`); estado del plugin en `Plugin/PluginProcessor.cpp:2288` (`getStateInformation`) y `:2341` (`setStateInformation`) |
 | El análisis ARA | `Audio/EditorController.cpp:777` (`analyzeAudio`) y `:1142` (`analyzeAudioAsync`); ciclo ARA en `Plugin/ARADocumentController.cpp` |
 | La captura no-ARA | `Plugin/NonAraCaptureController.{h,cpp}` (`processBlock`, `:43`) |
@@ -76,17 +83,23 @@ archivo citado aquí ya no existe, el mapa está viejo.
 ## Reglas de dependencia
 
 ```
-UI → App → Plugin / Audio / Undo → Models → Utils/Core
+UI → App / Audio / Undo → Models ↔ Domain → Utils/Core
+Plugin → App / Audio / Models / Undo / Utils/Core
 pitchcore: STL y nada más (sin JUCE, sin Models del plugin)
 ```
 
 - `UI` puede incluir `App`, `Audio`, `Models`, `Undo`, `Utils`; **no** incluye
   internos de `Plugin` ni `pitchcore` directamente.
 - `Plugin` puede incluir `Audio`, `Models`, `Undo`, `Utils`, `App`; **no** widgets
-  de `UI` ni `pitchcore` directamente.
-- `Audio` puede incluir `Models`, `Utils` y `pitchcore`; **no** `UI` ni `Plugin`.
-- `Undo` solo toca `Models` y `Utils`; **no** `UI`, `Audio` ni `Plugin`.
-- `Models` solo depende de `Utils/Core`; **no** `Audio`, `UI` ni `Plugin`.
+  de `UI` ni `pitchcore` directamente. Su única inclusión directa desde `UI` es
+  `UI/CursorFollowPolicy.h` (lógica pura, sin JUCE ni widgets).
+- `Audio` puede incluir `Models`, `Domain`, `Utils/Core` y `pitchcore`; **no** `UI`
+  ni `Plugin`.
+- `Undo` solo toca `Models`, `Domain` y `Utils/Core`; **no** `UI`, `Audio` ni
+  `Plugin`.
+- `Models` depende de `Domain` y `Utils/Core`; **no** `Audio`, `UI` ni `Plugin`.
+- `Domain` son las reglas de pitch/escala que conocen `Models`; solo puede
+  incluir `Models` y `Utils/Core`, nunca `UI`, `Audio` ni `Plugin`.
 - `Utils/Core` no conoce nada del dominio.
 - Si un archivo nuevo necesita romper esta tabla, primero se escribe la excepción
   en `dev-rules.md` / `dev-rules.es.md` y se justifica; no se descubre después.
@@ -117,20 +130,32 @@ El resto, por carpeta:
   `States/NoteEditState.h` guarda el estado editable de una nota y los
   predicados de «tiene ediciones».
 - `UI/Main/` — piezas de `MainComponent` ya extraídas: `AuditionOutput`,
-  `DeferredRenderQueue`, `RenderState`, `SettingsManager`, `MenuHandler`,
-  `ProjectIO`, `ExportHelper`, `ExportController`, `EditorTooltip`,
-  `FileDropController`.
+  `DeferredRenderQueue`, `RenderState`, `MenuHandler`, `ProjectIO`,
+  `ExportHelper`, `ExportController`, `EditorTooltip`, `FileDropController` y la
+  implementación de `SettingsManager` (su cabecera vive en `Utils/Settings/`).
 - `UI/Components/`, `UI/Workspace/`, `UI/Dialogs/` — widgets, paneles y diálogos.
+- `App/Interfaces/` — `IMainView.h` y `MainViewFactory.h`; la fábrica se
+  implementa en `UI/MainViewFactory.cpp`.
 - `Plugin/` — además del processor y el documento ARA: `NonAraCaptureController`,
-  `ARATempoMapReader`, `RenderControllers.h`, `AraDiagnostics.h`.
+  `ARATempoMapReader`, `RenderControllers.h`.
 - `Audio/Synthesis/` — `IncrementalSynthesizer`, `PsolaSynthesizer`,
-  `PitchcoreSynthesizer`, `EngineBlocks`, formantes.
-- `Audio/Engine/` — tempo del host, transporte del plugin, cuantización.
+  `PitchcoreSynthesizer`, formantes.
+- `Audio/DSP/` — `MelSpectrogram` y `MelRebuild` (restauración del mel de un
+  archivo antiguo, declarada en `Domain/MelRebuild.h`).
+- `Audio/Engine/` — mapa de tempo del host (la cabecera `HostTempoMap.h` vive en
+  `Models/`), transporte del plugin, cuantización.
 - `Audio/IO/` — importación/exportación de audio y MIDI.
-- `Models/` — `Note`, `Project`, `RenderPlan`, serialización, guías MIDI y lotes
-  de documento (`Document*`).
+- `Models/` — `Note`, `Project`, `RenderPlan`, serialización, guías MIDI, lotes
+  de documento (`Document*`), `SynthesisEngineType.h`, `EngineBlocks.h`,
+  `HostTempoMap.h` y `MidiGuideImporter`.
+- `Domain/` — reglas de pitch y escala que conocen `Models` (`NotePitch`,
+  `PitchCurveProcessor`, `NoteAmplitude`, `ScaleUtils`, `HarmonyUtils`,
+  `TimingRegionUtils`, `TransformParams`, `PitchMacroScope`, `BasePitchPreview`)
+  y la declaración `MelRebuild.h`.
 - `Undo/` — una acción por familia: nota, mute, borrar, drag, timing, pitch
-  drawing, inspector; `ResetNoteEditsAction` (restablecer) y `TrackDragAction`
-  (arrastre de pistas) viven aquí.
-- `Utils/` — pitch (`NotePitch`, `PitchCurveProcessor`, `PitchToolOperations`),
-  escala/armonía, ONNX, plataforma, localización y `Utils/UI/`.
+  drawing, inspector; `ResetNoteEditsAction` (restablecer), `TrackDragAction`
+  (arrastre de pistas) y el antiguo `UndoManager.h` viven aquí.
+- `Utils/Core/` — pitch de bajo nivel (`PitchToolOperations`, `BasePitchCurve`,
+  `CurveResampler`), ONNX, plataforma, localización y `Utils/UI/`.
+- `Utils/Diagnostics/` — `AraDiagnostics.h`.
+- `Utils/Settings/` — `SettingsManager.h` y `ExportSettings.h`.

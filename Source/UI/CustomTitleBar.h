@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../JuceHeader.h"
-#include "../Utils/Localization.h"
+#include "../Utils/Core/Localization.h"
 
 /**
  * Custom title bar component for frameless window.

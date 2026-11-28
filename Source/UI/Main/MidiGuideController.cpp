@@ -12,11 +12,11 @@
 #include "../../Models/MidiGuideImporter.h"
 #include "../../Models/GuideApplicationPlan.h"
 #include "../../Models/MidiGuideRegionScope.h"
-#include "../../Utils/Constants.h"
-#include "../../Utils/Localization.h"
-#include "../../Utils/NotePitch.h"
-#include "../../Utils/PitchCurveProcessor.h"
-#include "../../Utils/PlatformPaths.h"
+#include "../../Utils/Core/Constants.h"
+#include "../../Utils/Core/Localization.h"
+#include "../../Domain/NotePitch.h"
+#include "../../Domain/PitchCurveProcessor.h"
+#include "../../Utils/Core/PlatformPaths.h"
 
 // The tempo map the guide math must use: the host's when ARA published a real
 // one, otherwise the constant fallback the editor already shows.

@@ -1,7 +1,7 @@
 #include "../Source/UI/PianoRollWorkspaceView.h"
 #include "../Source/UI/Dialogs/QuantizePitchDialog.h"
 #include "../Source/Undo/PitchUndoManager.h"
-#include "../Source/Utils/Localization.h"
+#include "../Source/Utils/Core/Localization.h"
 #include "TestAssert.h"
 #include <cmath>
 #include <iostream>

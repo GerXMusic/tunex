@@ -5,7 +5,7 @@
 #include "../Models/Note.h"
 #include "../Models/Project.h"
 #include "../Undo/UndoActions.h"
-#include "../Utils/Localization.h"
+#include "../Utils/Core/Localization.h"
 #include "../Utils/UI/Theme.h"
 #include "../App/Interfaces/IMainView.h"
 #include "StyledComponents.h"

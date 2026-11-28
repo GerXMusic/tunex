@@ -3,7 +3,7 @@
 #include "StyledComponents.h"
 #include "Components/AppFont.h"
 #include "MelodyneIcons.h"
-#include "../Utils/Localization.h"
+#include "../Utils/Core/Localization.h"
 #include "../Utils/UI/TimecodeFont.h"
 #include "BinaryData.h"
 

@@ -1,9 +1,9 @@
 #include "PitchDrawingHandler.h"
 #include "../../../Undo/PitchDrawingAction.h"
-#include "../../../Utils/Constants.h"
-#include "../../../Utils/PitchCurveProcessor.h"
-#include "../../../Utils/NotePitch.h"
-#include "../../../Utils/TransformParams.h"
+#include "../../../Utils/Core/Constants.h"
+#include "../../../Domain/PitchCurveProcessor.h"
+#include "../../../Domain/NotePitch.h"
+#include "../../../Domain/TransformParams.h"
 #include "../../../Utils/UI/Theme.h"
 
 #include <algorithm>

@@ -3,7 +3,7 @@
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 #include "MidiGuidePersistence.h"
 
-#include "../Utils/PlatformPaths.h"
+#include "../Utils/Core/PlatformPaths.h"
 #include "TrackIdentity.h"
 
 #include <algorithm>

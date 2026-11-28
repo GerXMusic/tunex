@@ -1,10 +1,10 @@
 #include "ARADocumentController.h"
-#include "../Utils/AudioResampler.h"
+#include "../Utils/Core/AudioResampler.h"
 
 #if JucePlugin_Enable_ARA
 
 #include "../Models/ProjectSerializer.h"
-#include "../Utils/Constants.h"
+#include "../Utils/Core/Constants.h"
 #include "AraSourceIdentity.h"
 #include "PluginProcessor.h"
 #include "PitchNetAudioModification.h"

@@ -2,7 +2,7 @@
 #include "../Components/AppFont.h"
 #include "../Components/DarkLookAndFeel.h"
 #include "../Components/StyledWidgets.h"
-#include "../../Utils/Localization.h"
+#include "../../Utils/Core/Localization.h"
 #include "../../Utils/UI/Theme.h"
 #include <utility>
 

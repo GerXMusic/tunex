@@ -5,13 +5,13 @@
 
 #include "../MainComponent.h"
 #include "../../Models/ProjectSerializer.h"
-#include "../../Utils/AppLogger.h"
-#include "../../Utils/Constants.h"
-#include "../../Utils/Localization.h"
-#include "../../Utils/MelSpectrogram.h"
-#include "../../Utils/PitchCurveProcessor.h"
-#include "../../Utils/PlatformPaths.h"
-#include "../../Utils/SHA256Utils.h"
+#include "../../Utils/Core/AppLogger.h"
+#include "../../Utils/Core/Constants.h"
+#include "../../Utils/Core/Localization.h"
+#include "../../Audio/DSP/MelSpectrogram.h"
+#include "../../Domain/PitchCurveProcessor.h"
+#include "../../Utils/Core/PlatformPaths.h"
+#include "../../Utils/Core/SHA256Utils.h"
 
 void MainComponent::openProjectFile(const juce::File &file) {
   if (isLoadingAudio.load())

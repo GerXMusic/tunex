@@ -2,7 +2,7 @@
 // Part of TuneX, a modified version of PitchNet. Licensed under the GNU
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 
-#include "../Source/Utils/HarmonyUtils.h"
+#include "../Source/Domain/HarmonyUtils.h"
 #include "TestAssert.h"
 #include <iostream>
 

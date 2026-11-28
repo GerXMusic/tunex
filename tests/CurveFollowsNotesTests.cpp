@@ -14,8 +14,8 @@
 #include "../Source/UI/PianoRollComponent.h"
 #include "../Source/UI/PianoRoll/PitchCurveRenderer.h"
 #include "../Source/Undo/PitchUndoManager.h"
-#include "../Source/Utils/Constants.h"
-#include "../Source/Utils/PitchCurveProcessor.h"
+#include "../Source/Utils/Core/Constants.h"
+#include "../Source/Domain/PitchCurveProcessor.h"
 #include "TestAssert.h"
 
 #include <cmath>

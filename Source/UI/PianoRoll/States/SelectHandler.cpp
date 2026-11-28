@@ -1,10 +1,10 @@
 #include "SelectHandler.h"
 #include "../../PianoRollComponent.h"
-#include "../../../Utils/PitchCurveProcessor.h"
-#include "../../../Utils/ScaleUtils.h"
-#include "../../../Utils/NotePitch.h"
-#include "../../../Utils/BasePitchPreview.h"
-#include "../../../Utils/TransformParams.h"
+#include "../../../Domain/PitchCurveProcessor.h"
+#include "../../../Domain/ScaleUtils.h"
+#include "../../../Domain/NotePitch.h"
+#include "../../../Domain/BasePitchPreview.h"
+#include "../../../Domain/TransformParams.h"
 #include "../../../Undo/PitchToolAction.h"
 
 #include <unordered_set>

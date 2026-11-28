@@ -1,9 +1,9 @@
 #include "SettingsComponent.h"
 #include "GpuDeviceList.h"
-#include "../Utils/OnnxRuntime.h"
-#include "../Utils/Constants.h"
+#include "../Utils/Core/OnnxRuntime.h"
+#include "../Utils/Core/Constants.h"
 #include "../Utils/UI/Theme.h"
-#include "../Utils/Localization.h"
+#include "../Utils/Core/Localization.h"
 
 #ifdef HAVE_ONNXRUNTIME
 #include <onnxruntime_cxx_api.h>

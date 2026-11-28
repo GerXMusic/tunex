@@ -1,6 +1,6 @@
 #include "../App/Interfaces/MainViewFactory.h"
 #include "MainComponent.h"
-#include "../Utils/AppLogger.h"
+#include "../Utils/Core/AppLogger.h"
 #include "../Utils/UI/TimecodeFont.h"
 #include "../Utils/UI/WindowSizing.h"
 #include "StyledComponents.h"

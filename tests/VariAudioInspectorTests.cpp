@@ -6,9 +6,9 @@
 #include "../Source/UI/PianoRollComponent.h"
 #include "../Source/UI/VariAudioInspector.h"
 #include "../Source/Undo/PitchUndoManager.h"
-#include "../Source/Utils/PitchMacroScope.h"
-#include "../Source/Utils/HarmonyUtils.h"
-#include "../Source/Utils/ScaleUtils.h"
+#include "../Source/Domain/PitchMacroScope.h"
+#include "../Source/Domain/HarmonyUtils.h"
+#include "../Source/Domain/ScaleUtils.h"
 #include "TestAssert.h"
 #include <cmath>
 #include <iostream>

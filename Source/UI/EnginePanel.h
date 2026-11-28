@@ -4,7 +4,7 @@
 #include "GuiTypes.h"
 #include "../Models/SynthesisEngineType.h"
 #include "../Models/Note.h"
-#include "../Utils/Localization.h"
+#include "../Utils/Core/Localization.h"
 #include "../Utils/UI/Theme.h"
 #include <functional>
 #include <optional>

@@ -1,8 +1,8 @@
 #include "Vocoder.h"
-#include "../Utils/AppLogger.h"
-#include "../Utils/OnnxRuntime.h"
-#include "../Utils/Constants.h"
-#include "../Utils/PlatformPaths.h"
+#include "../Utils/Core/AppLogger.h"
+#include "../Utils/Core/OnnxRuntime.h"
+#include "../Utils/Core/Constants.h"
+#include "../Utils/Core/PlatformPaths.h"
 #include "SharedDevicePreference.h"
 #include <algorithm>
 #include <chrono>

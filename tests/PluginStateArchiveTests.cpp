@@ -6,8 +6,8 @@
 // to break silently: a project still loads, it just comes back without the
 // mel the synthesizer needs, or with a length prefix that no longer matches.
 #include "../Source/Models/ProjectSerializer.h"
-#include "../Source/Utils/Constants.h"
-#include "../Source/Utils/MelSpectrogram.h"
+#include "../Source/Utils/Core/Constants.h"
+#include "../Source/Audio/DSP/MelSpectrogram.h"
 #include "TestAssert.h"
 #include <cmath>
 #include <iostream>

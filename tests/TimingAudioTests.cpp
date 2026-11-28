@@ -29,9 +29,9 @@
 #include "../Source/Audio/Synthesis/IncrementalSynthesizer.h"
 #include "../Source/Models/Project.h"
 #include "../Source/Undo/TimingAction.h"
-#include "../Source/Utils/Constants.h"
-#include "../Source/Utils/PitchCurveProcessor.h"
-#include "../Source/Utils/TimingQuantize.h"
+#include "../Source/Utils/Core/Constants.h"
+#include "../Source/Domain/PitchCurveProcessor.h"
+#include "../Source/Utils/Core/TimingQuantize.h"
 #include "TestAssert.h"
 
 #include <algorithm>

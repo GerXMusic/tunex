@@ -7,7 +7,7 @@
 #include "AuditionController.h"
 
 #include "../MainComponent.h"
-#include "../../Utils/Constants.h"
+#include "../../Utils/Core/Constants.h"
 
 void AuditionController::previewNoteRegion(int startFrame, int endFrame)
 {

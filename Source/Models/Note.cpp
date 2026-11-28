@@ -1,5 +1,5 @@
 #include "Note.h"
-#include "../Utils/Constants.h"
+#include "../Utils/Core/Constants.h"
 #include <cmath>
 
 Note::Note(int startFrame, int endFrame, float midiNote)

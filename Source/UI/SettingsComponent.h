@@ -2,8 +2,8 @@
 
 #include "../Audio/PitchDetectorType.h"
 #include "../JuceHeader.h"
-#include "../Utils/Constants.h"
-#include "../Utils/Localization.h"
+#include "../Utils/Core/Constants.h"
+#include "../Utils/Core/Localization.h"
 #include "../Utils/Settings/SettingsManager.h"
 #include "StyledComponents.h"
 #include <functional>

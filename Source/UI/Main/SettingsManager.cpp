@@ -1,6 +1,6 @@
 #include "../../Utils/Settings/SettingsManager.h"
 #include "ExportHelper.h"
-#include "../../Utils/AppLogger.h"
+#include "../../Utils/Core/AppLogger.h"
 #include "../GpuDeviceList.h"
 
 SettingsManager::SettingsManager()

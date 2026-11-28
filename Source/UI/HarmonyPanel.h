@@ -6,8 +6,8 @@
 
 #include "../JuceHeader.h"
 #include "../Models/Project.h"
-#include "../Utils/HarmonyUtils.h"
-#include "../Utils/Localization.h"
+#include "../Domain/HarmonyUtils.h"
+#include "../Utils/Core/Localization.h"
 #include "Workspace/PanelContent.h"
 #include <array>
 #include <functional>

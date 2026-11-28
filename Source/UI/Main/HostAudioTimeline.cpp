@@ -10,8 +10,8 @@
 #include "../AraViewFocusPolicy.h"
 #include "../CursorFollowPolicy.h"
 #include "../HostTimelineStatePolicy.h"
-#include "../../Utils/Constants.h"
-#include "../../Utils/Localization.h"
+#include "../../Utils/Core/Constants.h"
+#include "../../Utils/Core/Localization.h"
 #include "../../Models/Project.h"
 
 void HostTransportController::setHostAudio(const juce::AudioBuffer<float> &buffer,

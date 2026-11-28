@@ -1,9 +1,9 @@
 #include "PitchCurveRenderer.h"
 #include "PitchEditor.h"
 #include "States/SelectHandler.h"
-#include "../../Utils/BasePitchCurve.h"
-#include "../../Utils/PitchCurveProcessor.h"
-#include "../../Utils/Constants.h"
+#include "../../Utils/Core/BasePitchCurve.h"
+#include "../../Domain/PitchCurveProcessor.h"
+#include "../../Utils/Core/Constants.h"
 #include "../../Utils/UI/Theme.h"
 
 #include <algorithm>

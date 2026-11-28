@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../../JuceHeader.h"
-#include "../../Utils/Localization.h"
+#include "../../Utils/Core/Localization.h"
 #include "../../Utils/UI/Theme.h"
 #include "AppFont.h"
 #include <functional>

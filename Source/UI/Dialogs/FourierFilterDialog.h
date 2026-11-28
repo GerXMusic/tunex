@@ -2,7 +2,7 @@
 
 #include "../../JuceHeader.h"
 #include "../../Models/Note.h"
-#include "../../Utils/FourierPitchFilter.h"
+#include "../../Utils/Core/FourierPitchFilter.h"
 #include <vector>
 #include <functional>
 

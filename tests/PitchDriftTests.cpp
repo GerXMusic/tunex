@@ -1,5 +1,5 @@
-#include "../Source/Utils/PitchToolOperations.h"
-#include "../Source/Utils/Constants.h"
+#include "../Source/Utils/Core/PitchToolOperations.h"
+#include "../Source/Utils/Core/Constants.h"
 #include <cassert>
 #include <cmath>
 #include <iostream>

@@ -10,7 +10,7 @@
 #include "../Source/Audio/EditorController.h"
 #include "../Source/UI/MainComponent.h"
 #include "../Source/Undo/PitchUndoManager.h"
-#include "../Source/Utils/OnnxRuntime.h"
+#include "../Source/Utils/Core/OnnxRuntime.h"
 #include "TestAssert.h"
 #include <onnxruntime_cxx_api.h>
 #include <cmath>

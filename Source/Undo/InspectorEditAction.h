@@ -6,9 +6,9 @@
 
 #include "UndoableAction.h"
 #include "../Models/Project.h"
-#include "../Utils/PitchCurveProcessor.h"
-#include "../Utils/TransformParams.h"
-#include "../Utils/NotePitch.h"
+#include "../Domain/PitchCurveProcessor.h"
+#include "../Domain/TransformParams.h"
+#include "../Domain/NotePitch.h"
 #include <algorithm>
 #include <limits>
 #include <vector>

@@ -13,7 +13,7 @@
 
 #include "../Source/Audio/EditorController.h"
 #include "../Source/Models/Project.h"
-#include "../Source/Utils/OnnxRuntime.h"
+#include "../Source/Utils/Core/OnnxRuntime.h"
 #include "TestAssert.h"
 
 #include <iostream>

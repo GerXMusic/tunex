@@ -14,7 +14,7 @@
 #include "../Source/Models/Project.h"
 #include "../Source/UI/PianoRollComponent.h"
 #include "../Source/UI/VariAudioInspector.h"
-#include "../Source/Utils/Localization.h"
+#include "../Source/Utils/Core/Localization.h"
 
 #include <algorithm>
 #include <cmath>

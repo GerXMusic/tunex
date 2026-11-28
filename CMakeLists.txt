@@ -531,6 +531,7 @@ endif()
 file(GLOB_RECURSE PITCHNET_CORE_SOURCES CONFIGURE_DEPENDS
     "Source/Audio/*.cpp" "Source/Audio/*.h"
     "Source/Models/*.cpp" "Source/Models/*.h"
+    "Source/Domain/*.cpp" "Source/Domain/*.h"
     "Source/Undo/*.cpp" "Source/Undo/*.h"
     "Source/Utils/*.cpp" "Source/Utils/*.h" "Source/Utils/*.mm"
     "Source/App/*.cpp" "Source/App/*.h"
@@ -541,10 +542,10 @@ if(NOT APPLE)
     list(FILTER PITCHNET_CORE_SOURCES EXCLUDE REGEX "\\.mm$")
 endif()
 list(APPEND PITCHNET_CORE_SOURCES
-    "Source/Utils/OnnxRuntimeLoader.cpp"
-    "Source/Utils/OnnxRuntimeLoader.h"
-    "Source/Utils/SHA256Utils.cpp"
-    "Source/Utils/SHA256Utils.h")
+    "Source/Utils/Core/OnnxRuntimeLoader.cpp"
+    "Source/Utils/Core/OnnxRuntimeLoader.h"
+    "Source/Utils/Core/SHA256Utils.cpp"
+    "Source/Utils/Core/SHA256Utils.h")
 if(APPLE)
     list(APPEND PITCHNET_CORE_SOURCES
         "Source/Audio/CoreMLVocoderBackend.mm")

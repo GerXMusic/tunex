@@ -3,7 +3,7 @@
 #include "PitchPopupMenu.h"
 #include "../GuiTypes.h"
 #include "../MelodyneIcons.h"
-#include "../../Utils/Localization.h"
+#include "../../Utils/Core/Localization.h"
 #include "BinaryData.h"
 #include <array>
 

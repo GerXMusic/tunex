@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../JuceHeader.h"
+#include "../../JuceHeader.h"
 #include "PlatformPaths.h"
 #include <functional>
 #include <map>

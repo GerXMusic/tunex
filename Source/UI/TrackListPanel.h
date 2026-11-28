@@ -4,7 +4,7 @@
 #include "../App/Interfaces/IMainView.h"
 #include "Workspace/PanelContent.h"
 #include "Components/StyledWidgets.h"
-#include "../Utils/Localization.h"
+#include "../Utils/Core/Localization.h"
 #include "Buttons.h"
 #include <memory>
 #include <functional>

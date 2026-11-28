@@ -8,7 +8,7 @@
 //
 // Las rejillas se expresan en frames (double) para no depender de SAMPLE_RATE.
 
-#include "../Source/Utils/TimingQuantize.h"
+#include "../Source/Utils/Core/TimingQuantize.h"
 #include "TestAssert.h"
 
 #include <cstdio>

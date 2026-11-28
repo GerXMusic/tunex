@@ -1,7 +1,7 @@
 #include "GAMEDetector.h"
-#include "../Utils/AppLogger.h"
-#include "../Utils/Localization.h"
-#include "../Utils/OnnxRuntime.h"
+#include "../Utils/Core/AppLogger.h"
+#include "../Utils/Core/Localization.h"
+#include "../Utils/Core/OnnxRuntime.h"
 #include <algorithm>
 #include <cmath>
 #include <chrono>

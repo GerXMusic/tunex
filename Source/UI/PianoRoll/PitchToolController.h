@@ -4,8 +4,8 @@
 #include "../../Models/Note.h"
 #include "../../Models/Project.h"
 #include "../../Undo/UndoActions.h"
-#include "../../Utils/PitchToolOperations.h"
-#include "../../Utils/TransformParams.h"
+#include "../../Utils/Core/PitchToolOperations.h"
+#include "../../Domain/TransformParams.h"
 #include "CoordinateMapper.h"
 #include "PitchToolHandles.h"
 #include <functional>

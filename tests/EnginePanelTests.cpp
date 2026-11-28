@@ -10,7 +10,7 @@
 
 #include "../Source/UI/EnginePanel.h"
 #include "../Source/UI/EngineColours.h"
-#include "../Source/Utils/Localization.h"
+#include "../Source/Utils/Core/Localization.h"
 #include "TestAssert.h"
 
 #include <iostream>

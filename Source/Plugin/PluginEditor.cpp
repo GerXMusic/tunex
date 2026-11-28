@@ -3,8 +3,8 @@
 #include "../Models/Project.h"
 #include "../Models/DocumentNoteIndex.h"
 #include "../Models/DocumentNoteSelection.h"
-#include "../Utils/AppLogger.h"
-#include "../Utils/Constants.h"
+#include "../Utils/Core/AppLogger.h"
+#include "../Utils/Core/Constants.h"
 #include "../Undo/ContextUndoAction.h"
 #include "../Undo/PitchUndoManager.h"
 

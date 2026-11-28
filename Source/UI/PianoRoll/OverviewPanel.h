@@ -3,7 +3,7 @@
 #include "../../JuceHeader.h"
 #include "../../Models/DocumentNoteIndex.h"
 #include "../../Models/Project.h"
-#include "../../Utils/Constants.h"
+#include "../../Utils/Core/Constants.h"
 #include "../../Utils/UI/Theme.h"
 #include "../RegionPreview.h"
 

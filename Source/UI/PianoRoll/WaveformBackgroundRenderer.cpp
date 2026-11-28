@@ -1,7 +1,7 @@
 #include "WaveformBackgroundRenderer.h"
 #include "VisualWaveformEnvelope.h"
 #include "PitchToolController.h"
-#include "../../Utils/Constants.h"
+#include "../../Utils/Core/Constants.h"
 #include "../../Utils/UI/Theme.h"
 
 #include <cmath>

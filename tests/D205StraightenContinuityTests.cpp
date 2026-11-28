@@ -14,8 +14,8 @@
 // El glide D-182 sigue apagado (D-189) y no se activa aqui.
 
 #include "../Source/Models/Project.h"
-#include "../Source/Utils/Constants.h"
-#include "../Source/Utils/PitchCurveProcessor.h"
+#include "../Source/Utils/Core/Constants.h"
+#include "../Source/Domain/PitchCurveProcessor.h"
 #include "TestAssert.h"
 
 #include <algorithm>

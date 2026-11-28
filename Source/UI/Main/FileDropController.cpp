@@ -8,7 +8,7 @@
 
 #include "../Components/StyledMessageBox.h"
 #include "../MainComponent.h"
-#include "../../Utils/Localization.h"
+#include "../../Utils/Core/Localization.h"
 
 bool FileDropController::isInterestedInFileDrag(
     const juce::StringArray &files) const

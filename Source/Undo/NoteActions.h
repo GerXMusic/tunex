@@ -5,7 +5,7 @@
 #include "UndoableAction.h"
 #include "../Models/Note.h"
 #include "../Models/Project.h"
-#include "../Utils/NotePitch.h"
+#include "../Domain/NotePitch.h"
 #include <vector>
 #include <functional>
 

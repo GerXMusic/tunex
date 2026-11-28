@@ -2,7 +2,7 @@
 
 #include "../JuceHeader.h"
 #include "../Models/Project.h"
-#include "../Utils/Constants.h"
+#include "../Utils/Core/Constants.h"
 
 class WaveformComponent : public juce::Component,
                           public juce::ScrollBar::Listener

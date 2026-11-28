@@ -24,9 +24,9 @@
 #include "../Source/Audio/GAMEDetector.h"
 #include "../Source/Audio/Synthesis/PsolaSynthesizer.h"
 #include "../Source/Audio/Vocoder.h"
-#include "../Source/Utils/Constants.h"
-#include "../Source/Utils/MelSpectrogram.h"
-#include "../Source/Utils/OnnxRuntime.h"
+#include "../Source/Utils/Core/Constants.h"
+#include "../Source/Audio/DSP/MelSpectrogram.h"
+#include "../Source/Utils/Core/OnnxRuntime.h"
 #include "TestAssert.h"
 
 #include <algorithm>

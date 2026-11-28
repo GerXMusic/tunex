@@ -1,7 +1,7 @@
 #include "GridRenderer.h"
 #include "PianoRollViewHelpers.h"
 #include "TempoGridView.h"
-#include "../../Utils/Constants.h"
+#include "../../Utils/Core/Constants.h"
 #include "../../Utils/UI/Theme.h"
 
 void GridRenderer::draw(juce::Graphics &g, const Params &params)

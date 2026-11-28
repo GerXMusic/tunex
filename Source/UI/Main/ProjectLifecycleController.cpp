@@ -9,10 +9,10 @@
 #include "../MainComponent.h"
 #include "../Components/StyledMessageBox.h"
 #include "../../Models/ProjectSerializer.h"
-#include "../../Utils/Localization.h"
-#include "../../Utils/SHA256Utils.h"
+#include "../../Utils/Core/Localization.h"
+#include "../../Utils/Core/SHA256Utils.h"
 #include "../../Utils/UI/WindowSizing.h"
-#include "../../Utils/PitchCurveProcessor.h"
+#include "../../Domain/PitchCurveProcessor.h"
 
 void ProjectLifecycleController::saveProject(bool saveAs)
 {

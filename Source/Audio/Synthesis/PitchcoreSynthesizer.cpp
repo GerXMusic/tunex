@@ -13,7 +13,7 @@
 
 #include "pitchcore/psola.h"
 
-#include "../../Utils/AppLogger.h"
+#include "../../Utils/Core/AppLogger.h"
 #include "PitchcoreRequest.h"
 #include "PitchcoreVoicedGate.h"
 

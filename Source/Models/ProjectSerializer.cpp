@@ -1,9 +1,9 @@
-#include "../Utils/NoteAmplitude.h"
+#include "../Domain/NoteAmplitude.h"
 #include "ProjectSerializer.h"
-#include "../Utils/Constants.h"
-#include "../Utils/MelSpectrogram.h"
-#include "../Utils/PitchCurveProcessor.h"
-#include "../Utils/NotePitch.h"
+#include "../Domain/MelRebuild.h"
+#include "../Utils/Core/Constants.h"
+#include "../Domain/PitchCurveProcessor.h"
+#include "../Domain/NotePitch.h"
 
 #include <algorithm>
 #include <cmath>
@@ -942,33 +942,11 @@ bool ProjectSerializer::fromBinaryArchive(Project& project, const void* data,
 
     // v10+ archives omit the mel spectrogram, which is a deterministic
     // function of the pristine source waveform. Rebuild it with exactly the
-    // parameters EditorController analysed with. Host-backed ARA archives
-    // carry no originalWaveform and are hydrated from the host instead.
-    if (audioData.melSpectrogram.empty() &&
-        audioData.originalWaveform.getNumChannels() > 0 &&
-        audioData.originalWaveform.getNumSamples() > 0) {
-        const int melSampleRate =
-            audioData.sampleRate > 0 ? audioData.sampleRate : 44100;
-        MelSpectrogram melComputer(melSampleRate, N_FFT, HOP_SIZE, NUM_MELS,
-                                   FMIN, FMAX);
-        audioData.melSpectrogram = melComputer.compute(
-            audioData.originalWaveform.getReadPointer(0),
-            audioData.originalWaveform.getNumSamples());
-
-        // MainComponent's repadMel() zero-fills the frames ahead of the
-        // timeline offset rather than computing them over the silent padding.
-        // Match that, or the synthesizer sees different leading frames after a
-        // save than it did before one.
-        const int offsetFrames = juce::jlimit(
-            0, static_cast<int>(audioData.melSpectrogram.size()),
-            static_cast<int>(std::llround(audioData.timelineOffsetSeconds *
-                                          melSampleRate /
-                                          static_cast<double>(HOP_SIZE))));
-        for (int i = 0; i < offsetFrames; ++i)
-            std::fill(audioData.melSpectrogram[static_cast<size_t>(i)].begin(),
-                      audioData.melSpectrogram[static_cast<size_t>(i)].end(),
-                      0.0f);
-    }
+    // parameters EditorController analysed with; the DSP lives in
+    // Audio/DSP/MelRebuild.cpp behind a Domain declaration so Models does not
+    // include Audio. Host-backed ARA archives carry no originalWaveform and
+    // are hydrated from the host instead.
+    melRebuild::rebuildIfMissing(audioData);
 
     project.setModified(false);
     return true;

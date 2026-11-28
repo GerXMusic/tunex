@@ -2,7 +2,7 @@
 
 #include "../JuceHeader.h"
 #include "../Models/Project.h"
-#include "../Utils/Localization.h"
+#include "../Utils/Core/Localization.h"
 #include "Buttons.h"
 #include "PianoRollComponent.h"
 #include "PianoRoll/OverviewPanel.h"

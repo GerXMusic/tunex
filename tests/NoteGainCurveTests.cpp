@@ -1,5 +1,5 @@
-#include "../Source/Utils/NoteGainCurve.h"
-#include "../Source/Utils/NoteAmplitude.h"
+#include "../Source/Utils/Core/NoteGainCurve.h"
+#include "../Source/Domain/NoteAmplitude.h"
 #include "TestAssert.h"
 #include <cassert>
 #include <cmath>

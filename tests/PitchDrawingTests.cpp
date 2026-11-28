@@ -1,6 +1,6 @@
 #include "../Source/Models/ProjectSerializer.h"
 #include "../Source/Undo/PitchDrawingAction.h"
-#include "../Source/Utils/Constants.h"
+#include "../Source/Utils/Core/Constants.h"
 #include "TestAssert.h"
 #include <cmath>
 #include <iostream>

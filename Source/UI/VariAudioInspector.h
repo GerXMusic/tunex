@@ -6,7 +6,7 @@
 
 #include "../JuceHeader.h"
 #include "../Models/Project.h"
-#include "../Utils/Localization.h"
+#include "../Utils/Core/Localization.h"
 #include "Components/StyledWidgets.h"
 #include "GuiTypes.h"
 #include <array>

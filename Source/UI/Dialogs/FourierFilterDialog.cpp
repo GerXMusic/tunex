@@ -1,5 +1,5 @@
 #include "FourierFilterDialog.h"
-#include "../../Utils/Localization.h"
+#include "../../Utils/Core/Localization.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>

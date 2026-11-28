@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Project.h"
-#include "../Utils/Constants.h"
+#include "../Utils/Core/Constants.h"
 #include <algorithm>
 
 // Projects use absolute timeline frames. Preserve analysis and source buffers

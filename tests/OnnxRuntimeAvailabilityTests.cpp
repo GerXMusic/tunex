@@ -17,8 +17,8 @@
 #include "../Source/Models/Project.h"
 #include "../Source/UI/GpuDeviceList.h"
 #include "../Source/UI/SettingsComponent.h"
-#include "../Source/Utils/Localization.h"
-#include "../Source/Utils/OnnxRuntime.h"
+#include "../Source/Utils/Core/Localization.h"
+#include "../Source/Utils/Core/OnnxRuntime.h"
 #include "TestAssert.h"
 #include <onnxruntime_cxx_api.h>
 #include <iostream>

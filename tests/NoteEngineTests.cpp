@@ -14,8 +14,8 @@
 #include "../Source/Models/Note.h"
 #include "../Source/Models/Project.h"
 #include "../Source/Models/ProjectSerializer.h"
-#include "../Source/Utils/Constants.h"
-#include "../Source/Utils/SHA256Utils.h"
+#include "../Source/Utils/Core/Constants.h"
+#include "../Source/Utils/Core/SHA256Utils.h"
 #include "TestAssert.h"
 
 #include <cmath>

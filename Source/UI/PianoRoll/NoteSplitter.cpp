@@ -1,8 +1,8 @@
 #include "NoteSplitter.h"
-#include "../../Utils/NoteAmplitude.h"
-#include "../../Utils/Constants.h"
-#include "../../Utils/CurveResampler.h"
-#include "../../Utils/NotePitch.h"
+#include "../../Domain/NoteAmplitude.h"
+#include "../../Utils/Core/Constants.h"
+#include "../../Utils/Core/CurveResampler.h"
+#include "../../Domain/NotePitch.h"
 #include <algorithm>
 #include <cmath>
 

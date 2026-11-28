@@ -1,7 +1,7 @@
 // D-180: the mel rebuild that host-backed ARA archives do on load blocked the
 // message thread for ~0.8 s. Frames are independent, so the threaded path must
 // be bit-identical and measurably faster; short buffers stay serial.
-#include "../Source/Utils/MelSpectrogram.h"
+#include "../Source/Audio/DSP/MelSpectrogram.h"
 #include "TestAssert.h"
 
 #include <chrono>

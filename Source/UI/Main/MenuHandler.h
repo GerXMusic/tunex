@@ -2,7 +2,7 @@
 
 #include "../../JuceHeader.h"
 #include "../../Undo/UndoActions.h"
-#include "../../Utils/Localization.h"
+#include "../../Utils/Core/Localization.h"
 #include "../Commands.h"
 #include <functional>
 

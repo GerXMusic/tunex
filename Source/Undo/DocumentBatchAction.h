@@ -8,9 +8,9 @@
 #include "../Models/DocumentNoteBatch.h"
 #include "../Models/DocumentNoteSelection.h"
 #include "../Models/Project.h"
-#include "../Utils/Constants.h"
-#include "../Utils/PitchCurveProcessor.h"
-#include "../Utils/TransformParams.h"
+#include "../Utils/Core/Constants.h"
+#include "../Domain/PitchCurveProcessor.h"
+#include "../Domain/TransformParams.h"
 
 #include <algorithm>
 #include <functional>

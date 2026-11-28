@@ -3,8 +3,8 @@
 #include "../../JuceHeader.h"
 #include "../../Models/Project.h"
 #include "../../Undo/UndoActions.h"
-#include "../../Utils/BasePitchPreview.h"
-#include "../../Utils/PitchCurveProcessor.h"
+#include "../../Domain/BasePitchPreview.h"
+#include "../../Domain/PitchCurveProcessor.h"
 #include "CoordinateMapper.h"
 #include <memory>
 #include <functional>

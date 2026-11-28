@@ -2,7 +2,7 @@
 #include "../Source/Models/Note.h"
 #include "../Source/Models/ProjectSerializer.h"
 #include "../Source/Audio/Synthesis/PsolaSynthesizer.h"
-#include "../Source/Utils/TransformParams.h"
+#include "../Source/Domain/TransformParams.h"
 #include "TestAssert.h"
 #include <iostream>
 

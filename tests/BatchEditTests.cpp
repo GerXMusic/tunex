@@ -12,9 +12,9 @@
 #include "../Source/Models/DocumentNoteIndex.h"
 #include "../Source/Models/DocumentNoteSelection.h"
 #include "../Source/Models/Project.h"
-#include "../Source/Utils/Constants.h"
-#include "../Source/Utils/NotePitch.h"
-#include "../Source/Utils/TimingQuantize.h"
+#include "../Source/Utils/Core/Constants.h"
+#include "../Source/Domain/NotePitch.h"
+#include "../Source/Utils/Core/TimingQuantize.h"
 
 #include <algorithm>
 #include <cmath>

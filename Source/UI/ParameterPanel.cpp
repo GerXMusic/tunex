@@ -1,5 +1,5 @@
 #include "ParameterPanel.h"
-#include "../Utils/Localization.h"
+#include "../Utils/Core/Localization.h"
 #include <array>
 #include <cmath>
 

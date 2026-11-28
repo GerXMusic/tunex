@@ -1,8 +1,8 @@
 #include "PitchToolController.h"
 #include "../../Undo/AmplitudeAction.h"
-#include "../../Utils/PitchCurveProcessor.h"
-#include "../../Utils/ScaleUtils.h"
-#include "../../Utils/NotePitch.h"
+#include "../../Domain/PitchCurveProcessor.h"
+#include "../../Domain/ScaleUtils.h"
+#include "../../Domain/NotePitch.h"
 
 #include <algorithm>
 #include <limits>

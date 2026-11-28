@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../Utils/Constants.h"
+#include "../../Utils/Core/Constants.h"
 
 /**
  * Handles coordinate transformations between screen space and musical space.

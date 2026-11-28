@@ -1,8 +1,8 @@
 #include "TimingHandler.h"
 
 #include "../../PianoRollComponent.h"
-#include "../../../Utils/Constants.h"
-#include "../../../Utils/TimingRegionUtils.h"
+#include "../../../Utils/Core/Constants.h"
+#include "../../../Domain/TimingRegionUtils.h"
 #include "../../../Utils/UI/Theme.h"
 
 #include <algorithm>

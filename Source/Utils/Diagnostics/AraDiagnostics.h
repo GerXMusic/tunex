@@ -13,7 +13,7 @@
 // Model-graph events are low frequency by nature. Render-path reporting must
 // only fire when an outcome CHANGES, never per block.
 
-#include "../AppLogger.h"
+#include "../Core/AppLogger.h"
 
 #include <cstdlib>
 

@@ -3,7 +3,7 @@
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 #include "DocumentNoteIndex.h"
 
-#include "../Utils/Constants.h"
+#include "../Utils/Core/Constants.h"
 
 #include <algorithm>
 #include <map>

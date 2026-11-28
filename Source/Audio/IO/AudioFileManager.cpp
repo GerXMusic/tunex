@@ -1,6 +1,6 @@
 #include "AudioFileManager.h"
-#include "../../Utils/AudioResampler.h"
-#include "../../Utils/Localization.h"
+#include "../../Utils/Core/AudioResampler.h"
+#include "../../Utils/Core/Localization.h"
 
 AudioFileManager::AudioFileManager() {
   workerThread = std::thread([this]() {

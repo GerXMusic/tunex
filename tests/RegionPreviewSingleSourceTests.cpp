@@ -20,7 +20,7 @@
 #include "../Source/Models/Project.h"
 #include "../Source/UI/PianoRollComponent.h"
 #include "../Source/UI/RegionPreview.h"
-#include "../Source/Utils/NotePitch.h"
+#include "../Source/Domain/NotePitch.h"
 
 #include <algorithm>
 #include <cmath>

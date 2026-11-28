@@ -1,5 +1,5 @@
 #include "MidiExporter.h"
-#include "../../Utils/Constants.h"
+#include "../../Utils/Core/Constants.h"
 
 bool MidiExporter::exportToFile(const std::vector<Note>& notes,
                                 const juce::File& file,

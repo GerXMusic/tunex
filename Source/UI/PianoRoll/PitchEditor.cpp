@@ -1,6 +1,6 @@
 #include "PitchEditor.h"
-#include "../../Utils/ScaleUtils.h"
-#include "../../Utils/NotePitch.h"
+#include "../../Domain/ScaleUtils.h"
+#include "../../Domain/NotePitch.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>

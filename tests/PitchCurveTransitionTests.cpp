@@ -8,9 +8,9 @@
 // the default curve.
 
 #include "../Source/Models/Project.h"
-#include "../Source/Utils/BasePitchCurve.h"
-#include "../Source/Utils/Constants.h"
-#include "../Source/Utils/PitchCurveProcessor.h"
+#include "../Source/Utils/Core/BasePitchCurve.h"
+#include "../Source/Utils/Core/Constants.h"
+#include "../Source/Domain/PitchCurveProcessor.h"
 #include "TestAssert.h"
 
 #include <cmath>

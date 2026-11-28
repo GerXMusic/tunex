@@ -3,7 +3,7 @@
 #include "UndoableAction.h"
 #include "F0FrameEdit.h"
 #include "../Models/Note.h"
-#include "../Utils/NotePitch.h"
+#include "../Domain/NotePitch.h"
 #include <cmath>
 #include <vector>
 #include <functional>

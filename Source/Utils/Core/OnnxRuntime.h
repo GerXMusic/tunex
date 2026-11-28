@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../JuceHeader.h"
+#include "../../JuceHeader.h"
 
 /**
  * Initialises the ONNX Runtime C++ API for this plug-in, from the runtime

@@ -15,7 +15,7 @@ obligatoria y con qué test se detecta si se rompe.
 
 - El pitch de la nota (`Note::midiNote`) y la referencia de «Corregir
   afinación» (`Note::lastNonMacroMidiNote`, la nota cantada) solo se escriben con
-  las funciones de `Source/Utils/NotePitch.h`:
+  las funciones de `Source/Domain/NotePitch.h`:
   - mover con una edición (arrastre, flechas, armonía, imán, inclinación, smart
     controls): `NotePitch::applyEdit` (el valor para el undo es `sourceAfterEdit`);
   - devolver un valor registrado (undo, redo, cancelar, cargar, cortar y unir):

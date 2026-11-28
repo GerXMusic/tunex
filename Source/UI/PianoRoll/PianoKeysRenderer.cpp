@@ -1,7 +1,7 @@
 #include "PianoKeysRenderer.h"
 #include "PianoRollViewHelpers.h"
 #include "../Components/AppFont.h"
-#include "../../Utils/Constants.h"
+#include "../../Utils/Core/Constants.h"
 #include "../../Utils/UI/Theme.h"
 
 void PianoKeysRenderer::draw(juce::Graphics &g,

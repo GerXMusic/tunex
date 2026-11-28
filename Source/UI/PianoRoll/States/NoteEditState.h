@@ -4,7 +4,7 @@
 #pragma once
 
 #include "../../../Models/Note.h"
-#include "../../../Utils/NotePitch.h"
+#include "../../../Domain/NotePitch.h"
 
 #include <vector>
 

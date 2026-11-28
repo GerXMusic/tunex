@@ -8,7 +8,7 @@
 
 ## 1. 音程を書き換える処理は NotePitch だけを通す
 
-- ノートの音程(`Note::midiNote`)と「ピッチを補正」の基準(`Note::lastNonMacroMidiNote`、歌った音程)は、`Source/Utils/NotePitch.h` の関数だけで書き換える
+- ノートの音程(`Note::midiNote`)と「ピッチを補正」の基準(`Note::lastNonMacroMidiNote`、歌った音程)は、`Source/Domain/NotePitch.h` の関数だけで書き換える
   - 編集で動かす(ドラッグ・矢印キー・ハモリ・吸着・傾き・スマートコントロール): `NotePitch::applyEdit`(元に戻す記録用の値は `sourceAfterEdit`)
   - 記録した値を戻す(元に戻す・やり直し・取り消し・読み込み・分割と結合): `NotePitch::restore`
   - 補正そのもの(ピッチを補正・ピッチセンター): `NotePitch::applyCorrection` と `setCorrectionSource`

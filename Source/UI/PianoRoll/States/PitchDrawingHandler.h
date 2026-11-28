@@ -1,7 +1,7 @@
 #pragma once
 
 #include "InteractionHandler.h"
-#include "../../../Utils/TransformParams.h"
+#include "../../../Domain/TransformParams.h"
 
 #include <vector>
 

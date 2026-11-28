@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../../JuceHeader.h"
-#include "../../Utils/Constants.h"
+#include "../../Utils/Core/Constants.h"
 #include "../../Utils/UI/Theme.h"
 #include "PanelContent.h"
 

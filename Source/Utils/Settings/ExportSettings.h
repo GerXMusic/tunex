@@ -3,7 +3,7 @@
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 #pragma once
 
-#include "../Constants.h"
+#include "../Core/Constants.h"
 
 namespace ExportHelper {
 

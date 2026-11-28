@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../../JuceHeader.h"
-#include "../PlatformPaths.h"
+#include "../Core/PlatformPaths.h"
 #include "DPIScaleManager.h"
 
 /**

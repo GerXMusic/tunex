@@ -1,9 +1,9 @@
 #include "EngineBlocks.h"
-#include "../Utils/Constants.h"
+#include "../Utils/Core/Constants.h"
 #include "Project.h"
 #include "DocumentNoteSelection.h"
-#include "../Utils/Constants.h"
-#include "../Utils/PitchCurveProcessor.h"
+#include "../Utils/Core/Constants.h"
+#include "../Domain/PitchCurveProcessor.h"
 #include <algorithm>
 #include <cmath>
 

@@ -8,7 +8,7 @@
 
 #include "../Source/Models/EngineBlocks.h"
 #include "../Source/Models/Note.h"
-#include "../Source/Utils/Constants.h"
+#include "../Source/Utils/Core/Constants.h"
 #include "TestAssert.h"
 
 #include <cmath>

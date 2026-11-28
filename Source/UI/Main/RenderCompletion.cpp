@@ -7,7 +7,7 @@
 #include "RenderUiController.h"
 
 #include "../MainComponent.h"
-#include "../../Utils/AppLogger.h"
+#include "../../Utils/Core/AppLogger.h"
 
 void RenderUiController::finishBackendRender(bool success)
 {

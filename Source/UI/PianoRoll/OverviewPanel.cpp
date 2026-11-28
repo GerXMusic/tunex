@@ -1,6 +1,6 @@
 #include "OverviewPanel.h"
 #include "VisualWaveformEnvelope.h"
-#include "../../Utils/ScaleUtils.h"
+#include "../../Domain/ScaleUtils.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
