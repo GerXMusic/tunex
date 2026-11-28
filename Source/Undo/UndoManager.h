@@ -11,4 +11,4 @@
  *   - Undo/PitchUndoManager.h  (undo manager class)
  *   - Undo/UndoActions.h       (convenience include-all)
  */
-#include "../Undo/UndoActions.h"
+#include "UndoActions.h"
