@@ -10,6 +10,7 @@
 #include "Main/ExportController.h"
 #include "Main/ExportHelper.h"
 #include "Main/FileDropController.h"
+#include "Main/AuditionController.h"
 #include "Main/CommandController.h"
 #include "Main/MacMenuIconHelper.h"
 #include "Components/DarkLookAndFeel.h"
@@ -4061,322 +4062,47 @@ void MainComponent::seek(double time, bool scrollToCursor)
 
 void MainComponent::previewNoteRegion(int startFrame, int endFrame)
 {
-  if (endFrame <= startFrame)
-    return;
-  auditionOutput.claim(AuditionOutput::Source::RegionPreview);
-
-  const double startTime = framesToSeconds(startFrame);
-  const double endTime = framesToSeconds(endFrame);
-  if (endTime <= startTime)
-    return;
-
-  if (isPluginMode())
-  {
-    previewRegionActive = true;
-    previewRegionStartTime = startTime;
-    previewRegionEndTime = endTime;
-    previewRegionReturnTime = pianoRoll.getCursorTime();
-    previewRegionWallClockStartMs = juce::Time::getMillisecondCounterHiRes();
-    previewRegionWasProjectPlaying = isPlaying;
-    pianoRoll.setPreviewPlaybackState(true, startFrame, endFrame);
-    pianoRoll.setPreviewPlaybackPosition(startTime);
-
-    if (auto *project = getProject())
-      auditionOutput.startHostPreview(AuditionOutput::Source::RegionPreview,
-                                      *project, startFrame, endFrame);
-
-    return;
-  }
-
-  auto *audioEngine = editorController ? editorController->getAudioEngine() : nullptr;
-  if (!audioEngine)
-    return;
-
-  previewRegionActive = true;
-  previewRegionStartTime = startTime;
-  previewRegionEndTime = endTime;
-  previewRegionReturnTime = pianoRoll.getCursorTime();
-  previewRegionWallClockStartMs = juce::Time::getMillisecondCounterHiRes();
-  previewRegionWasProjectPlaying = isPlaying;
-  pianoRoll.setPreviewPlaybackState(true, startFrame, endFrame);
-  pianoRoll.setPreviewPlaybackPosition(startTime);
-
-  audioEngine->seek(startTime);
-  audioEngine->play();
+  AuditionController(*this).previewNoteRegion(startFrame, endFrame);
 }
 
 void MainComponent::finishPreviewRegion(bool restorePosition)
 {
-  if (!previewRegionActive)
-    return;
-
-  auditionOutput.release(AuditionOutput::Source::RegionPreview);
-  const double returnTime = previewRegionReturnTime;
-  const bool shouldResumeProjectPlayback =
-      previewRegionWasProjectPlaying && restorePosition;
-  previewRegionActive = false;
-  previewRegionStartTime = 0.0;
-  previewRegionWallClockStartMs = 0.0;
-  previewRegionWasProjectPlaying = false;
-  pianoRoll.setPreviewPlaybackState(false, 0, 0);
-
-  if (isPluginMode())
-  {
-    auditionOutput.stopHostPreview();
-
-    juce::ignoreUnused(shouldResumeProjectPlayback);
-    hasPendingCursorUpdate.store(false);
-    return;
-  }
-
-  if (auto *audioEngine = editorController ? editorController->getAudioEngine() : nullptr)
-  {
-    audioEngine->pause();
-    if (restorePosition)
-      audioEngine->seek(returnTime);
-    if (shouldResumeProjectPlayback)
-      audioEngine->play();
-  }
-
-  pendingCursorTime.store(returnTime);
-  hasPendingCursorUpdate.store(false);
+  AuditionController(*this).finishPreviewRegion(restorePosition);
 }
 
 void MainComponent::auditionDraggedNote(const Note &note)
 {
-  if (!dragAuditionEnabled || noteDragAuditionSuppressed ||
-      !resampledLoopAudition || note.isRest())
-    return;
-
-  // VariAudio acoustic feedback: while a segment is dragged its whole audio
-  // repeats from the start; a new rendering is needed only when the pitch
-  // (or the dragged segment) changes. The player keeps its position across
-  // the swap, so the repetition does not restart on every pitch step.
-  if (noteDragAuditionActive && &note == lastAuditionedNote &&
-      std::abs(note.getAdjustedMidiNote() - lastAuditionedMidi) < 0.01f)
-    return;
-  if (noteDragAuditionActive && &note != lastAuditionedNote)
-    noteDragAuditionBackendPreviewStarted = false; // new segment, new range
-  lastAuditionedNote = &note;
-  lastAuditionedMidi = note.getAdjustedMidiNote();
-
-  std::vector<float> source;
-  if (auto *project = getProject())
-  {
-    // Use the same timeline audio that the normal note-preview signal path
-    // reads, rather than depending on optional/stale per-note clip caches.
-    const auto &audioData = project->getAudioData();
-    const auto &waveform = audioData.originalWaveform.getNumSamples() > 0
-                               ? audioData.originalWaveform
-                               : audioData.waveform;
-    const int startFrame = note.getSrcStartFrame() >= 0
-                               ? note.getSrcStartFrame()
-                               : note.getStartFrame();
-    const int endFrame = note.getSrcEndFrame() > startFrame
-                             ? note.getSrcEndFrame()
-                             : note.getEndFrame();
-    const int startSample = juce::jlimit(0, waveform.getNumSamples(),
-                                         startFrame * HOP_SIZE);
-    const int endSample = juce::jlimit(startSample, waveform.getNumSamples(),
-                                       endFrame * HOP_SIZE);
-    if (endSample > startSample)
-    {
-      const auto *samples = waveform.getReadPointer(0);
-      source.assign(samples + startSample, samples + endSample);
-    }
-  }
-
-  if (source.empty())
-    return;
-
-  if (!noteDragAuditionActive)
-  {
-    noteDragAuditionActive = true;
-    noteDragAuditionBackendPreviewStarted = false;
-    auditionOutput.claim(AuditionOutput::Source::DraggedSegment);
-    if (!isPluginMode())
-    {
-      auto *engine = editorController ? editorController->getAudioEngine() : nullptr;
-      if (!engine)
-      {
-        noteDragAuditionActive = false;
-        auditionOutput.release(AuditionOutput::Source::DraggedSegment);
-        return;
-      }
-      noteDragAuditionWasPlaying = engine->isPlaying();
-      noteDragAuditionReturnTime = engine->getPosition();
-    }
-  }
-
-  const float shift = note.getAdjustedMidiNote() - note.getOriginalMidiNote();
-  noteDragAuditionStartFrame = note.getStartFrame();
-  noteDragAuditionEndFrame = note.getEndFrame();
-  pendingNoteDragAuditionSource = std::move(source);
-  pendingNoteDragAuditionShift = shift;
-  pendingNoteDragAuditionMidiNote = note.getAdjustedMidiNote();
-  noteDragAuditionLastInputMs = juce::Time::currentTimeMillis();
-  noteDragAuditionPending = true;
+  AuditionController(*this).auditionDraggedNote(note);
 }
 
 void MainComponent::dispatchPendingDragAudition()
 {
-  if (!noteDragAuditionActive || !noteDragAuditionPending ||
-      !resampledLoopAudition)
-    return;
-
-  const auto now = juce::Time::currentTimeMillis();
-  if (now - noteDragAuditionLastInputMs < noteDragAuditionDebounceMs)
-    return;
-
-  noteDragAuditionPending = false;
-  resampledLoopAudition->request(std::move(pendingNoteDragAuditionSource),
-                                 pendingNoteDragAuditionShift,
-                                 pendingNoteDragAuditionMidiNote,
-                                 /*wholeSegment*/ true);
+  AuditionController(*this).dispatchPendingDragAudition();
 }
 
 void MainComponent::abandonDragAudition(bool stopSound)
 {
-  if (!noteDragAuditionActive)
-    return;
-  // The feedback lives only while the mouse is down, so an active audition
-  // means a drag is in progress: keep it silent for the rest of that drag
-  // (otherwise the next mouse move would start it again over the transport).
-  noteDragAuditionSuppressed = true;
-  auditionOutput.release(AuditionOutput::Source::DraggedSegment);
-  if (stopSound)
-    auditionOutput.stopLoop();
-  if (resampledLoopAudition)
-    resampledLoopAudition->cancel();
-  noteDragAuditionActive = false;
-  noteDragAuditionPending = false;
-  noteDragAuditionBackendPreviewStarted = false;
-  noteDragAuditionWasPlaying = false;
-  lastAuditionedNote = nullptr;
-  pendingNoteDragAuditionSource.clear();
+  AuditionController(*this).abandonDragAudition(stopSound);
 }
 
 void MainComponent::finishDraggedNoteAudition()
 {
-  // Mouse up ends the feedback, as in VariAudio.
-  noteDragAuditionSuppressed = false;
-  cancelDraggedNoteAudition();
+  AuditionController(*this).finishDraggedNoteAudition();
 }
 
 void MainComponent::cancelDraggedNoteAudition()
 {
-  if (!noteDragAuditionActive)
-    return;
-  lastAuditionedNote = nullptr;
-  auditionOutput.release(AuditionOutput::Source::DraggedSegment);
-
-  if (resampledLoopAudition)
-    resampledLoopAudition->cancel();
-  noteDragAuditionPending = false;
-  pendingNoteDragAuditionSource.clear();
-
-  auditionOutput.stopLoop();
-  if (isPluginMode())
-  {
-    noteDragAuditionActive = false;
-    noteDragAuditionBackendPreviewStarted = false;
-    return;
-  }
-
-  if (auto *engine = editorController ? editorController->getAudioEngine() : nullptr)
-  {
-    if (noteDragAuditionWasPlaying)
-      engine->play();
-    else
-      engine->pause();
-  }
-
-  noteDragAuditionActive = false;
-  noteDragAuditionBackendPreviewStarted = false;
-  noteDragAuditionWasPlaying = false;
+  AuditionController(*this).cancelDraggedNoteAudition();
 }
 
 void MainComponent::auditionPianoKey(int midiNote)
 {
-  constexpr double bufferDurationSeconds = 1.0;
-  constexpr double fallbackSampleRate = 44100.0;
-  constexpr float amplitude = 0.18f;
-  constexpr int fadeSamples = 256;
-
-  const double sampleRate =
-      getProject() && getProject()->getAudioData().sampleRate > 0
-          ? static_cast<double>(getProject()->getAudioData().sampleRate)
-          : fallbackSampleRate;
-  const int samples =
-      juce::jmax(2, juce::roundToInt(bufferDurationSeconds * sampleRate));
-  juce::AudioBuffer<float> tone(1, samples);
-  const double frequency = 440.0 * std::pow(2.0, (midiNote - 69) / 12.0);
-
-  for (int sample = 0; sample < samples; ++sample)
-  {
-    const float fadeIn =
-        juce::jmin(1.0f, static_cast<float>(sample) / fadeSamples);
-    const float fadeOut = juce::jmin(
-        1.0f, static_cast<float>(samples - 1 - sample) / fadeSamples);
-    const float value = amplitude * fadeIn * fadeOut *
-                        std::sin(juce::MathConstants<double>::twoPi * frequency *
-                                 static_cast<double>(sample) / sampleRate);
-    tone.setSample(0, sample, value);
-  }
-
-  // The key's tone replaces a still-sounding segment audition; take over its
-  // transport state rather than reading the audition's own "playing" flag.
-  const bool takeOverDrag = noteDragAuditionActive;
-  const bool dragWasPlaying = noteDragAuditionWasPlaying;
-  constexpr auto source = AuditionOutput::Source::PianoKey;
-  auditionOutput.claim(source);
-
-  if (isPluginMode())
-  {
-    // ARA starts the host preview signal flow for a range; the temporary tone
-    // buffer then replaces that source in the established audition path.
-    if (auto *project = getProject())
-      auditionOutput.startHostPreview(source, *project, 0, 1);
-    auditionOutput.playLoop(source, tone, sampleRate, /*wholeSegment*/ false);
-  }
-  else if (auto *engine = editorController ? editorController->getAudioEngine()
-                                            : nullptr)
-  {
-    pianoKeyAuditionWasPlaying = takeOverDrag ? dragWasPlaying : engine->isPlaying();
-    pianoKeyAuditionReturnTime = engine->getPosition();
-    auditionOutput.playLoop(source, tone, sampleRate, /*wholeSegment*/ false);
-  }
-  else
-  {
-    auditionOutput.release(source);
-    return;
-  }
-
-  pianoKeyAuditionActive = true;
+  AuditionController(*this).auditionPianoKey(midiNote);
 }
 
 void MainComponent::finishPianoKeyAudition()
 {
-  if (!pianoKeyAuditionActive)
-    return;
-  auditionOutput.release(AuditionOutput::Source::PianoKey);
-
-  auditionOutput.stopLoop();
-  if (auto *engine = !isPluginMode() && editorController
-                         ? editorController->getAudioEngine()
-                         : nullptr)
-  {
-    if (pianoKeyAuditionWasPlaying)
-      engine->play();
-    else
-    {
-      engine->pause();
-      engine->seek(pianoKeyAuditionReturnTime);
-    }
-  }
-
-  pianoKeyAuditionActive = false;
-  pianoKeyAuditionWasPlaying = false;
+  AuditionController(*this).finishPianoKeyAudition();
 }
 
 void MainComponent::jumpTransport(bool forward)

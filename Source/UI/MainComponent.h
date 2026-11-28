@@ -343,6 +343,8 @@ private:
   friend class FileDropController;
   // Application commands and shortcuts live in Main/CommandController.
   friend class CommandController;
+  // Auditions live in Main/AuditionController.
+  friend class AuditionController;
   // R9 (D-362): Apply with an explicit scope ("track" = SCOPE=A, the default;
   // "active" = R1). Returns the JSON report the local channel publishes.
   juce::var applyMidiGuideWithScope(const juce::String &scope);
