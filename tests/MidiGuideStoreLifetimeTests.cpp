@@ -174,8 +174,9 @@ void testUnknownKeyImportsInsteadOfEmptying()
     CHECK(ghostCount(store) == kLeadNotes);
 }
 
-// (d) Clave de otra pista: no se mezcla. Sin cache en ningun Project, la lista
-// queda vacia, que es el unico caso en que vaciar es valido.
+// (d) Clave de otra pista: otro DUENIO, no otro documento (V2/D-401). La guia
+// de la primera pista no se mezcla con el bucket nuevo: sigue en la union,
+// marcada como no-anfitriona y en solo lectura; el bucket nuevo esta vacio.
 void testAnotherTrackKeyDoesNotMix()
 {
     Project emptyItem;
@@ -186,9 +187,23 @@ void testAnotherTrackKeyDoesNotMix()
     CHECK(store.size() == 1);
 
     CHECK(store.bindTrack("track:second"));
-    CHECK(store.empty());
-    CHECK(store.publish()->empty());
-    CHECK(ghostCount(store) == 0);
+    CHECK(store.size() == 1);              // union: la de la primera pista
+    CHECK(!store.empty());
+    const auto snapshot = store.publish();
+    CHECK(snapshot->guides[0].trackKey == "track:first");
+    CHECK(!snapshot->guides[0].host);      // no es del anfitrion
+    CHECK(snapshot->trackKey == "track:second");
+    CHECK(!store.canApplyAt(0));           // y no se aplica desde aqui
+    CHECK(ghostCount(store) == kLeadNotes); // el fantasma sigue, de solo lectura
+
+    // El bucket del anfitrion nuevo si esta vacio: importar va ahi, no a la
+    // otra pista.
+    auto second = leadGuide();
+    second.id = "reaper:second";
+    store.upsert(second, "file");
+    CHECK(store.size() == 2);
+    CHECK(store.publish()->guides[1].host);
+    CHECK(store.publish()->guides[1].trackKey == "track:second");
 }
 } // namespace
 

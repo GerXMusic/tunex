@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "source_id": "reaper:{5F05AA6E-2AF4-4B34-B772-7C516AD5476C}:03-Lead-MIDI",
+  "label": "Lead 03-Lead-MIDI",
+  "track_id": "{5F05AA6E-2AF4-4B34-B772-7C516AD5476C}",
+  "take": "03-Lead-MIDI",
+  "kind": "reascript",
+  "host": "REAPER",
+  "created_utc": "2026-11-27T13:38:01Z",
+  "notes": [ [32.0, 32.75, 60, 0.80000], [33.0, 33.5, 62, 0.80000], [34.0, 35.0, 64, 0.80000] ]
+}

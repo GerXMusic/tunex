@@ -315,6 +315,28 @@ target_link_libraries(MidiGuideStoreVisibilityTests PRIVATE pitchnet_ui)
 target_compile_features(MidiGuideStoreVisibilityTests PRIVATE cxx_std_17)
 add_test(NAME MidiGuideStoreVisibilityTests COMMAND MidiGuideStoreVisibilityTests)
 
+# V2 (multi-guia, D-401/D-402): rol por nombre de la pista de ORIGEN y color
+# determinista por identidad de pista (reaper:<trackGUID>). Modulo puro.
+add_executable(MidiGuideSourceStyleTests MidiGuideSourceStyleTests.cpp)
+target_link_libraries(MidiGuideSourceStyleTests PRIVATE pitchnet_core)
+target_compile_features(MidiGuideSourceStyleTests PRIVATE cxx_std_17)
+add_test(NAME MidiGuideSourceStyleTests COMMAND MidiGuideSourceStyleTests)
+
+# V2 (multi-guia, D-401/D-402): registro multi-pista del store (union por
+# source_id, marca de anfitrion, sidecars por pista, visibilidad y orden por
+# fuente, propiedad del apply). Sin UI.
+add_executable(MidiGuideMultiSourceTests MidiGuideMultiSourceTests.cpp)
+target_link_libraries(MidiGuideMultiSourceTests PRIVATE pitchnet_core)
+target_compile_features(MidiGuideMultiSourceTests PRIVATE cxx_std_17)
+add_test(NAME MidiGuideMultiSourceTests COMMAND MidiGuideMultiSourceTests)
+
+# V2 (multi-guia): compatibilidad de JSON live viejo (sin track_name) y de
+# sidecar viejo (sin visible), mas el contrato host-seconds -> project-seconds.
+add_executable(MidiGuideLegacySourceTests MidiGuideLegacySourceTests.cpp)
+target_link_libraries(MidiGuideLegacySourceTests PRIVATE pitchnet_core)
+target_compile_features(MidiGuideLegacySourceTests PRIVATE cxx_std_17)
+add_test(NAME MidiGuideLegacySourceTests COMMAND MidiGuideLegacySourceTests)
+
 # N12 (D-354): la tira de overview es estado de vista; cambiar de item no la
 # toca, el toggle del usuario si, y el campo del JSON sigue por compatibilidad.
 add_executable(OverviewIndependenceTests OverviewIndependenceTests.cpp)

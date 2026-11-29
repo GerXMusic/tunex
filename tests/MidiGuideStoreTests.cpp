@@ -289,8 +289,10 @@ void test111GhostsSameHostPositionAcrossItems()
                    tempo.timeForQuarter(guide.notes[i].startQuarter), 1.0e-6));
 }
 
-// Una pista nueva (otro trackKey) empieza sin guias; la misma pista las
-// conserva. Una publicacion vacia (clip mode, sin indice) no borra nada.
+// Una pista nueva (otro trackKey) ya no vacia la lista (V2/D-401): conserva
+// los buckets y publica la union, con la pista enlazada como anfitriona. La
+// misma pista las conserva y una publicacion vacia (clip mode, sin indice) no
+// borra nada.
 void testTrackScopeAndEmptyPublication()
 {
     DocumentMidiGuideStore store;
@@ -303,12 +305,22 @@ void testTrackScopeAndEmptyPublication()
     CHECK(!store.bindTrack({}));               // clip mode / sin documento
     CHECK(store.size() == 1);
 
-    CHECK(store.bindTrack("track:other"));     // otra pista: otro documento
-    CHECK(store.empty());
-    CHECK(store.publish()->empty());
+    CHECK(store.bindTrack("track:other"));     // otra pista: otro duenio
+    CHECK(store.size() == 1);                  // union, no se descarta
+    const auto snapshot = store.publish();
+    CHECK(snapshot->guideCount() == 1);
+    CHECK(snapshot->guides[0].trackKey == "track:v2-stem");
+    CHECK(!snapshot->guides[0].host);          // ya no es la pista enlazada
+    CHECK(snapshot->trackKey == "track:other");
+    CHECK(!store.canApplyAt(0));               // solo lectura desde aqui
 
     store.observeProjects({});                 // publicacion sin regiones
-    store.upsert(leadGuide(), "file");
+    CHECK(!store.removeAt(0));                 // y no se borra la ajena
+    store.bindTrack("track:v2-stem");          // volver a la duenia
+    CHECK(store.size() == 1);
+    CHECK(store.publish()->guides[0].host);
+    store.observeProjects({});
+    store.upsert(leadGuide(), "file");         // una guia existe sin observados
     store.observeProjects({});
     CHECK(store.size() == 1);
 }
