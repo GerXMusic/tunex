@@ -59,6 +59,37 @@ struct AudioData
     std::vector<std::pair<int, int>> segmentChunkRanges; // [N] GAME slicer chunks in frame range [start, end)
     std::vector<SegmentDebugChunk> segmentDebugChunks;   // raw GAME outputs for debug visualization
 
+    // V5 (D-405): generacion explicita del analisis. Las sondas de
+    // `renderSafety::inspectSource` distinguen "otra onda", pero no un
+    // reanalisis de la MISMA onda (mismo tamano de mel y de F0, mismas ocho
+    // muestras): el epoch no cambiaba y un plan viejo seguia pasando la puerta
+    // contra un analisis que ya no era el suyo. Se sube cada vez que se publica
+    // un analisis completo. No se persiste (JSON/formatos intactos): al cargar
+    // vale 0 y lo que identifica al analisis es la primera publicacion.
+    std::uint64_t analysisGeneration = 0;
+
+    void bumpAnalysisGeneration() { ++analysisGeneration; }
+
+    // V5 (D-405): publicar un analisis completo sobre este AudioData (el
+    // proyecto vivo toma el resultado de la copia analizada). Es el unico
+    // camino que ademas sube la generacion: el analisis es nuevo aunque la
+    // onda y el tamano del mel/F0 sean los mismos, y eso es justo lo que las
+    // sondas de `renderSafety::inspectSource` no distinguen.
+    void adoptAnalysisFrom(const AudioData &source)
+    {
+        melSpectrogram = source.melSpectrogram;
+        rawF0 = source.rawF0;
+        cleanedF0 = source.cleanedF0;
+        denseF0 = source.denseF0;
+        f0 = source.f0;
+        voicedMask = source.voicedMask;
+        vadMask = source.vadMask;
+        originalWaveform.makeCopyOf(source.originalWaveform);
+        basePitch = source.basePitch;
+        deltaPitch = source.deltaPitch;
+        bumpAnalysisGeneration();
+    }
+
     float getDuration() const
     {
         if (waveform.getNumSamples() == 0)

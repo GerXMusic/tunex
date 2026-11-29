@@ -674,6 +674,19 @@ target_link_libraries(pitchnet_ui PUBLIC
 if(NOT MSVC)
     target_compile_options(pitchnet_core PRIVATE $<$<CONFIG:Release>:-ffast-math>)
     target_compile_options(pitchnet_ui PRIVATE $<$<CONFIG:Release>:-ffast-math>)
+
+    # V5 (D-405): el borde del render DECIDE con std::isfinite. Con -ffast-math
+    # clang asume que no hay NaN/Inf y la comprobacion puede plegarse: el gate
+    # publicaria justo lo que existe para rechazar. Esta TU (y solo esta) se
+    # compila sin fast-math en todas las configuraciones; el #error de
+    # RenderSafety.cpp convierte una regresion en fallo de compilacion.
+    foreach(core_source IN LISTS PITCHNET_CORE_SOURCES)
+        get_filename_component(core_source_name "${core_source}" NAME)
+        if(core_source_name STREQUAL "RenderSafety.cpp")
+            set_source_files_properties("${core_source}" PROPERTIES
+                COMPILE_OPTIONS "-fno-fast-math")
+        endif()
+    endforeach()
 endif()
 
 # Link JUCE modules

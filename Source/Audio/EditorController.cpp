@@ -610,6 +610,8 @@ void EditorController::analyzeAudio(
   MelSpectrogram melComputer(audioData.sampleRate, N_FFT, HOP_SIZE, NUM_MELS,
                              FMIN, FMAX);
   audioData.melSpectrogram = melComputer.compute(samples, numSamples);
+  // V5 (D-405): analisis nuevo sobre la onda viva.
+  audioData.bumpAnalysisGeneration();
 
   if (shuttingDown.load())
     return;
@@ -949,23 +951,9 @@ void EditorController::analyzeAudioAsync(
       if (!project)
         return;
 
-      project->getAudioData().melSpectrogram =
-          projectCopy->getAudioData().melSpectrogram;
-      project->getAudioData().rawF0 = projectCopy->getAudioData().rawF0;
-      project->getAudioData().cleanedF0 =
-          projectCopy->getAudioData().cleanedF0;
-      project->getAudioData().denseF0 = projectCopy->getAudioData().denseF0;
-      project->getAudioData().f0 = projectCopy->getAudioData().f0;
-      project->getAudioData().voicedMask =
-          projectCopy->getAudioData().voicedMask;
-      project->getAudioData().vadMask =
-          projectCopy->getAudioData().vadMask;
-      project->getAudioData().originalWaveform.makeCopyOf(
-          projectCopy->getAudioData().originalWaveform);
-      project->getAudioData().basePitch =
-          projectCopy->getAudioData().basePitch;
-      project->getAudioData().deltaPitch =
-          projectCopy->getAudioData().deltaPitch;
+      // V5 (D-405): publicar el analisis es un solo paso; ademas sube la
+      // generacion, porque el analisis es nuevo aunque la onda sea la misma.
+      project->getAudioData().adoptAnalysisFrom(projectCopy->getAudioData());
       if (onProjectReady)
         onProjectReady(*project);
       if (onProjectChanged)

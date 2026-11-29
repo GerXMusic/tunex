@@ -18,9 +18,12 @@
  *   beginChain   identidad de la fuente y job de la cadena.
  *   beginBlock   precondiciones del bloque (fuente, rango, frescura) y copia
  *                del tramo anterior para que publicar sea todo o nada.
- *   publishBlock postcondiciones (finitos, longitud, costura). Si fallan, el
- *                tramo vuelve a ser el anterior y el bloque y su vecino
- *                solapado quedan sucios: se re-renderizan enteros.
+ *   publishBlock postcondiciones (finitos, longitud, costura) y REVALIDACION:
+ *                lo que el pase escribio se juzga tambien contra el proyecto de
+ *                AHORA (notas, revision F0 y fuente, V5/D-405). Si algo cambio
+ *                durante el pase o el audio no es publicable, el tramo vuelve a
+ *                ser el anterior (RAM o vertido temporal) y el bloque y su
+ *                vecino solapado quedan sucios: se re-renderizan enteros.
  *   endChain     cierre; deja el estado para la cadena siguiente.
  *
  * No decide el orden de la cadena (eso es D-261/D-292): solo dice si un pase
@@ -46,8 +49,9 @@ public:
     BlockDecision beginBlock(const renderPlan::Plan &plan, int blockIndex,
                              Project &project);
 
-    // Postcondiciones del bloque recien renderizado. Devuelve false si el audio
-    // no se pudo publicar (ya restaurado y re-marcado).
+    // Postcondiciones del bloque recien renderizado, revalidando antes contra
+    // el proyecto vivo. Devuelve false si el audio no se pudo publicar (ya
+    // restaurado y re-marcado).
     bool publishBlock(Project &project, const renderPlan::Plan &plan,
                       int blockIndex);
 
@@ -57,6 +61,8 @@ public:
     const renderScheduler::Scheduler &scheduler() const { return scheduler_; }
     const SourceIdentity &source() const { return source_; }
     const LastGoodRegistry &lastGood() const { return lastGood_; }
+    // V5: lo que el pase lleva copiado del tramo (RAM o vertido a disco).
+    const BlockStaging &staging() const { return staging_; }
 
     void reset();
 

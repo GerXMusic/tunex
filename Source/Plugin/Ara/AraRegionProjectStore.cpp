@@ -237,6 +237,11 @@ bool PitchNetAudioProcessor::hydrateAraRegionProject(
       ARA_DIAG("hydrateFailed key=" + regionKey + " reason=melComputeFailed");
       return false;
     }
+    // V5 (D-405): el hidratado publica un analisis nuevo para esta region. Si
+    // es otro pase sobre la misma onda, las sondas no lo distinguen; la
+    // generacion si, y un plan que se construyo con el analisis anterior deja
+    // de poder publicar contra este.
+    audioData.bumpAnalysisGeneration();
   }
 
   // Prefer the separately persisted render as the authoritative waveform: it

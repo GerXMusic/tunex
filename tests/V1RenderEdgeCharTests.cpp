@@ -5,23 +5,23 @@
 // V1 (baseline): caracterizacion del borde del render.
 //
 // Hallazgos a confirmar midiendo:
-//   1. `BlockStaging::capture()` NO guarda copia si el tramo supera
-//      `kMaxCopySamples` (4 M muestras). Con un bloque grande, un fallo de
-//      publicacion no puede volver atras: el audio no finito queda publicado.
-//      V5 tiene que introducir rollback real o producir fuera del buffer.
+//   1. `BlockStaging::capture()` NO guardaba copia si el tramo superaba
+//      `kMaxCopySamples` (4 M muestras): con un bloque grande, un fallo de
+//      publicacion no podia volver atras y el audio no finito quedaba publicado.
 //   2. `checkCommittedAudio()` recorre TODOS los canales: un NaN en el segundo
 //      canal se detecta y, con tramo pequeno, la vuelta atras es bit a bit en
 //      los dos canales.
 //   3. `gateBlock()` revalida revision/geometria de nota y fuente, pero NO la
 //      revision del rango F0 (`plan.f0Revision`). Un cambio solo de F0 posterior
-//      al plan sigue pasando la puerta.
+//      al plan seguia pasando la puerta.
 //   4. `LastGoodRegistry` conserva una copia por bloque sin consumidor conocido;
 //      se mide la memoria retenida.
 //   5. Tras un render valido el Project queda finito, las notas limpias y el
 //      silencio exterior intacto.
 //
-// Las expectativas de (1) y (3) describen el comportamiento ACTUAL; V5 las
-// invierte al corregirlas. Se etiquetan como caracterizacion.
+// Las expectativas de (1) y (3) describian el comportamiento del baseline; V5
+// las INVIRTIO al corregirlas (D-405): aqui quedan ya con el criterio nuevo y
+// V5RenderEdgeTests mide el detalle (bits, RAM, tiempos y fuente).
 #include "../Source/Audio/Render/RenderEdge.h"
 #include "../Source/Audio/Synthesis/IncrementalSynthesizer.h"
 #include "../Source/Models/Project.h"
@@ -59,9 +59,9 @@ Project makeLongProject(int frames) {
 
 // ------------------------------------------------------- rollback del staging
 
-void largeBlockHasNoRollback() {
+void largeBlockHasRollback() {
   // 20.000 tramas = 5.120.000 muestras; el tramo con alcance de costura supera
-  // kMaxCopySamples (4.000.000) y el staging renuncia a la copia.
+  // kMaxCopySamples (4.000.000) y la copia se vierte a un fichero temporal.
   constexpr int kFrames = 20000;
   auto project = makeLongProject(kFrames);
 
@@ -69,9 +69,12 @@ void largeBlockHasNoRollback() {
   const auto &waveform = project.getAudioData().waveform;
   staging.capture(waveform, 0, waveform.getNumSamples());
   CHECK(staging.valid());
-  CHECK(!staging.hasCopy()); // hoy: sin copia para volver atras
-  std::printf("staging grande: muestras=%d copia=%d (kMaxCopySamples=%d)\n",
+  CHECK(staging.hasCopy()); // V5: hay copia, en disco
+  CHECK(staging.spilled());
+  std::printf("staging grande: muestras=%d copia=%d vertida=%d (%llu B) "
+              "(kMaxCopySamples=%d)\n",
               staging.numSamples(), (int)staging.hasCopy(),
+              (int)staging.spilled(), staging.spilledBytes(),
               renderSafety::BlockStaging::kMaxCopySamples);
 
   renderSafety::RenderEdge edge;
@@ -79,6 +82,7 @@ void largeBlockHasNoRollback() {
 
   renderPlan::Plan plan;
   plan.globalEngine = SynthesisEngineType::Psola;
+  plan.f0Revision = project.getF0DirtyRevision();
   renderPlan::NoteRef ref;
   ref.index = 0;
   ref.dirtyRevision = project.getNotes()[0].getDirtyRevision();
@@ -89,7 +93,8 @@ void largeBlockHasNoRollback() {
   const auto decision = edge.beginBlock(plan, 0, project);
   CHECK(decision.run);
 
-  // El pase "publica" audio con un NaN (DSP roto): la postcondicion lo detecta.
+  // El pase "publica" audio con un NaN (DSP roto): la postcondicion lo detecta
+  // y el tramo vuelve a ser el anterior (V5: antes se quedaba publicado).
   auto &waveformOut = project.getAudioData().waveform;
   constexpr int kBadSample = 1000000;
   waveformOut.setSample(0, kBadSample, std::nanf(""));
@@ -97,17 +102,11 @@ void largeBlockHasNoRollback() {
   const bool published = edge.publishBlock(project, plan, 0);
   CHECK(!published);
   CHECK(edge.scheduler().lastError() == renderSafety::RenderError::DspFailure);
-  // Caracterizacion: sin copia, el NaN sigue en el buffer publicado y no hay
-  // ultimo bueno al que volver.
-  CHECK(std::isnan(waveformOut.getSample(0, kBadSample)));
+  CHECK(std::isfinite(waveformOut.getSample(0, kBadSample)));
   CHECK(edge.lastGood().size() == 0);
-  std::printf("bloque grande: publicacion rechazada y audio NO restaurado "
-              "(DspFailure en %d)\n",
-              edge.scheduler().lastError() == renderSafety::RenderError::DspFailure
-                  ? kBadSample
-                  : -1);
-
-  waveformOut.setSample(0, kBadSample, 0.0f);
+  std::printf("bloque grande: publicacion rechazada y NaN retirado del audio "
+              "publicado (DspFailure en %d)\n",
+              kBadSample);
 }
 
 void secondChannelFailureRollsBackBothChannels() {
@@ -173,7 +172,7 @@ void lastGoodRetentionAndSourceReplacement() {
 
 // ------------------------------------------------------- puerta y F0 sola
 
-void gateIgnoresF0Revision() {
+void gateRejectsF0Revision() {
   Project project = synthetic::makeProject(Score::threeNotes());
   project.getAudioData().f0.assign(
       project.getAudioData().melSpectrogram.size(), 220.0f);
@@ -190,12 +189,12 @@ void gateIgnoresF0Revision() {
   CHECK(plan.f0Revision != project.getF0DirtyRevision());
 
   const auto after = renderSafety::gateBlock(plan, 0, project, source);
-  std::printf("puerta tras cambio solo-F0: ok=%d plan.f0Rev=%llu vivo=%llu\n",
-              (int)after.ok(),
+  std::printf("puerta tras cambio solo-F0: %s plan.f0Rev=%llu vivo=%llu\n",
+              renderSafety::describe(after.error()),
               (unsigned long long)plan.f0Revision,
               (unsigned long long)project.getF0DirtyRevision());
-  // Caracterizacion: la puerta no compara la revision F0; V5 la revalida.
-  CHECK(after.ok());
+  // V5 (D-405): la revision F0 del plan se revalida; antes pasaba.
+  CHECK(after.error() == renderSafety::RenderError::StalePlan);
 }
 
 // ------------------------------------------------------ contenido del Project
@@ -238,10 +237,10 @@ void successfulChainLeavesProjectConsistent() {
 } // namespace
 
 int main() {
-  largeBlockHasNoRollback();
+  largeBlockHasRollback();
   secondChannelFailureRollsBackBothChannels();
   lastGoodRetentionAndSourceReplacement();
-  gateIgnoresF0Revision();
+  gateRejectsF0Revision();
   successfulChainLeavesProjectConsistent();
   std::printf("V1 render edge characterization passed\n");
   return 0;

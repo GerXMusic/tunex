@@ -24,6 +24,8 @@ void rebuildIfMissing(AudioData& audioData)
         audioData.melSpectrogram = melComputer.compute(
             audioData.originalWaveform.getReadPointer(0),
             audioData.originalWaveform.getNumSamples());
+        // V5 (D-405): analisis nuevo (aunque la onda sea la misma).
+        audioData.bumpAnalysisGeneration();
 
         // MainComponent's repadMel() zero-fills the frames ahead of the
         // timeline offset rather than computing them over the silent padding.

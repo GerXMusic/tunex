@@ -143,8 +143,9 @@ foreach(test_source IN LISTS PITCHNET_TEST_SOURCES)
     # configurations set - so a test written with bare assert() passes
     # vacuously there. Undefining NDEBUG for the target is not the fix: it
     # changes the compile flags for every JUCE source the target pulls in,
-    # forcing a full rebuild of JUCE per test. Tests should use a check macro
-    # that does not depend on NDEBUG instead; see TestAssert.h.
+    # forcing a full rebuild of JUCE per test. Tests use CHECK from
+    # TestAssert.h instead, and TestGuard_no-bare-assert rejects new assert()
+    # calls in this directory (V5/D-405).
 endforeach()
 
 # The capture state machine belongs to the plug-in rather than pitchnet_core.
@@ -548,6 +549,24 @@ target_link_libraries(V4PreviewTests PRIVATE pitchnet_core)
 target_compile_features(V4PreviewTests PRIVATE cxx_std_17)
 add_test(NAME V4_preview COMMAND V4PreviewTests)
 
+# V5 (D-405): la puerta del borde del render. Tramo grande con vuelta atras
+# real (vertido a disco), revalidacion al publicar (notas, revision F0, fuente y
+# generacion del analisis), segundo canal y camino valido bit a bit. Incluye una
+# sonda compilada CON fast-math que llama al validador compilado sin ella.
+add_executable(V5RenderEdgeTests V5RenderEdgeTests.cpp V5FastMathProbe.cpp)
+target_link_libraries(V5RenderEdgeTests PRIVATE pitchnet_core)
+target_compile_features(V5RenderEdgeTests PRIVATE cxx_std_17)
+add_test(NAME V5_renderedge COMMAND V5RenderEdgeTests)
+if(MSVC)
+    # La sonda se compila con fast-math en todas las plataformas: en MSVC es
+    # /fp:fast, en clang/gcc -ffast-math. El validador NO (ver CMakeLists.txt).
+    set_source_files_properties(V5FastMathProbe.cpp PROPERTIES
+        COMPILE_OPTIONS "/fp:fast")
+else()
+    set_source_files_properties(V5FastMathProbe.cpp PROPERTIES
+        COMPILE_OPTIONS "-ffast-math")
+endif()
+
 # Calls that must go through one entry point (see SourceGuard.cmake).
 foreach(guard_rule IN ITEMS pitch-writes note-selection region-copies midi-guides audition-output render-controllers)
     add_test(NAME SourceGuard_${guard_rule}
@@ -555,6 +574,11 @@ foreach(guard_rule IN ITEMS pitch-writes note-selection region-copies midi-guide
                      -DRULE=${guard_rule}
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/SourceGuard.cmake)
 endforeach()
+
+# V5 (D-405): ningun test vuelve a comprobar con assert(), vacuo en Release.
+add_test(NAME TestGuard_no-bare-assert
+         COMMAND ${CMAKE_COMMAND} -DTEST_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/TestGuard.cmake)
 
 # D-152 characterization: describes the pre-implementation behaviour. It needs
 # the ARA diagnostics definitions, because the hydration flag is diagnostic-only.

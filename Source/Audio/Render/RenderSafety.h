@@ -8,6 +8,7 @@
 #include "../../Models/RenderPlan.h"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -87,10 +88,28 @@ struct SourceIdentity
     int sampleCount = 0;
     int sampleRate = 0;
     int channels = 0;
+    // V5 (D-405): la generacion del analisis entra en el epoch. Las sondas no
+    // distinguen un reanalisis de la misma onda; esto si.
+    std::uint64_t analysisGeneration = 0;
+    // Las sondas se tomaron de `originalWaveform` (estable). Si la fuente era
+    // la onda de trabajo, el propio render la reescribe y su hash no puede
+    // compararse entre el principio y el final de un pase.
+    bool probesFromOriginal = false;
     bool ready = false;
 };
 
 SourceIdentity inspectSource(const Project &project);
+
+/**
+ * V5 (D-405): la fuente con la que un pase empezo sigue siendo la viva.
+ *
+ * Se compara siempre lo estructural (marcos, muestras, tasa, canales,
+ * generacion del analisis) y el epoch solo cuando sus sondas salieron de la
+ * onda pristina. Es la comprobacion que `gateBlock` no puede hacer: alli solo
+ * llega una identidad ya tomada.
+ */
+bool sourceMatchesForPublish(const SourceIdentity &expected,
+                             const SourceIdentity &live);
 
 /**
  * Revision estrutural del proyecto para el job: la mayor `dirtyRevision` de
@@ -130,28 +149,46 @@ Result<GatedBlock> gateBlock(const renderPlan::Plan &plan, int blockIndex,
  * puede publicar. Restaurar es copiar las muestras tal cual (bit a bit), no
  * mezclar: es la publicacion atomica del bloque (todo o nada).
  *
- * El tramo se recuerda siempre (es lo que se valida); la COPIA se guarda solo
- * si cabe en `kMaxCopySamples`. Un bloque de varios minutos no reserva cientos
- * de MB: se valida igual, y si falla se re-renderiza sin vuelta atras.
+ * El tramo se recuerda siempre (es lo que se valida). La copia va a RAM si
+ * cabe en `kMaxCopySamples` y, si no, se vierte a un fichero temporal
+ * (`kMaxSpillBytes` como tope): V5 (D-405) encontro que un tramo grande se
+ * quedaba sin copia y un NaN del DSP no se podia retirar del audio publicado.
+ * Un tramo que excede tambien el tope de vertido se valida igual, sin vuelta
+ * atras, y se registra como tal (`hasCopy() == false`).
+ *
+ * Todo esto corre en el hilo de mensajes (el borde de la cadena); no es
+ * camino RT y el vertido es E/S de fichero legitima aqui.
  */
 class BlockStaging
 {
 public:
     static constexpr int kMaxCopySamples = 4000000; // 4 M muestras por canal
+    // 512 MB de fichero temporal: por encima no hay vuelta atras (se valida).
+    static constexpr unsigned long long kMaxSpillBytes = 512ull * 1024ull * 1024ull;
 
     void capture(const juce::AudioBuffer<float> &buffer, int firstSample, int lastSample);
     bool valid() const { return lastSample_ > firstSample_; }
-    // Hay copia para volver atras (el tramo es distinto: puede no haberla).
+    // Hay copia para volver atras (en RAM o vertida a disco).
     bool hasCopy() const { return hasCopy_; }
     int firstSample() const { return firstSample_; }
     int lastSample() const { return lastSample_; }
     int numSamples() const { return lastSample_ - firstSample_; }
+    // V5: la copia vive en un fichero temporal (tramo mayor que la RAM).
+    bool spilled() const { return spilled_; }
+    // Bytes que ocupa la copia vertida (0 si esta en RAM).
+    unsigned long long spilledBytes() const { return spilledBytes_; }
+    // Canales guardados en la copia vertida (0 si esta en RAM).
+    int spilledChannels() const { return spilledChannels_; }
     // Vuelve a dejar el buffer como estaba antes del pase (si hay copia).
     void restore(juce::AudioBuffer<float> &buffer) const;
     void clear();
 
 private:
     juce::AudioBuffer<float> prior_;
+    std::unique_ptr<juce::TemporaryFile> spill_;
+    unsigned long long spilledBytes_ = 0;
+    int spilledChannels_ = 0;
+    bool spilled_ = false;
     bool hasCopy_ = false;
     int firstSample_ = 0;
     int lastSample_ = 0;

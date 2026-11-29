@@ -7,6 +7,17 @@
 #include <cmath>
 #include <cstring>
 
+// V5 (D-405): este fichero DECIDE si un audio se puede publicar, y lo decide
+// con `std::isfinite`. Compilado con -ffast-math (clang/gcc) el compilador
+// asume que no hay NaN ni Inf y `std::isfinite` puede plegarse a `true`: la
+// validacion dejaria pasar justo lo que existe para rechazar. CMake le quita
+// fast-math a esta TU (`set_source_files_properties` en CMakeLists.txt); esta
+// guarda convierte cualquier regresion en un error de compilacion en vez de en
+// un falso "publicable".
+#if defined(__FAST_MATH__)
+#error "RenderSafety.cpp decide con std::isfinite y no puede compilarse con -ffast-math (ver D-405)."
+#endif
+
 namespace renderSafety {
 
 const char *describe(RenderError error)
@@ -58,9 +69,10 @@ SourceIdentity inspectSource(const Project &project)
     // La fuente pristina manda: es la que el DSP lee para el blend. Ocho sondas
     // bastan para que sustituir el audio por otro de la misma longitud cambie
     // la firma, sin recorrer la onda entera en cada cadena.
-    const auto &source = audio.originalWaveform.getNumSamples() > 0
-                             ? audio.originalWaveform
-                             : audio.waveform;
+    const bool fromOriginal = audio.originalWaveform.getNumSamples() > 0;
+    const auto &source = fromOriginal ? audio.originalWaveform : audio.waveform;
+    identity.analysisGeneration = audio.analysisGeneration;
+    identity.probesFromOriginal = fromOriginal;
 
     std::uint64_t epoch = 1469598103934665603ull;
     epoch = mix(epoch, static_cast<std::uint64_t>(identity.sampleCount));
@@ -68,6 +80,11 @@ SourceIdentity inspectSource(const Project &project)
     epoch = mix(epoch, static_cast<std::uint64_t>(identity.sampleRate));
     epoch = mix(epoch, static_cast<std::uint64_t>(identity.frameCount));
     epoch = mix(epoch, static_cast<std::uint64_t>(audio.f0.size()));
+    // V5 (D-405): un reanalisis de la misma onda deja iguales el tamano del
+    // mel, el de F0 y las ocho sondas. La generacion explicita es lo unico que
+    // lo distingue, y es lo que impide publicar un bloque renderizado con el
+    // analisis anterior.
+    epoch = mix(epoch, identity.analysisGeneration);
     const int probes = 8;
     for (int i = 0; i < probes && source.getNumSamples() > 0 &&
                     source.getNumChannels() > 0;
@@ -83,6 +100,25 @@ SourceIdentity inspectSource(const Project &project)
     identity.ready = identity.frameCount > 0 && !audio.f0.empty() &&
                      identity.sampleCount > 0;
     return identity;
+}
+
+bool sourceMatchesForPublish(const SourceIdentity &expected,
+                             const SourceIdentity &live)
+{
+    if (!expected.ready || !live.ready)
+        return false;
+    if (expected.frameCount != live.frameCount ||
+        expected.sampleCount != live.sampleCount ||
+        expected.sampleRate != live.sampleRate ||
+        expected.channels != live.channels ||
+        expected.analysisGeneration != live.analysisGeneration)
+        return false;
+    // El epoch solo es comparable si sus sondas salieron de la onda pristina:
+    // con la onda de trabajo, el propio pase la reescribe y el hash cambia por
+    // el render legitimo, no porque la fuente sea otra.
+    if (expected.probesFromOriginal && live.probesFromOriginal)
+        return expected.epoch == live.epoch;
+    return true;
 }
 
 std::uint64_t structuralRevision(const Project &project)
@@ -123,6 +159,13 @@ Result<GatedBlock> gateBlock(const renderPlan::Plan &plan, int blockIndex,
     gated.block = block;
     gated.source = source;
     gated.revision = structuralRevision(project);
+
+    // V5 (D-405): la revision del rango F0 forma parte del plan y se revalida
+    // aqui. Antes solo se comparaban las notas; una edicion que solo tocaba F0
+    // (curva, no geometria) dejaba pasar el bloque y se publicaba audio
+    // renderizado con la curva anterior.
+    if (plan.f0Revision != project.getF0DirtyRevision())
+        return Result<GatedBlock>::failure(RenderError::StalePlan);
 
     const auto &notes = project.getNotes();
     if (static_cast<int>(notes.size()) != 0 && !block.notes.empty())
@@ -176,13 +219,48 @@ void BlockStaging::capture(const juce::AudioBuffer<float> &buffer,
 
     firstSample_ = first;
     lastSample_ = last;
-    if (last - first > kMaxCopySamples)
-        return; // tramo enorme: se valida, pero sin copia para volver atras
+    const int samples = last - first;
+    const int channels = buffer.getNumChannels();
+    if (samples <= kMaxCopySamples)
+    {
+        hasCopy_ = true;
+        prior_.setSize(channels, samples, false, true, true);
+        for (int channel = 0; channel < channels; ++channel)
+            prior_.copyFrom(channel, 0, buffer, channel, first, samples);
+        return;
+    }
 
+    // V5 (D-405): tramo grande. Antes no habia copia y una publicacion
+    // rechazada dejaba el audio no finito en el buffer. Se vierte a un fichero
+    // temporal (hilo de mensajes, no RT) para poder volver bit a bit.
+    const unsigned long long bytes =
+        static_cast<unsigned long long>(samples) *
+        static_cast<unsigned long long>(channels) * sizeof(float);
+    if (bytes > kMaxSpillBytes)
+        return; // ni RAM ni disco: se valida, sin vuelta atras (como antes)
+
+    auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                   .getChildFile("tunex-render-staging");
+    if (!dir.createDirectory())
+        return;
+    auto target = dir.getNonexistentChildFile("block", ".pcm", false);
+    auto spill = std::make_unique<juce::TemporaryFile>(target);
+    juce::FileOutputStream out(spill->getFile());
+    if (!out.openedOk())
+        return;
+    out.setPosition(0);
+    for (int channel = 0; channel < channels; ++channel)
+        out.write(buffer.getReadPointer(channel, first),
+                  static_cast<size_t>(samples) * sizeof(float));
+    out.flush();
+    if (out.getStatus().failed())
+        return;
+
+    spill_ = std::move(spill);
+    spilled_ = true;
+    spilledBytes_ = bytes;
+    spilledChannels_ = channels;
     hasCopy_ = true;
-    prior_.setSize(buffer.getNumChannels(), last - first, false, true, true);
-    for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
-        prior_.copyFrom(channel, 0, buffer, channel, first, last - first);
 }
 
 void BlockStaging::restore(juce::AudioBuffer<float> &buffer) const
@@ -191,6 +269,48 @@ void BlockStaging::restore(juce::AudioBuffer<float> &buffer) const
         return;
     const int available =
         std::min(lastSample_, buffer.getNumSamples()) - firstSample_;
+    if (available <= 0)
+        return;
+
+    if (spilled_)
+    {
+        if (spill_ == nullptr)
+            return;
+        juce::FileInputStream in(spill_->getFile());
+        if (!in.openedOk())
+            return;
+        const int channels = buffer.getNumChannels();
+        const int storedChannels = std::max(1, spilledChannels_);
+        constexpr int kChunkSamples = 1 << 16;
+        std::vector<float> chunk(static_cast<size_t>(
+            std::min(kChunkSamples, std::max(1, available))));
+        for (int channel = 0; channel < channels; ++channel)
+        {
+            if (channel >= storedChannels)
+                break;
+            in.setPosition(static_cast<juce::int64>(channel) *
+                           static_cast<juce::int64>(lastSample_ - firstSample_) *
+                           static_cast<juce::int64>(sizeof(float)));
+            int written = 0;
+            while (written < available)
+            {
+                const int count =
+                    std::min(static_cast<int>(chunk.size()), available - written);
+                const int bytesRead = in.read(chunk.data(),
+                                             count * static_cast<int>(sizeof(float)));
+                if (bytesRead <= 0)
+                    return;
+                const int floats = bytesRead / static_cast<int>(sizeof(float));
+                if (floats <= 0)
+                    return;
+                buffer.copyFrom(channel, firstSample_ + written, chunk.data(),
+                                floats);
+                written += floats;
+            }
+        }
+        return;
+    }
+
     const int channels = std::min(buffer.getNumChannels(), prior_.getNumChannels());
     for (int channel = 0; channel < channels; ++channel)
         buffer.copyFrom(channel, firstSample_, prior_, channel, 0, available);
@@ -199,6 +319,10 @@ void BlockStaging::restore(juce::AudioBuffer<float> &buffer) const
 void BlockStaging::clear()
 {
     prior_.setSize(0, 0);
+    spill_.reset(); // TemporaryFile borra el fichero
+    spilled_ = false;
+    spilledBytes_ = 0;
+    spilledChannels_ = 0;
     hasCopy_ = false;
     firstSample_ = 0;
     lastSample_ = 0;

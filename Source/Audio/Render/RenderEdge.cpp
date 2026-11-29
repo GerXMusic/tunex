@@ -71,6 +71,37 @@ bool RenderEdge::publishBlock(Project &project, const renderPlan::Plan &plan,
 
   const auto &block = plan.blocks[static_cast<size_t>(blockIndex)];
   auto &committed = project.getAudioData().waveform;
+
+  // V5 (D-405): segunda puerta, la de la PUBLICACION.
+  //
+  // La primera (`beginBlock`) juzga el plan cuando el pase EMPIEZA; entre
+  // empezar y publicar hay un render entero, y el hilo de mensajes puede haber
+  // cambiado una nota, la revision F0, el numero de notas o la fuente
+  // analizada. Ese audio se escribio con lo anterior: no se publica. Se
+  // restaura el tramo (RAM o vertido a disco) y el bloque y su vecino quedan
+  // sucios, como en un descarte normal. No se toca el presupuesto de reintentos
+  // ni el orden de la cadena (D-261/D-292/D-393).
+  const auto live = inspectSource(project);
+  const bool sourceStill = sourceMatchesForPublish(source_, live);
+  const auto regated =
+      sourceStill ? gateBlock(plan, blockIndex, project, source_)
+                  : Result<GatedBlock>::failure(RenderError::StalePlan);
+  if (!regated.ok())
+  {
+    const bool restored = staging_.hasCopy();
+    staging_.restore(committed);
+    lastGood_.invalidate(block.startFrame, block.endFrame);
+    markNeighborhoodDirty(plan, blockIndex, project);
+    scheduler_.passDropped(regated.error());
+    LOG("V5: bloque " + juce::String(blockIndex) + " [" +
+        juce::String(block.startFrame) + "," + juce::String(block.endFrame) +
+        ") cambio durante el pase (" + describe(regated.error()) + " en " +
+        (sourceStill ? "notas/F0" : "fuente") + "); " +
+        (restored ? "audio anterior restaurado"
+                  : "sin copia: se re-renderiza"));
+    return false;
+  }
+
   const auto check = checkCommittedAudio(committed, staging_.firstSample(),
                                          staging_.lastSample(), HOP_SIZE,
                                          block.startFrame, block.endFrame);

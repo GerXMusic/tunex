@@ -9,7 +9,9 @@
 //   - Con NDEBUG definido (Release), `assert(false)` NO aborta: los tests que
 //     usan `assert()` pasan sin comprobar nada. Inventario de V1: 82 asserts en
 //     5 ficheros (AraRegionSlice 33, AraRegionMerge 22, PitchDrift 10,
-//     NoteGainCurve 10, VisualWaveformEnvelope 7).
+//     NoteGainCurve 10, VisualWaveformEnvelope 7). V5 (D-405) los migro todos a
+//     CHECK y TestGuard_no-bare-assert impide que vuelvan; el `assert(false)` de
+//     abajo se conserva como prueba de la vacuidad del baseline.
 //   - `std::isfinite` detecta NaN e Inf en esta TU.
 //   - El idioma `x != x` para detectar NaN NO es fiable con fast-math: en una
 //     compilacion /fp:fast del mismo codigo se observo 0 (comparacion plegada)
@@ -17,7 +19,9 @@
 //     imprime y no lo exige. En esta TU (sin fast-math) se mide el valor real.
 //
 // Esta TU NO se compila con fast-math a proposito: asi el resultado es estable
-// en Windows y macOS. El efecto de -ffast-math se mide aparte (ver handoff).
+// en Windows y macOS. Que el validador del borde (RenderSafety.cpp) y su
+// llamador tampoco puedan compilarse con fast-math lo fijan CMake y
+// V5RenderEdgeTests (D-405).
 #include "TestAssert.h"
 
 #include <cassert>
