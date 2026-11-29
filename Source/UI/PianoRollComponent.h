@@ -349,9 +349,10 @@ public:
   // ultima nota del bloque visual afectado y el barrido enciende bordes.
   void setSweepState(bool active, int startFrame, int endFrame, int remaining);
 
-  // D-309: engine drawer view. Closed = the editor keeps its usual look and the
-  // white sweep; open = every non-rest note gets its block's engine border and
-  // the sweep lights those borders instead of drawing a white line.
+  // D-309: engine drawer view. Closed = the editor keeps its usual look and no
+  // render sweep is drawn (D-410 removed the white line; the render state lives
+  // in the top bar); open = every non-rest note gets its block's engine border
+  // and the sweep lights those borders instead of drawing a white line.
   void setEngineViewActive(bool active);
   bool isEngineViewActive() const { return engineViewActive; }
   void setGlobalSynthesisEngine(SynthesisEngineType engine);
@@ -362,6 +363,10 @@ public:
   /// Engine the renderer will use for the visual block that contains @p note,
   /// or nothing when the note is a rest / outside every phrase.
   std::optional<SynthesisEngineType> getNoteBlockEngine(const Note &note);
+  /// A1 (D-410): engine the top bar indicator shows for a render pass that
+  /// covers [startFrame, endFrame): majority of the visual blocks it touches,
+  /// a tie resolved by the document engine and no blocks resolved to Classic.
+  SynthesisEngineType getRenderIndicatorEngine(int startFrame, int endFrame);
   /// Notes of the visual block(s) of the explicit selection; empty when
   /// nothing is selected (the block picker then stays disabled).
   std::vector<Note *> getActiveEngineBlockNotes();

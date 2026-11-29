@@ -177,8 +177,14 @@ public:
     };
     // Progress bar control
     void showProgress(const juce::String &message);
+    /// A1 (D-410): render in progress with the colour of the engine that pass
+    /// will use. Load/save/export keep `showProgress` (the default colour).
+    void showRenderProgress(const juce::String &message,
+                            SynthesisEngineType engine);
     void hideProgress();
     void setProgress(float progress); // 0.0 to 1.0, or -1 for indeterminate
+    /// Colour currently on the progress bar (tests and control channel).
+    juce::Colour getProgressBarColour() const;
 
     void setStatusMessage(const juce::String &message);
 
@@ -290,6 +296,10 @@ private:
     juce::ProgressBar progressBar{progressValue};
     juce::Label progressLabel;
     bool showingProgress = false;
+    // A1 (D-410): true while the bar carries a render's engine colour, so the
+    // per-step `showProgress` messages do not reset it and `hideProgress`
+    // restores the default colour when the pass closes (success or failure).
+    bool renderColourActive = false;
 
     bool parametersVisible = false;
 

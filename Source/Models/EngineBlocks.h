@@ -238,6 +238,20 @@ std::vector<Block> buildPlan(const std::vector<Note> &notes, int startFrame,
                              int sampleRate, int hopSize);
 
 /**
+ * A1 (D-410): engine that represents a render pass in the top bar indicator.
+ *
+ * @p blockEngines holds one entry per block the pass is going to render (the
+ * blocks of the pass, not the notes: a phrase of ten notes is one block).
+ * The engine with the most blocks wins; a tie goes to @p documentEngine, the
+ * engine of the document/global setting; no blocks at all resolves to Classic
+ * (PSOLA). Nothing here looks at audio: the caller supplies the same blocks
+ * the engine drawer paints.
+ */
+SynthesisEngineType
+majorityEngineForIndicator(const std::vector<SynthesisEngineType> &blockEngines,
+                           SynthesisEngineType documentEngine);
+
+/**
  * The render unit that owns a dirty span (D-239).
  *
  * The block is the unit that is both rendered and committed: an engine's

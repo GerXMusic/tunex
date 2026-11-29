@@ -534,6 +534,13 @@ target_link_libraries(GameModelNoticeTests PRIVATE pitchnet_core)
 target_compile_features(GameModelNoticeTests PRIVATE cxx_std_17)
 add_test(NAME GameModelNoticeTests COMMAND GameModelNoticeTests)
 
+# A1 (D-410): barra fantasma fuera del pase Overlay y color del indicador de
+# render por motor (resolucion del pase y aplicacion/restauracion en la barra).
+add_executable(RenderIndicatorTests RenderIndicatorTests.cpp)
+target_link_libraries(RenderIndicatorTests PRIVATE pitchnet_ui)
+target_compile_features(RenderIndicatorTests PRIVATE cxx_std_17)
+add_test(NAME RenderIndicatorTests COMMAND RenderIndicatorTests)
+
 # D-309: colores de motor por bloque visual, bloque activo, cache, barrido de
 # borde y presupuesto de pintado.
 add_executable(EngineBlockViewTests EngineBlockViewTests.cpp)
