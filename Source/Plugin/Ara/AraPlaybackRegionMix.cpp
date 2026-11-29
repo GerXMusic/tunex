@@ -77,84 +77,62 @@ bool PitchNetPlaybackRenderer::renderProcessedRegions(
       ++diagIntersecting;
 #endif
 
+    // V3 (D-403): discard regions that do not intersect this block before
+    // touching any shared state. Their audio is silent here by definition, so
+    // there is nothing to read and no publication to look at.
+    if (!intersectsBlock)
+      continue;
+
     bool renderedRegion = false;
 
-      if (auto *modification =
-              region->getAudioModification<PitchNetAudioModification>()) {
-      auto lock = modification->tryLockProcessedAudio();
+    auto stateFor = [](std::unordered_map<juce::ARAPlaybackRegion *,
+                                         AraResamplingState> &states,
+                       juce::ARAPlaybackRegion *key,
+                       AraResamplingState &fallback) -> AraResamplingState & {
+      auto it = states.find(key);
+      return it != states.end() ? it->second : fallback;
+    };
+
+    if (auto *modification =
+            region->getAudioModification<PitchNetAudioModification>()) {
+      // V3 (D-403): the publication is immutable and swapped atomically. This
+      // is a single acquire load: no try-lock, no retry, no yield and no 5 ms
+      // wait. If a publication lands mid-block the previous (still live)
+      // snapshot is used, never the raw source because of contention.
+      const auto *data = modification->getProcessedDataForAudio();
 #if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
-      diagProcLocked = lock.isLocked() ? 1 : 0;
-      if (!lock.isLocked()) {
-        diagLockWaited = 1;
-        diagLockFailCount = araLockFailureCount.load(std::memory_order_relaxed);
-        diagLockOwnerKind = araLockFailOwnerKind.load(std::memory_order_relaxed);
-        diagLockOwnerThread = araLockFailOwnerThread.load(std::memory_order_relaxed);
-        diagLockOwnerInstance = araLockFailOwnerInstance.load(std::memory_order_relaxed);
-        diagLockHeldMs = araLockFailOwnerHeldMs.load(std::memory_order_relaxed);
-      }
+      diagProcLocked = data != nullptr ? 1 : 0;
+      diagProcHasAudio = (data != nullptr && data->hasAudio()) ? 1 : 0;
+      if (data != nullptr && data->hasAudio())
+        diagProcFingerprint = araDiagFingerprint(data->audio);
+      diagLockWaited = 0;
+      diagLockResolved = 0;
 #endif
-      // D-147: another render thread may hold this lock for a very short
-      // critical section (measured: 0.003-0.03 ms). Retry with a bounded wait
-      // (5 ms) before falling back to the raw source, so a block that asks for
-      // the processed audio gets it instead of dropping to raw.
-      if (!lock.isLocked()) {
-        const double waitStart = juce::Time::getMillisecondCounterHiRes();
-        const double deadline = waitStart + 5.0;
-        while (!lock.retryLock() &&
-               juce::Time::getMillisecondCounterHiRes() < deadline)
-          juce::Thread::yield();
+      if (data != nullptr && data->hasAudio()) {
+        auto *source = modification->getAudioSource();
+        const double modificationRate =
+            source != nullptr ? source->getSampleRate() : 0.0;
+        renderedRegion = mixProcessedRegionAudio(
+            buffer, *region, data->audio, data->sampleRate,
+            data->startSampleInModification, modificationRate, sampleRate,
+            timeInSamples,
+            &stateFor(processedResamplingStates, region,
+                      fallbackResamplingState));
 #if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
-        diagLockResolved = lock.isLocked() ? 1 : 0;
-        diagLockWaitMs = juce::Time::getMillisecondCounterHiRes() - waitStart;
-#endif
-      }
-      if (lock.isLocked()) {
-        // The modification owns one processed buffer and every region
-        // referencing it is a window onto that one edit layer, so they all
-        // render from it. This replaces the former per-region rule, which
-        // existed when regions owned their own state and a shared fallback
-        // would have made an unedited region play an edited sibling's audio.
-        const auto *data = modification->getProcessedData();
-#if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
-        diagProcHasAudio = (data != nullptr && data->hasAudio()) ? 1 : 0;
-        if (data != nullptr && data->hasAudio())
-          diagProcFingerprint = araDiagFingerprint(data->audio);
-#endif
-        if (data != nullptr && data->hasAudio()) {
-          auto *source = modification->getAudioSource();
-          const double modificationRate =
-              source != nullptr ? source->getSampleRate() : 0.0;
-          // Never operator[] here: it would insert and allocate on the audio
-          // thread. A missing slot degrades resampling quality for a block
-          // rather than dropping the region.
-          auto processedState = processedResamplingStates.find(region);
-          renderedRegion = mixProcessedRegionAudio(
-              buffer, *region, data->audio, data->sampleRate,
+        // D-136: mirror the processed render into the reference buffer with a
+        // mirror of the very same resampler state, so the reference holds
+        // exactly the samples the processed path produced in this block.
+        if (diagProcessedBuffer != nullptr) {
+          mixProcessedRegionAudio(
+              *diagProcessedBuffer, *region, data->audio, data->sampleRate,
               data->startSampleInModification, modificationRate, sampleRate,
               timeInSamples,
-              processedState != processedResamplingStates.end()
-                  ? &processedState->second
-                  : nullptr);
-#if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
-          // D-136: mirror the processed render into the reference buffer with
-          // a mirror of the very same resampler state, so the reference holds
-          // exactly the samples the processed path produced in this block.
-          if (diagProcessedBuffer != nullptr) {
-            AraResamplingState *mirror = nullptr;
-            if (processedState != processedResamplingStates.end()) {
-              auto diagState = diagProcessedResamplingStates.find(region);
-              if (diagState != diagProcessedResamplingStates.end())
-                mirror = &diagState->second;
-            }
-            mixProcessedRegionAudio(
-                *diagProcessedBuffer, *region, data->audio, data->sampleRate,
-                data->startSampleInModification, modificationRate, sampleRate,
-                timeInSamples, mirror);
-          }
-#endif
+              &stateFor(diagProcessedResamplingStates, region,
+                        diagFallbackProcessedState));
         }
+#endif
       }
-      }
+    }
 
 #if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
     if (renderedRegion)
@@ -164,29 +142,25 @@ bool PitchNetPlaybackRenderer::renderProcessedRegions(
     bool rawAttempted = false;
     bool rawHadResources = false;
 
-    if (!renderedRegion && intersectsBlock) {
+    if (!renderedRegion) {
       auto *source = region->getAudioModification()->getAudioSource();
       auto it = source != nullptr ? readers.find(source) : readers.end();
-      auto rawState = rawResamplingStates.find(region);
       rawAttempted = true;
-      rawHadResources =
-          (it != readers.end() && rawState != rawResamplingStates.end());
+      rawHadResources = it != readers.end();
 #if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
       ++diagRawAttempted;
       if (rawHadResources)
         ++diagRawHadResources;
 #endif
       // Resources are created on the model thread by ensureRenderResourcesFor().
-      // A missing resampler slot must not mean silence: readPlaybackRegionIntoBlock
-      // accepts a null state and falls back to a fresh interpolator per call, which
-      // allocates nothing. Only a missing reader forces us to skip.
+      // Only a missing reader forces us to skip: a missing resampler slot uses
+      // the renderer's preallocated fallback, so nothing allocates here.
       if (it != readers.end()) {
-        AraResamplingState *rawStatePtr =
-            rawState != rawResamplingStates.end() ? &rawState->second : nullptr;
         tempBuffer->clear();
-        if (readPlaybackRegionIntoBlock(region, *it->second, sampleRate,
-                                        timeInSamples, *tempBuffer,
-                                        rawStatePtr)) {
+        if (readPlaybackRegionIntoBlock(
+                region, *it->second, sampleRate, timeInSamples, *tempBuffer,
+                &stateFor(rawResamplingStates, region,
+                          fallbackResamplingState))) {
           for (int ch = 0; ch < std::min(buffer.getNumChannels(),
                                          tempBuffer->getNumChannels());
                ++ch)
@@ -198,16 +172,12 @@ bool PitchNetPlaybackRenderer::renderProcessedRegions(
           // of the same resampler state: the reference then holds exactly the
           // samples the raw path produced in this block.
           if (diagRawBuffer != nullptr && diagTempBuffer != nullptr) {
-            AraResamplingState *mirror = nullptr;
-            if (rawStatePtr != nullptr) {
-              auto diagState = diagRawResamplingStates.find(region);
-              if (diagState != diagRawResamplingStates.end())
-                mirror = &diagState->second;
-            }
             diagTempBuffer->clear();
-            if (readPlaybackRegionIntoBlock(region, *it->second, sampleRate,
-                                            timeInSamples, *diagTempBuffer,
-                                            mirror)) {
+            if (readPlaybackRegionIntoBlock(
+                    region, *it->second, sampleRate, timeInSamples,
+                    *diagTempBuffer,
+                    &stateFor(diagRawResamplingStates, region,
+                              diagFallbackRawState))) {
               for (int ch = 0; ch < std::min(diagRawBuffer->getNumChannels(),
                                              diagTempBuffer->getNumChannels());
                    ++ch)
@@ -229,9 +199,11 @@ bool PitchNetPlaybackRenderer::renderProcessedRegions(
       auto it = source != nullptr ? readers.find(source) : readers.end();
       if (it != readers.end()) {
         diagTempBuffer->clear();
-        if (readPlaybackRegionIntoBlock(region, *it->second, sampleRate,
-                                        timeInSamples, *diagTempBuffer,
-                                        nullptr)) {
+        if (readPlaybackRegionIntoBlock(
+                region, *it->second, sampleRate, timeInSamples,
+                *diagTempBuffer,
+                &stateFor(diagRawResamplingStates, region,
+                          diagFallbackRawState))) {
           for (int ch = 0; ch < std::min(diagRawBuffer->getNumChannels(),
                                          diagTempBuffer->getNumChannels());
                ++ch)

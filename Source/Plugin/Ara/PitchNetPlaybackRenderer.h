@@ -87,12 +87,18 @@ private:
   std::map<juce::ARAAudioSource *, std::unique_ptr<juce::ARAAudioSourceReader>>
       readers;
   // Persistent resampler state per region, split by source so a failed processed
-  // render cannot poison the raw-source fallback state.
+  // render cannot poison the raw-source fallback state. Each state carries the
+  // preallocated resampling scratch: the render thread never grows a buffer.
   std::unordered_map<juce::ARAPlaybackRegion *, AraResamplingState>
       rawResamplingStates;
   std::unordered_map<juce::ARAPlaybackRegion *, AraResamplingState>
       processedResamplingStates;
+  // Used only when a region has no slot (should not happen: resources are
+  // created on the model thread). Keeps the RT path allocation-free instead of
+  // silently allocating a temporary state.
+  AraResamplingState fallbackResamplingState;
   std::unique_ptr<juce::AudioBuffer<float>> tempBuffer;
+  int preparedBlockSize = 0;
 #if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
   // D-136: scratch buffers for the per-block reference renders (raw source and
   // processed audio of the SAME window), used only to measure the block output.
@@ -106,6 +112,8 @@ private:
       diagRawResamplingStates;
   std::unordered_map<juce::ARAPlaybackRegion *, AraResamplingState>
       diagProcessedResamplingStates;
+  AraResamplingState diagFallbackRawState;
+  AraResamplingState diagFallbackProcessedState;
 #endif
   std::shared_ptr<HostUiSyncState> hostUiSyncState =
       std::make_shared<HostUiSyncState>();

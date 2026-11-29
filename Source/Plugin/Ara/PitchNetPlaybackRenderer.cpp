@@ -30,8 +30,15 @@ void PitchNetPlaybackRenderer::prepareToPlay(
     AlwaysNonRealtime alwaysNonRealtime) {
   sampleRate = sampleRateIn;
   numChannels = numChannelsIn;
+  preparedBlockSize = std::max(1, maxBlockSize);
   tempBuffer =
       std::make_unique<juce::AudioBuffer<float>>(numChannels, maxBlockSize);
+  // Fallback slot only: see the member comment. 8x covers source rates up to
+  // 352.8 kHz at 44.1 kHz without ever growing from the render callback.
+  ara_src::prepareResamplingState(
+      fallbackResamplingState, numChannels,
+      ara_src::sourceSamplesForWindow(preparedBlockSize, 8.0),
+      preparedBlockSize);
 #if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
   // D-136: reference buffers for the per-block comparison. Pre-allocated here
   // so the render thread never allocates.
@@ -41,6 +48,14 @@ void PitchNetPlaybackRenderer::prepareToPlay(
       std::make_unique<juce::AudioBuffer<float>>(numChannels, maxBlockSize);
   diagTempBuffer =
       std::make_unique<juce::AudioBuffer<float>>(numChannels, maxBlockSize);
+  ara_src::prepareResamplingState(
+      diagFallbackRawState, numChannels,
+      ara_src::sourceSamplesForWindow(preparedBlockSize, 8.0),
+      preparedBlockSize);
+  ara_src::prepareResamplingState(
+      diagFallbackProcessedState, numChannels,
+      ara_src::sourceSamplesForWindow(preparedBlockSize, 8.0),
+      preparedBlockSize);
 #endif
 
   bool useBuffered = (alwaysNonRealtime == AlwaysNonRealtime::no);
@@ -63,7 +78,15 @@ void PitchNetPlaybackRenderer::releaseResources() {
   readers.clear();
   rawResamplingStates.clear();
   processedResamplingStates.clear();
+  fallbackResamplingState = AraResamplingState{};
   tempBuffer.reset();
+#if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
+  diagRawResamplingStates.clear();
+  diagProcessedResamplingStates.clear();
+  diagFallbackRawState = AraResamplingState{};
+  diagFallbackProcessedState = AraResamplingState{};
+#endif
+  preparedBlockSize = 0;
 }
 
 void PitchNetPlaybackRenderer::ensureRenderResourcesFor(
@@ -74,13 +97,14 @@ void PitchNetPlaybackRenderer::ensureRenderResourcesFor(
   if (region == nullptr)
     return;
 
-  rawResamplingStates.try_emplace(region);
-  processedResamplingStates.try_emplace(region);
+  auto rawSlot = rawResamplingStates.try_emplace(region).first;
+  auto processedSlot = processedResamplingStates.try_emplace(region).first;
 #if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
   // D-136: mirror slots, so a reference render can reuse the very same
   // resampler state the real path uses.
-  diagRawResamplingStates.try_emplace(region);
-  diagProcessedResamplingStates.try_emplace(region);
+  auto diagRawSlot = diagRawResamplingStates.try_emplace(region).first;
+  auto diagProcessedSlot =
+      diagProcessedResamplingStates.try_emplace(region).first;
 #endif
 
   auto *modification = region->getAudioModification();
@@ -89,6 +113,37 @@ void PitchNetPlaybackRenderer::ensureRenderResourcesFor(
   if (source != nullptr && readers.find(source) == readers.end())
     readers.emplace(source,
                     std::make_unique<juce::ARAAudioSourceReader>(source));
+
+  // V3 (D-403): size the scratch from the rates this region can reach, here on
+  // the model thread. The render callback only reuses this capacity.
+  const int block = std::max(1, preparedBlockSize);
+  const int channels = std::max(1, numChannels);
+  double highestInputRate =
+      std::max(sampleRate, source != nullptr ? source->getSampleRate()
+                                             : sampleRate);
+  if (auto *pitchModification =
+          dynamic_cast<PitchNetAudioModification *>(modification)) {
+    // The processed publication can carry the project's rate; include it so a
+    // publication never needs a resize from the audio thread.
+    if (const auto *snapshot =
+            pitchModification->getProcessedDataForAudio()) {
+      if (snapshot->sampleRate > 0.0)
+        highestInputRate = std::max(highestInputRate, snapshot->sampleRate);
+    }
+  }
+  const double ratio =
+      sampleRate > 0.0 ? std::max(1.0, highestInputRate / sampleRate) : 1.0;
+  const int sourceSamples = ara_src::sourceSamplesForWindow(block, ratio);
+  ara_src::prepareResamplingState(rawSlot->second, channels, sourceSamples,
+                                  block);
+  ara_src::prepareResamplingState(processedSlot->second, channels,
+                                  sourceSamples, block);
+#if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
+  ara_src::prepareResamplingState(diagRawSlot->second, channels, sourceSamples,
+                                  block);
+  ara_src::prepareResamplingState(diagProcessedSlot->second, channels,
+                                  sourceSamples, block);
+#endif
 
   ARA_DIAG("renderResources region=" + ARA_DIAG_PTR(region) +
            " mod=" + ARA_DIAG_PTR(modification) + " readerOk=" +

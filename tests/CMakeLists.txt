@@ -125,6 +125,7 @@ set(PITCHNET_TEST_SOURCES
     PluginStateArchiveTests.cpp
     SynthesisEngineShareTests.cpp
     TimelineCoordinateTests.cpp
+    V3AraCallbackTests.cpp
     VisualWaveformEnvelopeTests.cpp)
 
 foreach(test_source IN LISTS PITCHNET_TEST_SOURCES)
@@ -513,6 +514,13 @@ add_executable(V2RenderModificationTests V2RenderModificationTests.cpp)
 target_link_libraries(V2RenderModificationTests PRIVATE pitchnet_core)
 target_compile_features(V2RenderModificationTests PRIVATE cxx_std_17)
 add_test(NAME V2_render_modification COMMAND V2RenderModificationTests)
+
+# V3 (D-403): callback ARA sin esperas ni allocations de SRC. Publicacion
+# inmutable con reclamacion diferida, archivo independiente del audio, descarte
+# de regiones sin solape y SRC 44,1<->48 kHz bit a bit igual al anterior. El
+# nucleo de remuestreo se compila aqui para medirlo sin enlazar el plug-in.
+target_sources(V3AraCallbackTests PRIVATE
+    ../Source/Plugin/Ara/AraResampleCore.cpp)
 
 # V1: assert() vacuo en Release y deteccion de NaN/Inf con los flags reales de
 # los tests (sin fast-math en esta TU a proposito).

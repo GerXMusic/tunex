@@ -10,6 +10,38 @@
 
 #if JucePlugin_Enable_ARA
 
+namespace {
+
+// Only reached by callers that pass no state (legacy preview preparation).
+// A thread-local slot reuses its scratch after the first call; each call resets
+// the interpolator phase, which is exactly what the previous freshly-created
+// interpolator did, so the audio is unchanged.
+AraResamplingState &legacyResamplingState() {
+  static thread_local AraResamplingState state;
+  return state;
+}
+
+// RT: true when the preallocated windows cover this call. `allowGrow` is true
+// only on the legacy (non-render) path; the render callback never resizes.
+bool ensureWindowCapacity(AraResamplingState &state, int channels,
+                          int sourceSamples, int outputSamples,
+                          bool allowGrow) {
+  const bool fits =
+      state.sourceScratch.getNumChannels() >= channels &&
+      state.sourceScratch.getNumSamples() >= sourceSamples &&
+      state.resampledScratch.getNumChannels() >= channels &&
+      state.resampledScratch.getNumSamples() >= outputSamples &&
+      state.interpolators.size() >= static_cast<size_t>(channels);
+  if (fits)
+    return true;
+  if (!allowGrow)
+    return false;
+  ara_src::prepareResamplingState(state, channels, sourceSamples, outputSamples);
+  return true;
+}
+
+} // namespace
+
 bool readPlaybackRegionIntoBlock(
     juce::ARAPlaybackRegion *region, juce::ARAAudioSourceReader &reader,
     double outputSampleRate, juce::int64 blockStartSample,
@@ -21,30 +53,19 @@ bool readPlaybackRegionIntoBlock(
   if (!source || source->getSampleRate() <= 0.0)
     return false;
 
-  const juce::Range<double> blockRange(
-      static_cast<double>(blockStartSample) / outputSampleRate,
-      static_cast<double>(blockStartSample + buffer.getNumSamples()) /
-          outputSampleRate);
-  const auto intersection =
-      juce::Range<double>(region->getStartInPlaybackTime(),
-                          region->getEndInPlaybackTime())
-          .getIntersectionWith(blockRange);
-  if (intersection.isEmpty())
+  ara_src::OutputWindow window;
+  if (!ara_src::outputWindowForRegion(
+          region->getStartInPlaybackTime(), region->getEndInPlaybackTime(),
+          outputSampleRate, blockStartSample, buffer.getNumSamples(), window))
     return false;
+  const int outputStart = window.outputStart;
+  const int outputLength = window.outputLength;
 
   const double sourceRate = source->getSampleRate();
   const auto sourceStart = region->getStartInAudioModificationSamples() +
       static_cast<juce::int64>(std::llround(
-          (intersection.getStart() - region->getStartInPlaybackTime()) *
+          (window.startSeconds - region->getStartInPlaybackTime()) *
           sourceRate));
-  const int outputStart = static_cast<int>(std::llround(
-      (intersection.getStart() - blockRange.getStart()) * outputSampleRate));
-  const int outputLength = std::min(
-      buffer.getNumSamples() - outputStart,
-      static_cast<int>(std::llround(intersection.getLength() *
-                                    outputSampleRate)));
-  if (outputStart < 0 || outputLength <= 0)
-    return false;
 
   const int sourceChannels = source->getChannelCount();
   if (juce::approximatelyEqual(sourceRate, outputSampleRate))
@@ -52,54 +73,30 @@ bool readPlaybackRegionIntoBlock(
                        sourceChannels > 1);
 
   const double ratio = sourceRate / outputSampleRate;
+  const int channels = std::max(1, buffer.getNumChannels());
+  const int sourceLength = ara_src::sourceSamplesForWindow(outputLength, ratio);
 
-  // Persistent resampler: continue reading from state.nextSourceSample and keep
-  // interpolator phase across blocks; reset only on ratio change or a playhead
-  // jump. Falls back to a fresh interpolator per call when state is null.
-  juce::int64 readStart = sourceStart;
-  if (state != nullptr) {
-    const auto absoluteOutputStart = blockStartSample + outputStart;
-    if (!state->initialised || !juce::approximatelyEqual(state->ratio, ratio) ||
-        state->lastRenderedOutputEnd != absoluteOutputStart) {
-      state->interpolators.clear();
-      state->interpolators.reserve(
-          static_cast<size_t>(std::max(1, buffer.getNumChannels())));
-      for (int i = 0; i < std::max(1, buffer.getNumChannels()); ++i)
-        state->interpolators.emplace_back();
-      state->nextSourceSample = sourceStart;
-      state->lastRenderedOutputEnd = absoluteOutputStart;
-      state->ratio = ratio;
-      state->initialised = true;
-    }
-    readStart = state->nextSourceSample;
-  }
+  const bool legacy = state == nullptr;
+  AraResamplingState &resampling =
+      legacy ? legacyResamplingState() : *state;
+  if (!ensureWindowCapacity(resampling, channels, sourceLength, outputLength,
+                            legacy))
+    return false;
 
-  const int sourceLength =
-      std::max(1, static_cast<int>(std::ceil(outputLength * ratio)) + 16);
-  juce::AudioBuffer<float> sourceBuffer(buffer.getNumChannels(), sourceLength);
-  sourceBuffer.clear();
+  const auto absoluteOutputStart = blockStartSample + outputStart;
+  const juce::int64 readStart =
+      ara_src::beginWindow(resampling, ratio, sourceStart, absoluteOutputStart,
+                           legacy);
+
+  auto &sourceBuffer = resampling.sourceScratch;
+  sourceBuffer.clear(0, sourceLength);
   if (!reader.read(&sourceBuffer, 0, sourceLength, readStart, true,
                    sourceChannels > 1))
     return false;
 
-  int inputSamplesUsed = 0;
-  for (int ch = 0; ch < buffer.getNumChannels(); ++ch) {
-    juce::LagrangeInterpolator localInterpolator;
-    juce::LagrangeInterpolator &interpolator =
-        state != nullptr ? state->interpolators[static_cast<size_t>(ch)]
-                         : localInterpolator;
-    const int used = interpolator.process(
-        ratio,
-        sourceBuffer.getReadPointer(
-            std::min(ch, sourceBuffer.getNumChannels() - 1)),
-        buffer.getWritePointer(ch, outputStart), outputLength);
-    inputSamplesUsed = std::max(inputSamplesUsed, used);
-  }
-  if (state != nullptr) {
-    state->nextSourceSample += inputSamplesUsed;
-    state->lastRenderedOutputEnd = blockStartSample + outputStart + outputLength;
-  }
-  return true;
+  return ara_src::finishWindow(resampling, ratio, sourceLength, buffer,
+                               outputStart, outputLength,
+                               absoluteOutputStart);
 }
 
 // Mix a region's pre-rendered PROCESSED audio into the output at its timeline
@@ -126,16 +123,13 @@ bool mixProcessedRegionAudio(juce::AudioBuffer<float> &buffer,
       processed.getNumSamples() <= 0)
     return false;
 
-  const juce::Range<double> blockRange(
-      static_cast<double>(blockStartSample) / outputSampleRate,
-      static_cast<double>(blockStartSample + buffer.getNumSamples()) /
-          outputSampleRate);
-  const auto intersection =
-      juce::Range<double>(region.getStartInPlaybackTime(),
-                          region.getEndInPlaybackTime())
-          .getIntersectionWith(blockRange);
-  if (intersection.isEmpty())
+  ara_src::OutputWindow window;
+  if (!ara_src::outputWindowForRegion(
+          region.getStartInPlaybackTime(), region.getEndInPlaybackTime(),
+          outputSampleRate, blockStartSample, buffer.getNumSamples(), window))
     return false;
+  const int outputStart = window.outputStart;
+  const int outputLength = window.outputLength;
 
   // Seconds (in modification time) between the region's current start and the
   // start the processed audio was rendered for. Positive when the region's
@@ -148,16 +142,10 @@ bool mixProcessedRegionAudio(juce::AudioBuffer<float> &buffer,
           : 0.0;
 
   const auto sourceStart = static_cast<juce::int64>(std::llround(
-      ((intersection.getStart() - region.getStartInPlaybackTime()) +
+      ((window.startSeconds - region.getStartInPlaybackTime()) +
        modificationOffsetSeconds) *
       processedRate));
-  const int outputStart = static_cast<int>(std::llround(
-      (intersection.getStart() - blockRange.getStart()) * outputSampleRate));
-  const int outputLength = std::min(
-      buffer.getNumSamples() - outputStart,
-      static_cast<int>(std::llround(intersection.getLength() * outputSampleRate)));
-  if (outputStart < 0 || outputLength <= 0 || sourceStart < 0 ||
-      sourceStart >= processed.getNumSamples())
+  if (sourceStart < 0 || sourceStart >= processed.getNumSamples())
     return false;
 
   if (juce::approximatelyEqual(processedRate, outputSampleRate)) {
@@ -174,68 +162,45 @@ bool mixProcessedRegionAudio(juce::AudioBuffer<float> &buffer,
   }
 
   const double ratio = processedRate / outputSampleRate;
+  const int channels = std::max(1, buffer.getNumChannels());
+  const int sourceLength = ara_src::sourceSamplesForWindow(outputLength, ratio);
 
-  // Persistent resampler: continue from state.nextSourceSample and keep phase
-  // across blocks; reset on ratio change or playhead jump. Fresh per call when
-  // state is null.
-  juce::int64 readStart = sourceStart;
-  if (state != nullptr) {
-    const auto absoluteOutputStart = blockStartSample + outputStart;
-    if (!state->initialised || !juce::approximatelyEqual(state->ratio, ratio) ||
-        state->lastRenderedOutputEnd != absoluteOutputStart) {
-      state->interpolators.clear();
-      state->interpolators.reserve(
-          static_cast<size_t>(std::max(1, buffer.getNumChannels())));
-      for (int i = 0; i < std::max(1, buffer.getNumChannels()); ++i)
-        state->interpolators.emplace_back();
-      state->nextSourceSample = sourceStart;
-      state->lastRenderedOutputEnd = absoluteOutputStart;
-      state->ratio = ratio;
-      state->initialised = true;
-    }
-    readStart = state->nextSourceSample;
-  }
+  const bool legacy = state == nullptr;
+  AraResamplingState &resampling =
+      legacy ? legacyResamplingState() : *state;
+  if (!ensureWindowCapacity(resampling, channels, sourceLength, outputLength,
+                            legacy))
+    return false;
+
+  const auto absoluteOutputStart = blockStartSample + outputStart;
+  const juce::int64 readStart =
+      ara_src::beginWindow(resampling, ratio, sourceStart, absoluteOutputStart,
+                           legacy);
   if (readStart < 0 || readStart >= processed.getNumSamples())
     return false;
 
-  const int sourceLength =
-      std::max(1, static_cast<int>(std::ceil(outputLength * ratio)) + 16);
   const int copyLen = std::min(
       sourceLength, processed.getNumSamples() - static_cast<int>(readStart));
   if (copyLen <= 0)
     return false;
 
-  juce::AudioBuffer<float> sourceBuffer(std::max(1, processed.getNumChannels()),
-                                        sourceLength);
-  sourceBuffer.clear();
+  auto &sourceBuffer = resampling.sourceScratch;
+  sourceBuffer.clear(0, sourceLength);
   for (int ch = 0; ch < sourceBuffer.getNumChannels(); ++ch)
     sourceBuffer.copyFrom(ch, 0, processed,
                           std::min(ch, processed.getNumChannels() - 1),
                           static_cast<int>(readStart), copyLen);
 
-  juce::AudioBuffer<float> resampled(buffer.getNumChannels(), outputLength);
-  resampled.clear();
-  int inputSamplesUsed = 0;
-  for (int ch = 0; ch < buffer.getNumChannels(); ++ch) {
-    juce::LagrangeInterpolator localInterpolator;
-    juce::LagrangeInterpolator &interpolator =
-        state != nullptr ? state->interpolators[static_cast<size_t>(ch)]
-                         : localInterpolator;
-    const int used = interpolator.process(
-        ratio,
-        sourceBuffer.getReadPointer(
-            std::min(ch, sourceBuffer.getNumChannels() - 1)),
-        resampled.getWritePointer(ch), outputLength);
-    inputSamplesUsed = std::max(inputSamplesUsed, used);
-  }
-  for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+  auto &resampled = resampling.resampledScratch;
+  if (!ara_src::finishWindow(resampling, ratio, sourceLength, resampled, 0,
+                             outputLength, absoluteOutputStart))
+    return false;
+
+  const int channelsToAdd =
+      std::min(buffer.getNumChannels(), resampled.getNumChannels());
+  for (int ch = 0; ch < channelsToAdd; ++ch)
     buffer.addFrom(ch, outputStart, resampled, ch, 0, outputLength);
-  if (state != nullptr) {
-    state->nextSourceSample += inputSamplesUsed;
-    state->lastRenderedOutputEnd = blockStartSample + outputStart + outputLength;
-  }
-  return true;
+  return channelsToAdd > 0;
 }
 
 #endif // JucePlugin_Enable_ARA
-

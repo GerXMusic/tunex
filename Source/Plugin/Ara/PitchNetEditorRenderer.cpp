@@ -263,21 +263,21 @@ void PitchNetEditorRenderer::renderPreviewBuffer(
   bool renderedPreview = false;
   if (auto *modification =
           region->getAudioModification<PitchNetAudioModification>()) {
-    const auto lock = modification->tryLockProcessedAudio();
-    if (lock.isLocked()) {
-      // One modification, one processed buffer - see the playback renderer.
-      const auto *data = modification->getProcessedData();
-      if (data != nullptr && data->hasAudio()) {
-        auto *source = modification->getAudioSource();
-        const double modificationRate =
-            source != nullptr ? source->getSampleRate() : 0.0;
-        const auto previewStartSample = static_cast<juce::int64>(
-            std::llround(previewRange.getStart() * sampleRate));
-        renderedPreview = mixProcessedRegionAudio(
-            input, *region, data->audio, data->sampleRate,
-            data->startSampleInModification, modificationRate, sampleRate,
-            previewStartSample);
-      }
+    // V3 (D-403): the processed audio is an immutable publication; reading it
+    // needs no lock. The preview still prepares its own state off the render
+    // callback (V4 moves the whole preparation), so the helper's legacy slot is
+    // used here.
+    const auto *data = modification->getProcessedDataForAudio();
+    if (data != nullptr && data->hasAudio()) {
+      auto *source = modification->getAudioSource();
+      const double modificationRate =
+          source != nullptr ? source->getSampleRate() : 0.0;
+      const auto previewStartSample = static_cast<juce::int64>(
+          std::llround(previewRange.getStart() * sampleRate));
+      renderedPreview = mixProcessedRegionAudio(
+          input, *region, data->audio, data->sampleRate,
+          data->startSampleInModification, modificationRate, sampleRate,
+          previewStartSample);
     }
   }
 

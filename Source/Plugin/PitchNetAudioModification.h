@@ -2,6 +2,7 @@
 
 #include "../JuceHeader.h"
 #include "../Models/SynthesisEngineType.h"
+#include "Ara/AudioPublication.h"
 #include <limits>
 
 #if JucePlugin_Enable_ARA
@@ -30,17 +31,6 @@
 // is getLiveKey(), a process-local serial minted at construction.
 class PitchNetAudioModification final : public juce::ARAAudioModification {
 public:
-#if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
-  // D-146: the lock tracks its owner (thread, instance, kind) so a failed
-  // tryLock can report who held it. Same semantics as juce::SpinLock.
-  using ProcessedLockType = AraTrackedLock;
-  using ProcessedScopedLock = juce::GenericScopedLock<ProcessedLockType>;
-  using ProcessedScopedTryLock = juce::GenericScopedTryLock<ProcessedLockType>;
-#else
-  using ProcessedLockType = juce::SpinLock;
-  using ProcessedScopedLock = juce::SpinLock::ScopedLockType;
-  using ProcessedScopedTryLock = juce::SpinLock::ScopedTryLockType;
-#endif
   struct ProcessedRegionData {
     juce::AudioBuffer<float> audio;
     double sampleRate = 0.0;
@@ -90,17 +80,16 @@ public:
     if (const auto *sourceModification =
             dynamic_cast<const PitchNetAudioModification *>(
                 optionalModificationToClone)) {
-      const ProcessedScopedLock lock(
-          sourceModification->processedAudioLock);
-      if (sourceModification->processedAudio != nullptr &&
-          sourceModification->processedAudio->hasAudio()) {
-        processedAudio = std::make_unique<ProcessedRegionData>();
-        processedAudio->setAudio(
-            sourceModification->processedAudio->audio,
-            sourceModification->processedAudio->sampleRate,
-            sourceModification->processedAudio->startSampleInModification);
+      if (const auto snapshot = sourceModification->processedAudio.acquire();
+          snapshot != nullptr && snapshot->hasAudio()) {
+        auto copy = std::make_shared<ProcessedRegionData>();
+        copy->setAudio(snapshot->audio, snapshot->sampleRate,
+                       snapshot->startSampleInModification);
+        processedAudio.publish(std::move(copy));
       }
-      projectArchive = sourceModification->projectArchive;
+      juce::MemoryBlock archive;
+      if (sourceModification->projectArchive.copyTo(archive))
+        projectArchive.set(archive.getData(), archive.getSize());
     }
   }
 
@@ -135,19 +124,20 @@ public:
 
   //============================================================================
   // Mutators
+  //
+  // V3 (D-403): the audio + thumbnail payload is built here, outside any shared
+  // section, and published with one immutable swap. The previous publication
+  // stays alive until the retention window of the slot has passed, so a render
+  // block that loaded it can finish without a lock and without a wait.
   void setProcessedAudio(const juce::AudioBuffer<float> &buffer,
                          double sampleRateIn,
                          juce::int64 startSampleInModificationIn) {
-    const ProcessedScopedLock lock(processedAudioLock);
-    if (processedAudio == nullptr)
-      processedAudio = std::make_unique<ProcessedRegionData>();
-    processedAudio->setAudio(buffer, sampleRateIn, startSampleInModificationIn);
+    auto next = std::make_shared<ProcessedRegionData>();
+    next->setAudio(buffer, sampleRateIn, startSampleInModificationIn);
+    processedAudio.publish(std::move(next));
   }
 
-  void clearProcessedAudio() {
-    const ProcessedScopedLock lock(processedAudioLock);
-    processedAudio.reset();
-  }
+  void clearProcessedAudio() { processedAudio.publish(nullptr); }
 
   void setDocumentSynthesisEngine(
       std::optional<SynthesisEngineType> engine) const {
@@ -163,61 +153,45 @@ public:
     return static_cast<SynthesisEngineType>(value);
   }
 
+  // The archive is message-thread data with its own lock: the render callback
+  // never touches it, so serialising a project can no longer stall audio.
   void setProjectArchive(const void *data, size_t sizeInBytes) const {
     if (data == nullptr || sizeInBytes == 0)
       return;
-
-    const ProcessedScopedLock lock(processedAudioLock);
-    projectArchive = juce::MemoryBlock(data, sizeInBytes);
+    projectArchive.set(data, sizeInBytes);
   }
 
   //============================================================================
   // Queries
   bool copyProjectArchive(juce::MemoryBlock &dest) const {
-    const ProcessedScopedLock lock(processedAudioLock);
-    if (projectArchive.getSize() == 0)
-      return false;
-
-    dest = projectArchive;
-    return true;
+    return projectArchive.copyTo(dest);
   }
 
-  bool hasProjectArchive() const {
-    const ProcessedScopedLock lock(processedAudioLock);
-    return projectArchive.getSize() > 0;
-  }
+  bool hasProjectArchive() const { return projectArchive.hasValue(); }
 
   bool hasProcessedAudio() const {
-    const ProcessedScopedLock lock(processedAudioLock);
-    return processedAudio != nullptr && processedAudio->hasAudio();
+    const auto snapshot = processedAudio.acquire();
+    return snapshot != nullptr && snapshot->hasAudio();
   }
 
   bool copyProcessedAudio(juce::AudioBuffer<float> &buffer,
                           double &sampleRateOut,
                           juce::int64 &startSampleOut) const {
-    const ProcessedScopedLock lock(processedAudioLock);
-    if (processedAudio == nullptr || !processedAudio->hasAudio())
+    const auto snapshot = processedAudio.acquire();
+    if (snapshot == nullptr || !snapshot->hasAudio())
       return false;
 
-    buffer.makeCopyOf(processedAudio->audio);
-    sampleRateOut = processedAudio->sampleRate;
-    startSampleOut = processedAudio->startSampleInModification;
+    buffer.makeCopyOf(snapshot->audio);
+    sampleRateOut = snapshot->sampleRate;
+    startSampleOut = snapshot->startSampleInModification;
     return true;
   }
 
-  // Read access must hold the lock while the returned pointer is used on the
-  // audio thread. tryLockProcessedAudio() gives a try-lock for the renderer so
-  // it never blocks; getProcessedData() returns the raw pointer.
-  ProcessedScopedTryLock tryLockProcessedAudio() const {
-    return ProcessedScopedTryLock(processedAudioLock);
-  }
-
-  const ProcessedRegionData *getProcessedData() const noexcept {
-    return processedAudio.get();
-  }
-
-  ProcessedRegionData *getProcessedData() noexcept {
-    return processedAudio.get();
+  // RT read of the published audio. The payload is immutable and the slot
+  // keeps its last publications alive, so the returned pointer is valid for the
+  // duration of the block that loaded it. No lock, no wait, no allocation.
+  const ProcessedRegionData *getProcessedDataForAudio() const noexcept {
+    return processedAudio.loadForAudio();
   }
 
   // Every playback region referencing this modification shares its edit layer,
@@ -227,12 +201,16 @@ public:
 
   //============================================================================
   // Persistence. Stream this modification's processed audio.
+  //
+  // V3 (D-403): take a strong snapshot first and stream it outside every lock.
+  // Persistence no longer holds the audio publication while writing megabytes
+  // to the host archive, so it cannot delay a render block.
   bool writeProcessedAudioToStream(juce::OutputStream &output) const {
-    const ProcessedScopedLock lock(processedAudioLock);
-    if (processedAudio == nullptr || !processedAudio->hasAudio())
+    const auto snapshot = processedAudio.acquire();
+    if (snapshot == nullptr || !snapshot->hasAudio())
       return false;
 
-    const auto &data = *processedAudio;
+    const auto &data = *snapshot;
     output.writeDouble(data.sampleRate);
     output.writeInt64(data.startSampleInModification);
     output.writeInt(data.audio.getNumChannels());
@@ -290,9 +268,8 @@ private:
   }
 
   const juce::String liveKey;
-  mutable ProcessedLockType processedAudioLock;
-  std::unique_ptr<ProcessedRegionData> processedAudio;
-  mutable juce::MemoryBlock projectArchive;
+  ara_publication::SnapshotSlot<ProcessedRegionData> processedAudio;
+  mutable ara_publication::ProjectArchiveSlot projectArchive;
   // D-179: latest engine written for this modification by any instance. The
   // per-instance Project copies are caches; this is the shared value the other
   // windows read when they switch to the region.

@@ -5,23 +5,23 @@
 #pragma once
 
 #include "../../JuceHeader.h"
+#include "AraResamplingState.h"
+#include "AraResampleCore.h"
 
 #include <limits>
 #include <vector>
 
-// Persistent per-region resampler state so the interpolator survives across
-// audio blocks (avoids block-boundary clicks when a region's rate differs from
-// the host rate). Mirrors VocalNet's ResamplingState.
-struct AraResamplingState {
-  std::vector<juce::LagrangeInterpolator> interpolators;
-  juce::int64 nextSourceSample = 0;
-  juce::int64 lastRenderedOutputEnd = std::numeric_limits<juce::int64>::lowest();
-  double ratio = 1.0;
-  bool initialised = false;
-};
-
 #if JucePlugin_Enable_ARA
 
+// Both helpers below run on the render thread. They never allocate, never take
+// a blockable lock and never wait: the resampling scratch lives in the
+// per-region AraResamplingState prepared on the model thread (see
+// prepareResamplingState), and a window that does not fit simply returns false
+// so the caller keeps the last valid audio.
+//
+// `state` may be null only for legacy callers that have no per-region slot
+// (today the preview preparation). Those are not the render callback and use a
+// thread-local state: the first call sizes it, later calls reuse it.
 bool readPlaybackRegionIntoBlock(
     juce::ARAPlaybackRegion *region, juce::ARAAudioSourceReader &reader,
     double outputSampleRate, juce::int64 blockStartSample,
@@ -38,4 +38,3 @@ bool mixProcessedRegionAudio(juce::AudioBuffer<float> &buffer,
                              AraResamplingState *state = nullptr);
 
 #endif // JucePlugin_Enable_ARA
-
