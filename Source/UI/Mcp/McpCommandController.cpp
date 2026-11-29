@@ -404,6 +404,18 @@ void McpCommandController::handleGuideDebug(MainComponent::McpCommandContext &ct
     // Read-only: the UI consumes the warning once; a probe must not eat it.
     response->setProperty("sidecar_warning",
                           owner.midiGuideStore->peekPersistenceWarning());
+    // V5/D-405 §7: live guides the last scan moved out of a bucket that did not
+    // own them (the pre-V5 mis-routing measured in the real project). Its own
+    // field, so an empty list is "nothing to migrate" and not "no scan yet".
+    {
+      const auto &pruned = owner.midiGuideStore->getLastPrunedLiveIds();
+      juce::Array<juce::var> prunedArray;
+      for (const auto &id : pruned)
+        prunedArray.add(juce::String(id));
+      response->setProperty("pruned_live_guides",
+                            static_cast<int>(pruned.size()));
+      response->setProperty("pruned_live_ids", juce::var(prunedArray));
+    }
 
     if (hasGuide)
     {

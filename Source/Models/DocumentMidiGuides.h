@@ -133,12 +133,17 @@ public:
     // once, so removing a guide does not resurrect it from the stale cache.
     bool importFromProject(const Project& project);
 
-    // Live-file merge (syncLiveMidiGuides, R10/D-363): same id replaces when
-    // the CONTENT HASH differs (never the note count), a new id is appended to
-    // the HOST bucket (or "" when no track is bound). Only the ids the LAST
-    // AUTHORITATIVE scan contributed to that bucket can be removed, and only
-    // when the new authoritative scan no longer brings them: a scan of the host
-    // can never retire another track's guides (D-401 §2). Never touches the UI.
+    // Live-file merge (syncLiveMidiGuides, R10/D-363; re-routed in V5/D-405):
+    // same id replaces when the CONTENT HASH differs (never the note count; the
+    // hash now includes the origin name and the label). A new id is appended to
+    // the bucket of the guide's ORIGIN track (`trackKeyFor` = "name:<track>",
+    // D-405 §2), never to the host's bucket just because it was scanned; a live
+    // JSON without `track_name` still goes to the host bucket, as before. Only
+    // the ids the LAST AUTHORITATIVE scan contributed to a bucket can be
+    // removed from it, and only when the new authoritative scan no longer
+    // brings them. A live id found in a bucket that is not its origin is a copy
+    // the pre-V5 sync left in the host's bucket: it is dropped (D-405 §7) and
+    // its id is reported by getLastPrunedLiveIds(). Never touches the UI.
     bool syncLive(const std::vector<GuideSource>& liveGuides,
                   bool authoritative = false);
 
@@ -147,9 +152,18 @@ public:
     int upsert(GuideSource guide, const juce::String& origin = "file");
 
     // Removes from the HOST bucket only; a ref owned by another track returns
-    // false (read-only, D-401 §7). An index that is valid today.
+    // false (read-only, D-401 §7). An index that is valid today. D-405 §4: a
+    // live guide also takes its JSON out of guides/live, but only when the scan
+    // attributed the guide to the host track: another track's file is never
+    // deleted, and a manual import has no live file to delete.
     bool removeAt(int index);
     void clear();
+
+    // Folder the ReaScript writes its per-source JSON to, so removeAt can take
+    // the file with the guide (D-405 §4). Empty = no file deletion.
+    void setLiveDirectory(const juce::File& directory) {
+        liveDirectory = directory;
+    }
 
     // Per-source visibility (D-401 §6): view state, settable on any row, so it
     // is written to every bucket that carries the guide. Returns true when a
@@ -190,6 +204,12 @@ public:
     bool isDiskAuthoritative() const;
     // Host bucket (or ""): ids contributed by its last authoritative scan.
     const std::vector<std::string>& getLastLiveIds() const;
+    // D-405 §7: live ids the last scan moved out of a bucket that did not own
+    // them (the pre-V5 mis-routing). guide_debug publishes them; the list is
+    // rebuilt by every scan.
+    const std::vector<std::string>& getLastPrunedLiveIds() const {
+        return prunedLiveIds;
+    }
 
     // Compatibility cache: writes the HOST bucket's guides into one live
     // Project so the existing archive/JSON keeps carrying them. Only called
@@ -243,6 +263,16 @@ private:
     Bucket& hostBucket();
     const Bucket& hostBucketConst() const;
     std::vector<UnionEntry> unionEntries() const;
+    // One live guide's owner bucket: its origin track when known, the host's
+    // when the JSON has no `track_name` (D-405 §2).
+    juce::String ownerKeyFor(const GuideSource& guide) const;
+    static const Entry* findInBucket(const Bucket& bucket,
+                                     const std::string& guideId);
+    // Copies of a live id that a bucket does not own: the pre-V5 sync wrote
+    // every scan into the host's bucket, so the sidecars of one track carried
+    // the guides of the others (measured: `name:Lead` had Armonia1/Principal).
+    bool pruneLiveCopies(juce::String ownerKey, const std::string& guideId,
+                         std::vector<juce::String>& touched);
 
     // Appends or replaces by id inside one bucket; returns index and change.
     std::pair<int, bool> addOrReplace(Bucket& bucket, GuideSource guide,
@@ -267,4 +297,6 @@ private:
     MidiGuidePersistence* persistence = nullptr;
     juce::String documentKey;
     juce::String persistenceWarning;
+    juce::File liveDirectory; // guides/live, for removeAt (D-405 §4)
+    std::vector<std::string> prunedLiveIds; // last scan's mis-routed copies
 };

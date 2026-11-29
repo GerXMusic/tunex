@@ -73,6 +73,66 @@ DocumentMidiGuideStore::Bucket& DocumentMidiGuideStore::hostBucket()
     return buckets[trackKey];
 }
 
+juce::String
+DocumentMidiGuideStore::ownerKeyFor(const GuideSource& guide) const
+{
+    // D-405 §2: the ORIGIN track names the bucket, with the same `name:` shape
+    // TrackIdentity.h uses for the host, so a host called `Lead` and a live
+    // guide whose `track_name` is `Lead` meet in the same bucket. Old JSON
+    // without `track_name` cannot say, and keeps the pre-V5 behaviour: the
+    // host's bucket.
+    auto key = midiGuideSource::trackKeyFor(guide);
+    if (key.isEmpty())
+        key = trackKey;
+    return key;
+}
+
+const DocumentMidiGuideStore::Entry* DocumentMidiGuideStore::findInBucket(
+    const Bucket& bucket, const std::string& guideId)
+{
+    for (const auto& entry : bucket.entries)
+        if (entry.guide->id == guideId)
+            return &entry;
+    return nullptr;
+}
+
+bool DocumentMidiGuideStore::pruneLiveCopies(
+    juce::String ownerKey, const std::string& guideId,
+    std::vector<juce::String>& touched)
+{
+    // V5/D-405 §7: the pre-V5 sync wrote every scanned guide into hostBucket(),
+    // so the host's sidecar carried the other tracks' guides (measured:
+    // `name:Lead` held `03-Lead-MIDI`, `Armonia1` and `Principal`). The live
+    // file is the truth and names its origin track; a live-managed copy of the
+    // same id in any other bucket is that mistake and goes. A manual import is
+    // not live-managed and is never touched.
+    bool pruned = false;
+    for (auto& item : buckets)
+    {
+        if (item.first == ownerKey)
+            continue;
+        auto& entries = item.second.entries;
+        for (std::size_t i = 0; i < entries.size(); ++i)
+        {
+            if (entries[i].guide->id != guideId ||
+                !isLiveManagedEntry(entries[i].guide, entries[i].origin))
+                continue;
+            if (std::find(prunedLiveIds.begin(), prunedLiveIds.end(), guideId) ==
+                prunedLiveIds.end())
+                prunedLiveIds.push_back(guideId);
+            entries.erase(
+                entries.begin() +
+                static_cast<std::vector<Entry>::difference_type>(i));
+            if (std::find(touched.begin(), touched.end(), item.first) ==
+                touched.end())
+                touched.push_back(item.first);
+            pruned = true;
+            break; // one entry per id and bucket
+        }
+    }
+    return pruned;
+}
+
 const DocumentMidiGuideStore::Bucket&
 DocumentMidiGuideStore::hostBucketConst() const
 {
@@ -395,56 +455,95 @@ bool DocumentMidiGuideStore::importFromProject(const Project& project)
 bool DocumentMidiGuideStore::syncLive(
     const std::vector<GuideSource>& liveGuides, bool authoritative)
 {
-    auto& bucket = hostBucket();
+    // Rebuilt by every scan: what THIS scan had to move out of a foreign bucket.
+    prunedLiveIds.clear();
+
     bool changed = false;
-    std::vector<std::string> seen;
-    seen.reserve(liveGuides.size());
+    std::vector<juce::String> touched;
+    std::map<juce::String, std::vector<std::string>> seenByKey;
+
+    const auto touch = [&touched](const juce::String& key)
+    {
+        if (key.isNotEmpty() &&
+            std::find(touched.begin(), touched.end(), key) == touched.end())
+            touched.push_back(key);
+    };
+
     for (const auto& live : liveGuides)
     {
-        // One guide per identity: two files with the same source_id (an old
-        // name left behind by an interrupted write) are one guide, and the
-        // scanner already picked the deterministic winner.
+        const auto key = ownerKeyFor(live);
+        auto& seen = seenByKey[key];
+
+        // One guide per identity and bucket: two files with the same source_id
+        // (an old name left behind by an interrupted write) are one guide, and
+        // the scanner already picked the deterministic winner.
         if (std::find(seen.begin(), seen.end(), live.id) != seen.end())
             continue;
         seen.push_back(live.id);
 
-        const auto* existing = findById(live.id);
-        if (existing == nullptr || midiGuideLive::contentHash(*existing) !=
-                                       midiGuideLive::contentHash(live))
+        // D-405 §2: the owner is the ORIGIN track, not the host. This is the
+        // bug the real project measured: Principal and Armonia1 landed in the
+        // Lead bucket, were marked `host`, and applying them moved the sung
+        // notes of Lead.
+        auto& target = buckets[key];
+        const auto* existing = findInBucket(target, live.id);
+        if (existing == nullptr ||
+            midiGuideLive::contentHash(*existing->guide) !=
+                midiGuideLive::contentHash(live))
         {
-            addOrReplace(bucket, live, "live");
+            addOrReplace(target, live, "live");
             changed = true;
+            touch(key);
         }
+
+        if (pruneLiveCopies(key, live.id, touched))
+            changed = true;
     }
 
     if (authoritative)
     {
         // V3/D-374: "no longer in the folder" only applies to ids the last
-        // authoritative scan CONTRIBUTED to THIS bucket. A guide the sidecar
-        // loaded (origin "document", kind "reascript") is the same guide, but
-        // no scan has vouched for it yet. V2/D-401: another track's bucket has
-        // its own history, so a host scan never retires its guides.
-        for (int i = static_cast<int>(bucket.entries.size()) - 1; i >= 0; --i)
+        // authoritative scan CONTRIBUTED to a bucket. A guide the sidecar loaded
+        // (origin "document", kind "reascript") is the same guide, but no scan
+        // has vouched for it yet. D-405 §2: each bucket has its own history, so
+        // a scan retires only what it once brought to that bucket.
+        for (auto& item : buckets)
         {
-            const auto& entry = bucket.entries[static_cast<std::size_t>(i)];
-            if (!isLiveManagedEntry(entry.guide, entry.origin))
-                continue;
-            if (std::find(bucket.lastLiveIds.begin(), bucket.lastLiveIds.end(),
-                          entry.guide->id) == bucket.lastLiveIds.end())
-                continue; // not contributed by a scan: not this scan's to remove
-            if (std::find(seen.begin(), seen.end(), entry.guide->id) !=
-                seen.end())
-                continue;
-            // Its file is gone: the guide goes with it (D-363).
-            bucket.entries.erase(bucket.entries.begin() + i);
-            markDirty();
-            changed = true;
+            auto& bucket = item.second;
+            auto& seen = seenByKey[item.first];
+            for (int i = static_cast<int>(bucket.entries.size()) - 1; i >= 0;
+                 --i)
+            {
+                const auto& entry = bucket.entries[static_cast<std::size_t>(i)];
+                if (!isLiveManagedEntry(entry.guide, entry.origin))
+                    continue;
+                if (std::find(bucket.lastLiveIds.begin(),
+                              bucket.lastLiveIds.end(),
+                              entry.guide->id) == bucket.lastLiveIds.end())
+                    continue; // not contributed by a scan: not this scan's to remove
+                if (std::find(seen.begin(), seen.end(), entry.guide->id) !=
+                    seen.end())
+                    continue;
+                // Its file is gone: the guide goes with it (D-363).
+                bucket.entries.erase(
+                    bucket.entries.begin() +
+                    static_cast<std::vector<Entry>::difference_type>(i));
+                markDirty();
+                changed = true;
+                touch(item.first);
+            }
+            bucket.lastLiveIds = seen;
         }
-        bucket.lastLiveIds = seen;
     }
 
     if (changed)
-        persistBucket(bucket, trackKey);
+    {
+        markDirty();
+        // The owner of every guide that moved or disappeared is rewritten, so a
+        // sidecar never keeps a guide its track does not own (D-405 §7).
+        for (const auto& key : touched)
+            persistBucket(buckets[key], key);
+    }
     return changed;
 }
 
@@ -504,12 +603,32 @@ bool DocumentMidiGuideStore::removeAt(int index)
     {
         if (bucket.entries[i].guide->id != id)
             continue;
+        const auto guide = bucket.entries[i].guide;
+        const auto origin = bucket.entries[i].origin;
         bucket.entries.erase(bucket.entries.begin() +
                              static_cast<std::vector<Entry>::difference_type>(i));
         markDirty();
         // Removing the last guide is state too: diskAuthoritative makes this
         // write an empty sidecar instead of silently keeping the old one.
         persistBucket(bucket, trackKey);
+
+        // V5/D-405 §4: a live guide also lives in guides/live, and removing it
+        // only from the store brought it back on the next scan. The file goes
+        // too, but ONLY when the scan attributed the guide to the host track:
+        // another track's file is never deleted. An old JSON with no
+        // `track_name` has no owner to compare, and the scan did put it in the
+        // host's bucket, so it is treated as the host's. No live folder known
+        // (no scan in this process yet) means no file is touched.
+        const auto originKey = midiGuideSource::trackKeyFor(*guide);
+        if (isLiveManagedEntry(guide, origin) &&
+            (originKey.isEmpty() || originKey == trackKey) &&
+            liveDirectory.getFullPathName().isNotEmpty() &&
+            !midiGuideLive::retireLiveFile(liveDirectory, juce::String(id)) &&
+            persistenceWarning.isEmpty())
+            persistenceWarning =
+                "the live guide file could not be removed: " +
+                midiGuideLive::liveFileFor(liveDirectory, juce::String(id))
+                    .getFullPathName();
         return true;
     }
     return false;
@@ -597,6 +716,24 @@ const DocumentMidiGuidesPtr& DocumentMidiGuideStore::publish()
     auto next = std::make_shared<DocumentMidiGuides>();
     next->trackKey = trackKey;
     const auto unionList = unionEntries();
+
+    // V5/D-405 §5: colour by STABLE ORDER of the distinct source tracks, with no
+    // hash. The FNV pick collided in the real project (`Principal` and
+    // `Armonia1` came out with the same colour); an order gives the first eight
+    // distinct tracks eight distinct colours and is still deterministic for a
+    // given set of sources. Two takes of one track share the identity and the
+    // colour.
+    std::map<juce::String, int> rankByIdentity;
+    {
+        std::set<juce::String> identities;
+        for (const auto& united : unionList)
+            identities.insert(
+                midiGuideSource::identityFor(*united.entry->guide));
+        int rank = 0;
+        for (const auto& identity : identities)
+            rankByIdentity.emplace(identity, rank++);
+    }
+
     next->guides.reserve(unionList.size());
     int order = 0;
     for (const auto& united : unionList)
@@ -611,7 +748,8 @@ const DocumentMidiGuidesPtr& DocumentMidiGuideStore::publish()
         ref.trackKey = *united.trackKey;
         ref.trackName = juce::String(entry.guide->trackName);
         ref.role = midiGuideSource::roleFor(*entry.guide);
-        ref.colour = midiGuideSource::colourForSourceId(ref.id, ref.trackName);
+        ref.colour = midiGuideSource::colourForRank(
+            rankByIdentity[midiGuideSource::identityFor(*entry.guide)]);
         ref.visible = entry.guide->visible;
         ref.order = order++;
         ref.host = united.host;

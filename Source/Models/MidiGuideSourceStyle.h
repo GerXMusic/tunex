@@ -18,27 +18,43 @@
  * `track_name`; the label is used instead. Normalisation is lowercase, split
  * on everything that is not [a-z0-9], exact token match; `harm` + digits is
  * harmony. No content heuristics (no notes, no duration, no density).
+ * D-405 §6 adds the Spanish names the real project uses: `principal` is lead,
+ * `armonia`/`harmonia` (with optional digits, `Armonia1`) and `coro` are
+ * harmony.
  *
- * Colour (D-401 §5): the ARA track colour is only available for tracks the
- * ARA document sees (a MIDI origin track usually is not one). Everywhere else
- * the colour is a deterministic palette pick over the track part of the
- * source id (`reaper:<trackGUID>`), so the same track always gets the same
- * colour, two takes of it share it, and it does not change between sessions.
+ * Colour (D-401 §5, changed in D-405 §5): the ARA track colour is only
+ * available for tracks the ARA document sees (a MIDI origin track usually is
+ * not one). Everywhere else the colour comes from a fixed eight-colour palette
+ * in the STABLE ORDER of the published sources (D-405 §5): no hash, so the
+ * first eight distinct origin tracks are eight different colours instead of
+ * colliding by FNV. The legacy `colourForSourceId` is kept for old callers and
+ * tests; it picks a palette slot from a hash and is not what the store
+ * publishes any more.
  */
 namespace midiGuideSource
 {
-// "lead" | "harmony" | "double" | "adlib" | "otra" (D-401 §4).
+// "lead" | "harmony" | "double" | "adlib" | "otra" (D-401 §4, D-405 §6).
 juce::String roleForName(const juce::String &sourceName);
 
 // trackName when present, label otherwise (old live JSON, D-401 §3).
 juce::String roleFor(const GuideSource &guide);
 
 // `name:<trackName>` of the SOURCE track, or empty when the name is unknown.
-// Used for role/colour only: the apply permission is the owner's (D-401 §3).
+// Used for role/colour and, since D-405 §2, for the OWNER bucket of a live
+// guide (the same shape TrackIdentity.h uses for the host).
 juce::String trackKeyFor(const GuideSource &guide);
+
+// Stable identity of the source track for colour and ordering: `name:<track>`
+// when known, otherwise the `reaper:<trackGUID>` part of the id, the label, or
+// the id, in that order. Two takes of one track share it.
+juce::String identityFor(const GuideSource &guide);
+
+// Palette slot by stable rank (D-405 §5): rank 0..7 are eight distinct colours.
+juce::String colourForRank(int rank);
 
 // Deterministic "#RRGGBB" from `reaper:<trackGUID>` (or `fallbackName` when
 // the id is not parseable), FNV-1a 32 over the identity, modulo the palette.
+// Legacy (pre-D-405) pick; the published colour is colourForRank.
 juce::String colourForSourceId(const juce::String &sourceId,
                                const juce::String &fallbackName = {});
 

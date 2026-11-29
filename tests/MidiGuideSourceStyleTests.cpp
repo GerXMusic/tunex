@@ -1,19 +1,21 @@
-// V2 (multi-guia, D-401/D-402): rol y color de una FUENTE de guia.
+// V2 (multi-guia, D-401/D-402) y V5 (D-405): rol y color de una FUENTE de guia.
 //
 // El rol sale del nombre de la pista de ORIGEN (`track_name`), no del duenio
 // del sidecar: en B2 la guia viene de `Lead` (rol lead) y se guarda en la pista
 // `v2 - stem` (rol otra). JSON viejo sin `track_name` cae a la etiqueta.
 //
-// El color es determinista por identidad de pista (`reaper:<trackGUID>`), asi
-// que las dos tomas de una pista comparten color y dos sesiones tambien. Aqui
-// se reimplementa FNV-1a 32 en el test para fijar el algoritmo, no solo el
-// resultado de hoy.
+// El color publicado (D-405 §5) sale del ORDEN ESTABLE de las fuentes, no de un
+// hash: las ocho primeras pistas de origen distintas tienen ocho colores
+// distintos. Aqui se fija la paleta por rango; la no-colision con fuentes
+// reales se mide en MidiGuideOwnerRoutingTests. El selector FNV antiguo queda
+// solo como API heredada (`colourForSourceId`).
 #include "TestAssert.h"
 
 #include "../Source/Models/MidiGuideSourceStyle.h"
 
 #include <cstdint>
 #include <cstdio>
+#include <set>
 #include <string>
 
 namespace
@@ -52,6 +54,26 @@ void testRoleTokens()
     CHECK(roleOf("harm") != "otra");
     CHECK(roleOf("harmonica") == "otra"); // harm + no digitos no es harmony
     std::printf("role: tabla D-401 completa\n");
+}
+
+// V5/D-405 §6: los nombres que usa el proyecto real. Medido: `Principal` y
+// `Armonia1` caian en `otra` y el panel no decia que papel tenian.
+void testSpanishRoleTokens()
+{
+    CHECK(roleOf("Principal") == "lead");
+    CHECK(roleOf("principal") == "lead");
+    CHECK(roleOf("Voz Principal") == "lead");
+    CHECK(roleOf("Armonia1") == "harmony");
+    CHECK(roleOf("armonia") == "harmony");
+    CHECK(roleOf("Harmonia") == "harmony");
+    CHECK(roleOf("Coro") == "harmony");
+    CHECK(roleOf("coro 1") == "harmony");
+    // Lo que no es de la tabla sigue igual. Los acentos no se normalizan (el
+    // token se corta en la vocal acentuada); el proyecto real escribe
+    // `Armonia1` sin tilde y eso es lo que se fija aqui (D-405 §6).
+    CHECK(roleOf("Armonizador") == "otra");
+    CHECK(roleOf("Principal 2") == "lead");
+    std::printf("role: nombres espanoles -> lead/harmony\n");
 }
 
 // Precedencia cuando hay varios tokens: lead > harmony > double > adlib.
@@ -114,7 +136,29 @@ void testColourIsDeterministicPerTrack()
     const juce::String take1 = "reaper:" + guid + ":take1";
     const juce::String take2 = "reaper:" + guid + ":take2";
 
-    // Dos tomas de la misma pista: MISMO color (la identidad no lleva el take).
+    // Dos tomas de la misma pista comparten IDENTIDAD (lo que agrupa el color
+    // desde D-405) y, por tanto, color en la paleta heredada.
+    GuideSource first;
+    first.id = take1.toStdString();
+    first.label = "Lead take1";
+    first.trackName = "Lead";
+    GuideSource second = first;
+    second.id = take2.toStdString();
+    second.label = "Lead take2";
+    CHECK(midiGuideSource::identityFor(first) == "name:Lead");
+    CHECK(midiGuideSource::identityFor(first) ==
+          midiGuideSource::identityFor(second));
+
+    // Sin track_name la identidad es el GUID de la pista: tambien comparten.
+    GuideSource oldFirst = first;
+    oldFirst.trackName.clear();
+    GuideSource oldSecond = oldFirst;
+    oldSecond.id = take2.toStdString();
+    CHECK(midiGuideSource::identityFor(oldFirst) == "reaper:" + guid);
+    CHECK(midiGuideSource::identityFor(oldFirst) ==
+          midiGuideSource::identityFor(oldSecond));
+
+    // Paleta heredada (FNV): sigue siendo determinista por pista.
     const auto colour1 = midiGuideSource::colourForSourceId(take1);
     const auto colour2 = midiGuideSource::colourForSourceId(take2);
     CHECK(colour1 == colour2);
@@ -122,21 +166,37 @@ void testColourIsDeterministicPerTrack()
     CHECK(colour1.startsWith("#"));
     CHECK(colour1.length() == 7);
 
-    // Algoritmo fijado: FNV-1a 32 sobre `reaper:<GUID>` modulo 8.
     const auto expectedIndex = static_cast<int>(
         fnv1a32("reaper:" + guid) % 8u);
     CHECK(colour1 == colours[expectedIndex]);
-
-    // Estable entre llamadas (y por tanto entre sesiones).
-    CHECK(midiGuideSource::colourForSourceId(take1) == colour1);
 
     // Id no parseable: la identidad es el nombre de pista.
     const auto fallback = midiGuideSource::colourForSourceId("live:Lead", "Lead");
     CHECK(colours.contains(fallback));
     CHECK(midiGuideSource::colourForSourceId("live:otro", "Lead") == fallback);
 
-    std::printf("colour: dos tomas comparten color, indice FNV %d\n",
+    std::printf("colour: dos tomas comparten identidad, FNV %d (heredado)\n",
                 expectedIndex);
+}
+
+// V5/D-405 §5: la paleta por rango. Los ocho primeros rangos son ocho colores
+// distintos; el noveno vuelve al primero (limite documentado: la paleta tiene 8).
+void testColourByStableRank()
+{
+    const auto colours = midiGuideSource::palette();
+    std::set<std::string> distinct;
+    for (int rank = 0; rank < 8; ++rank)
+    {
+        const auto colour = midiGuideSource::colourForRank(rank);
+        CHECK(colours.contains(colour));
+        distinct.insert(colour.toStdString());
+    }
+    CHECK(distinct.size() == 8);
+    CHECK(midiGuideSource::colourForRank(8) ==
+          midiGuideSource::colourForRank(0));
+    CHECK(midiGuideSource::colourForRank(9) ==
+          midiGuideSource::colourForRank(1));
+    std::printf("colour: 8 rangos -> 8 colores distintos, sin hash\n");
 }
 
 // Un id con el formato R10 pero GUID vacio no es parseable: no revienta y usa
@@ -158,7 +218,9 @@ int main()
     testRolePrecedence();
     testRoleIgnoresTake();
     testRoleFallsBackToLabel();
+    testSpanishRoleTokens();
     testColourIsDeterministicPerTrack();
+    testColourByStableRank();
     testColourHandlesOddIds();
 
     std::printf("MidiGuideSourceStyleTests: all checks passed\n");

@@ -210,6 +210,9 @@ void MidiGuideController::syncLiveMidiGuides()
   const auto liveDirectory = PlatformPaths::getConfigDirectory()
                                  .getChildFile("guides")
                                  .getChildFile("live");
+  // V5/D-405 §4: removing a live guide takes its JSON out of this folder, so
+  // the store needs the very directory the scan read.
+  owner.midiGuideStore->setLiveDirectory(liveDirectory);
   // R10/D-363: one scan with an mtime+size cache; the store replaces by content
   // hash and, when the folder exists (the scan is authoritative), drops the
   // live guides whose file disappeared.

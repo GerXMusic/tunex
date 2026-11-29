@@ -41,15 +41,26 @@ std::vector<juce::String> tokensOf(const juce::String &text)
 
 bool isHarmonyToken(const juce::String &token)
 {
-    if (token == "harm" || token == "harmony")
+    if (token == "harm" || token == "harmony" || token == "coro")
         return true;
-    // harm1 .. harmN (D-401 §4).
-    if (!token.startsWith("harm") || token.length() <= 4)
-        return false;
-    for (int i = 4; i < token.length(); ++i)
-        if (token[i] < '0' || token[i] > '9')
-            return false;
-    return true;
+    // harm1 .. harmN (D-401 §4) and the Spanish names of the real project:
+    // armonia / armonia1 / harmonia / harmonia2 (D-405 §6).
+    static const char *const kStems[] = {"harm", "armonia", "harmonia"};
+    for (const auto *stem : kStems)
+    {
+        const juce::String prefix(stem);
+        if (token == prefix)
+            return true;
+        if (!token.startsWith(prefix) || token.length() <= prefix.length())
+            continue;
+        bool digits = true;
+        for (int i = prefix.length(); i < token.length(); ++i)
+            if (token[i] < '0' || token[i] > '9')
+                digits = false;
+        if (digits)
+            return true;
+    }
+    return false;
 }
 
 bool hasToken(const std::vector<juce::String> &tokens,
@@ -103,7 +114,8 @@ juce::String roleForName(const juce::String &sourceName)
         return "otra";
 
     // Precedence (D-401 §4): lead > harmony > double > adlib > otra.
-    if (hasToken(tokens, {"lead"}))
+    // D-405 §6: `principal` is the Spanish name of the lead.
+    if (hasToken(tokens, {"lead", "principal"}))
         return "lead";
     for (const auto &token : tokens)
         if (isHarmonyToken(token))
@@ -130,10 +142,31 @@ juce::String roleFor(const GuideSource &guide)
 
 juce::String trackKeyFor(const GuideSource &guide)
 {
-    const juce::String trackName(guide.trackName);
+    // D-405 §2: the same shape and the same normalisation as the host key
+    // (TrackIdentity trims), or a trailing space in the host's track name would
+    // send its own live guide to a different bucket.
+    const juce::String trackName = juce::String(guide.trackName).trim();
     if (trackName.isEmpty())
         return {};
     return "name:" + trackName;
+}
+
+juce::String identityFor(const GuideSource &guide)
+{
+    const auto key = trackKeyFor(guide);
+    if (key.isNotEmpty())
+        return key;
+    auto identity = trackIdentityOfSourceId(juce::String(guide.id));
+    if (identity.isNotEmpty())
+        return identity;
+    const juce::String label(guide.label);
+    return label.isNotEmpty() ? label : juce::String(guide.id);
+}
+
+juce::String colourForRank(int rank)
+{
+    const auto index = rank % kPaletteSize;
+    return kPalette[index < 0 ? index + kPaletteSize : index];
 }
 
 juce::String colourForSourceId(const juce::String &sourceId,
@@ -142,8 +175,7 @@ juce::String colourForSourceId(const juce::String &sourceId,
     auto identity = trackIdentityOfSourceId(sourceId);
     if (identity.isEmpty())
         identity = fallbackName.isNotEmpty() ? fallbackName : sourceId;
-    const auto index = static_cast<int>(fnv1a32(identity) %
-                                        static_cast<juce::uint32>(kPaletteSize));
-    return kPalette[index];
+    return colourForRank(static_cast<int>(
+        fnv1a32(identity) % static_cast<juce::uint32>(kPaletteSize)));
 }
 } // namespace midiGuideSource

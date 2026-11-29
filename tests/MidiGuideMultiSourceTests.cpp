@@ -95,11 +95,14 @@ void testUnionOfTwoTracks()
 
 // (b) El bucket "" (sync en clip mode, antes de conocer la pista) se adopta en
 // el primer bind y no se duplica; el historial del scan viaja con el.
+// V5/D-405 §2: una guia CON `track_name` ya no cae en "" (va al bucket de su
+// pista de origen; lo mide MidiGuideOwnerRoutingTests). Este caso es el limite
+// documentado: JSON viejo sin `track_name`, que conserva el comportamiento
+// anterior.
 void testOrphanBucketIsAdoptedOnce()
 {
     DocumentMidiGuideStore store;
-    CHECK(store.syncLive({guideWith("reaper:{G1}:take", "Lead", "Lead", 4)},
-                         true));
+    CHECK(store.syncLive({guideWith("reaper:{G1}:take", "Lead", "", 4)}, true));
     CHECK(store.size() == 1);
     CHECK(store.publish()->guides[0].host); // "" es el anfitrion sin pista
     CHECK(store.getLastLiveIds().size() == 1);

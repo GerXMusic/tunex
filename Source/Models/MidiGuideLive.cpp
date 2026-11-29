@@ -24,6 +24,14 @@ void mix(juce::uint64& hash, const void* data, std::size_t bytes)
         hash *= kFnvPrime;
     }
 }
+
+// Length + bytes, so "ab"+"c" and "a"+"bc" do not mix to the same hash.
+void mixText(juce::uint64& hash, const std::string& text)
+{
+    const auto size = static_cast<juce::uint64>(text.size());
+    mix(hash, &size, sizeof(size));
+    mix(hash, text.data(), text.size());
+}
 } // namespace
 
 juce::String contentHash(const GuideSource& guide)
@@ -40,6 +48,10 @@ juce::String contentHash(const GuideSource& guide)
         mix(hash, &note.pitch, sizeof(note.pitch));
         mix(hash, &note.velocity, sizeof(note.velocity));
     }
+    // D-405 §3: renaming the origin track (or relabelling the take) is a change
+    // of the guide even when every note stayed put.
+    mixText(hash, guide.trackName);
+    mixText(hash, guide.label);
     return juce::String::formatted("%016llx",
                                    static_cast<unsigned long long>(hash));
 }
@@ -77,6 +89,42 @@ bool isLegacyReaperSourceId(const juce::String& sourceId)
     if (!maybePosition.containsOnly("0123456789.-"))
         return false;
     return maybePosition.containsAnyOf("0123456789");
+}
+
+juce::File liveFileFor(const juce::File& directory,
+                       const juce::String& sourceId)
+{
+    // Same slug as tools/reaper/tunex_send_midi_guide.lua.
+    juce::String slug;
+    for (int i = 0; i < sourceId.length(); ++i)
+    {
+        const auto c = sourceId[i];
+        const bool keep = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                          (c >= '0' && c <= '9') || c == '_' || c == '-' ||
+                          c == '.';
+        slug << (keep ? c : '_');
+    }
+    return directory.getChildFile("guide_" + slug + ".json");
+}
+
+bool retireLiveFile(const juce::File& directory, const juce::String& sourceId)
+{
+    if (directory.getFullPathName().isEmpty() || sourceId.isEmpty())
+        return false;
+    auto file = liveFileFor(directory, sourceId);
+    if (!file.existsAsFile())
+        return true; // nothing to remove
+
+    // Out of the scanner's "guide_*.json" pattern first (an atomic rename), so
+    // a scan that is running now cannot resurrect a half-removed guide; then
+    // the bytes go. If the rename fails the delete is still attempted: the
+    // caller learns the truth from the result.
+    auto retired = file.getSiblingFile(file.getFileName() + ".retired");
+    if (retired.existsAsFile())
+        retired.deleteFile();
+    if (file.moveFileTo(retired))
+        return retired.deleteFile();
+    return file.deleteFile();
 }
 
 Status statusFor(const GuideSource& guide, const HostTempoMap& tempo,

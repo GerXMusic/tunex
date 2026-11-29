@@ -330,6 +330,14 @@ target_link_libraries(MidiGuideMultiSourceTests PRIVATE pitchnet_core)
 target_compile_features(MidiGuideMultiSourceTests PRIVATE cxx_std_17)
 add_test(NAME MidiGuideMultiSourceTests COMMAND MidiGuideMultiSourceTests)
 
+# V5 (multi-guia, D-405): la guia live se enruta al bucket de su pista de
+# origen, solo la duena aplica y borra, renombrar refresca, quitar borra el JSON
+# live y el sidecar mal llenado se limpia. Sin UI.
+add_executable(MidiGuideOwnerRoutingTests MidiGuideOwnerRoutingTests.cpp)
+target_link_libraries(MidiGuideOwnerRoutingTests PRIVATE pitchnet_core)
+target_compile_features(MidiGuideOwnerRoutingTests PRIVATE cxx_std_17)
+add_test(NAME MidiGuideOwnerRoutingTests COMMAND MidiGuideOwnerRoutingTests)
+
 # V2 (multi-guia): compatibilidad de JSON live viejo (sin track_name) y de
 # sidecar viejo (sin visible), mas el contrato host-seconds -> project-seconds.
 add_executable(MidiGuideLegacySourceTests MidiGuideLegacySourceTests.cpp)

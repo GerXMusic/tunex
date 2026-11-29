@@ -39,8 +39,14 @@
 namespace midiGuideLive
 {
 // FNV-1a 64 over the bit pattern of every start, end, pitch and velocity, in
-// store order. Stable for a given note list; two different note lists are not
-// expected to collide (a 64-bit hash is enough for a poll decision).
+// store order, then over the origin name and the label. Stable for a given
+// guide; two different guides are not expected to collide (a 64-bit hash is
+// enough for a poll decision).
+//
+// D-405 §3: the origin name and the label are part of the identity. Before
+// this, renaming a track (and re-running the .lua) changed nothing the sync
+// compared, so the guide kept the old name until the notes moved: measured
+// with `Principal`/`Armonia1` renamed in the real project.
 juce::String contentHash(const GuideSource& guide);
 
 // Canonical live id: no position, no timestamp. `takeKey` is the take name
@@ -52,6 +58,17 @@ juce::String stableSourceId(const juce::String& trackGuid,
 // True for the pre-R10 shape `reaper:<GUID>:<position>:<take>`, where the
 // third field is a number. Those files are ignored by the scanner.
 bool isLegacyReaperSourceId(const juce::String& sourceId);
+
+// File the ReaScript writes for one source: `guide_<slug>.json` inside the live
+// folder, `slug` being the id with every character outside [A-Za-z0-9_.-]
+// replaced by '_' (exactly the .lua's `gsub("[^%w%-_%.]", "_")`). D-405 §4.
+juce::File liveFileFor(const juce::File& directory, const juce::String& sourceId);
+
+// Removes that file with the script's care: renamed out of the scanner's
+// pattern first and deleted afterwards, so a scan running at the same time
+// never reads half a removal; a direct delete is the fallback. True when the
+// file is gone (or was never there); false when it could not be removed.
+bool retireLiveFile(const juce::File& directory, const juce::String& sourceId);
 
 // What the panel shows for one guide: coverage in host seconds (the notes are
 // in quarters, the tempo map is the host's) and whether the notes differ from

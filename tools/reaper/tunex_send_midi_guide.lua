@@ -113,7 +113,10 @@ local function main()
     local track = reaper.GetMediaItem_Track(item)
     local trackGuid = reaper.GetTrackGUID(track)
     local takeName = trim(reaper.GetTakeName(take))
-    local trackName = ({ reaper.GetTrackName(track) })[2] or ""
+    -- V5/D-405 §2: the plugin matches `track_name` against the host track name
+    -- (trimmed on both sides) to choose the owner bucket, so the origin name is
+    -- written trimmed too.
+    local trackName = trim(({ reaper.GetTrackName(track) })[2] or "")
 
     -- Stable id: track + take/source, no item position (R10, D-363).
     local takeKey = takeName ~= "" and takeName or "midi"
