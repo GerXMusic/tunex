@@ -124,12 +124,17 @@ void testSourceWiring() {
       readFile(std::string(P1B_SOURCE_DIR) + "/UI/Main/RenderUiController.cpp");
   const std::string renderCompletion =
       readFile(std::string(P1B_SOURCE_DIR) + "/UI/Main/RenderCompletion.cpp");
+  // U3: el constructor se partio; los disparadores viven tambien en el wiring.
+  const std::string wiring =
+      readFile(std::string(P1B_SOURCE_DIR) + "/UI/MainComponentWiring.cpp");
   CHECK(!renderUi.empty());
   CHECK(!renderCompletion.empty());
+  CHECK(!wiring.empty());
 
   // Phase 1: every editing trigger only marks. The flush primitive is the
   // only remaining caller of resynthesizeIncremental.
-  const int marks = countOccurrences(mainComponent, "markRenderDirty();");
+  const int marks = countOccurrences(mainComponent, "markRenderDirty();") +
+                    countOccurrences(wiring, "markRenderDirty();");
   const int renders =
       countOccurrences(renderUi, "resynthesizeIncremental();") +
       countOccurrences(renderCompletion, "resynthesizeIncremental();");
@@ -161,9 +166,10 @@ void testSourceWiring() {
         std::string::npos);
 
   // Phase 2: the UI Play flushes the dirty blocks before starting playback.
-  const auto playHook = mainComponent.find("toolbar.onPlay");
+  // U3: el cableado del transporte vive en MainComponentWiring.cpp.
+  const auto playHook = wiring.find("toolbar.onPlay");
   CHECK(playHook != std::string::npos);
-  const std::string playBody = mainComponent.substr(playHook, 200);
+  const std::string playBody = wiring.substr(playHook, 200);
   std::cout << "onPlay body: " << playBody << "\n";
   CHECK(playBody.find("flushDirtyBlocks()") != std::string::npos);
   CHECK(playBody.find("flushDirtyBlocks()") < playBody.find("play();"));

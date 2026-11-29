@@ -145,10 +145,12 @@ void testEngineViewSweepWiring() {
 
   // La animacion necesita el tick de 60 Hz: la cadena de render solo repinta
   // en los bordes y el barrido se quedaba en el primer frame (fase 0).
-  const std::string mainSource =
-      readFile(std::string(P1B_SOURCE_DIR) + "/UI/MainComponent.cpp");
-  CHECK(mainSource.find("if (pianoRoll.isSweepActive())") != std::string::npos);
-  CHECK(mainSource.find("pianoRoll.repaint();") != std::string::npos);
+  // T2/U3: el tick de 60 Hz vive en TimerController; MainComponent delega.
+  const std::string timerSource =
+      readFile(std::string(P1B_SOURCE_DIR) + "/UI/Main/TimerController.cpp");
+  CHECK(timerSource.find("if (owner.pianoRoll.isSweepActive())") !=
+        std::string::npos);
+  CHECK(timerSource.find("owner.pianoRoll.repaint();") != std::string::npos);
 
   const std::string pianoRoll =
       readFile(std::string(P1B_SOURCE_DIR) + "/UI/PianoRollComponent.cpp");
