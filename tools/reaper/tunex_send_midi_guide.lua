@@ -190,6 +190,12 @@ local function main()
     end
 
     local trackGuid = reaper.GetTrackGUID(track)
+    if selected > 1 then
+        reaper.ShowConsoleMsg(string.format(
+            "TuneX guide: %d tracks selected; using the first one. " ..
+            "A guide is ONE track: select one track and run it again for " ..
+            "each guide track.\n", selected))
+    end
     -- V5/D-405 §2: the plugin matches `track_name` against the host track name
     -- (trimmed on both sides) to choose the owner bucket, so the origin name is
     -- written trimmed too.
