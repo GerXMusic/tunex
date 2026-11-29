@@ -207,6 +207,46 @@ std::vector<Block> buildPlan(const std::vector<Note> &notes, int startFrame,
     return blocks;
 }
 
+SynthesisEngineType
+majorityEngineForIndicator(const std::vector<SynthesisEngineType> &blockEngines,
+                           SynthesisEngineType documentEngine) {
+    // A1 (D-410): sin bloques no hay dato que ensenar; el indicador arranca en
+    // Clasico. Un empate no lo decide el orden del vector: lo decide el motor
+    // del documento, que es el que el usuario tiene elegido.
+    if (blockEngines.empty())
+        return SynthesisEngineType::Psola;
+
+    // Vocoder = 0, Psola = 1, Pitchcore = 2 (SynthesisEngineType.h).
+    constexpr size_t kEngineCount = 3;
+    size_t counts[kEngineCount] = {0, 0, 0};
+    for (const auto engine : blockEngines) {
+        const size_t index = static_cast<size_t>(engine);
+        if (index < kEngineCount)
+            ++counts[index];
+    }
+
+    size_t maxCount = 0;
+    for (size_t i = 0; i < kEngineCount; ++i)
+        maxCount = std::max(maxCount, counts[i]);
+
+    size_t tied = 0;
+    size_t best = kEngineCount;
+    for (size_t i = 0; i < kEngineCount; ++i) {
+        if (counts[i] != maxCount)
+            continue;
+        ++tied;
+        best = i;
+    }
+
+    const size_t documentIndex = static_cast<size_t>(documentEngine);
+    const bool documentValid = documentIndex < kEngineCount;
+    // Empate entre motores: manda el del documento (el que el usuario tiene
+    // elegido), aunque este pase no tenga ningun bloque suyo.
+    if (tied > 1)
+        return documentValid ? documentEngine : SynthesisEngineType::Psola;
+    return static_cast<SynthesisEngineType>(best);
+}
+
 EngineEditPlan planEngineEdits(const std::vector<Note> &notes,
                                const std::vector<int> &selection,
                                NoteEngine requested,

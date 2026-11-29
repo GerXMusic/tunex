@@ -1,5 +1,6 @@
 #include "ToolbarComponent.h"
 #include "PianoRollComponent.h" // For EditMode enum
+#include "EngineColours.h"
 #include "StyledComponents.h"
 #include "Components/AppFont.h"
 #include "MelodyneIcons.h"
@@ -224,7 +225,8 @@ ToolbarComponent::ToolbarComponent()
     addChildComponent(progressBar);
     addChildComponent(progressLabel);
     progressLabel.setVisible(false);
-    progressBar.setColour(juce::ProgressBar::foregroundColourId, juce::Colour(0xFFFF5600u));
+    progressBar.setColour(juce::ProgressBar::foregroundColourId,
+                          engineColours::defaultProgress());
     progressBar.setColour(juce::ProgressBar::backgroundColourId,
                           juce::Colours::transparentBlack);
     progressBar.setLookAndFeel(&DarkLookAndFeel::getInstance());
@@ -861,6 +863,11 @@ void ToolbarComponent::showProgress(const juce::String& message)
 {
     juce::ignoreUnused(message);
     showingProgress = true;
+    // A1 (D-410): a step message of a render must not repaint the bar in the
+    // default colour; only a non-render job (load/save/export) does that.
+    if (!renderColourActive)
+        progressBar.setColour(juce::ProgressBar::foregroundColourId,
+                              engineColours::defaultProgress());
     progressLabel.setVisible(false);
     progressBar.setVisible(true);
     progressValue = -1.0;
@@ -868,13 +875,33 @@ void ToolbarComponent::showProgress(const juce::String& message)
     repaint();
 }
 
+void ToolbarComponent::showRenderProgress(const juce::String& message,
+                                          SynthesisEngineType engine)
+{
+    juce::ignoreUnused(message);
+    renderColourActive = true;
+    progressBar.setColour(juce::ProgressBar::foregroundColourId,
+                          engineColours::forRenderIndicator(engine));
+    showProgress(message);
+}
+
 void ToolbarComponent::hideProgress()
 {
     showingProgress = false;
+    renderColourActive = false;
+    // La barra vuelve al color por defecto: el siguiente trabajo que no sea un
+    // render (carga, guardado, exportacion) la encuentra como siempre.
+    progressBar.setColour(juce::ProgressBar::foregroundColourId,
+                          engineColours::defaultProgress());
     progressLabel.setVisible(false);
     progressBar.setVisible(false);
     resized();
     repaint();
+}
+
+juce::Colour ToolbarComponent::getProgressBarColour() const
+{
+    return progressBar.findColour(juce::ProgressBar::foregroundColourId);
 }
 
 void ToolbarComponent::setProgress(float progress)

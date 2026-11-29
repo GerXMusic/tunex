@@ -70,42 +70,11 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
   if (!project || !coordMapper)
     return;
 
-  // P1b fase 6: barrido del bloque en render. Un borde brillante recorre el
-  // bloque pendiente, en Overlay para quedar por encima de los blobs. D-309:
-  // con el cajon Motor abierto no hay linea blanca; el barrido enciende los
-  // bordes de motor, que viven en el pase Body.
-  if (pass == Pass::Overlay && sweepActive && !engineBlockView)
-  {
-    const double sampleRate = project->getAudioData().sampleRate;
-    if (sampleRate > 0.0)
-    {
-      const double startSeconds =
-          static_cast<double>(sweepStartFrame) * HOP_SIZE / sampleRate;
-      const double endSeconds =
-          static_cast<double>(sweepEndFrame) * HOP_SIZE / sampleRate;
-      const float pps = coordMapper->getPixelsPerSecond();
-      const double viewStart = coordMapper->getViewStartSeconds();
-      const double scroll = coordMapper->getScrollX();
-      const float x0 =
-          static_cast<float>((startSeconds - viewStart) * pps - scroll);
-      const float x1 =
-          static_cast<float>((endSeconds - viewStart) * pps - scroll);
-      const float width = x1 > x0 ? x1 - x0 : 0.0f;
-      // Full pitch height, never the repaint clip: a partial repaint made the
-      // sweep a box and a line cut mid-canvas. Only the bright edge is drawn;
-      // the old 10 % fill read as a stray translucent rectangle over the notes.
-      const float height =
-          static_cast<float>(MAX_MIDI_NOTE - MIN_MIDI_NOTE + 1) *
-          coordMapper->getPixelsPerSemitone();
-      const double elapsed =
-          (juce::Time::getMillisecondCounterHiRes() - sweepStartMs) * 0.001;
-      const float barX = x0 + width * sweep::phaseAt(elapsed);
-
-      g.setColour(juce::Colours::white.withAlpha(0.55f));
-      g.fillRect(barX, 0.0f, 2.0f, height);
-    }
-  }
-
+  // A1 (D-410): el pase Overlay no dibuja nada del render. La linea blanca de
+  // 2 px que recorria el bloque pendiente se veia fuera del cajon Motor (una
+  // barra fantasma sobre las notas) y el estado del render ya vive en la barra
+  // superior. D-309 sigue igual: con el cajon abierto el barrido solo enciende
+  // los bordes de motor, que se dibujan en el pase Body.
   const bool drawBodies = pass == Pass::Body || pass == Pass::HoveredBody;
   const bool drawOverlays = pass == Pass::Overlay;
   const bool drawHoverShadow = pass == Pass::HoverShadow;

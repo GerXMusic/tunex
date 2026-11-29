@@ -132,12 +132,13 @@ void testWiring() {
 // D-309: con el cajon Motor abierto no hay linea blanca; el rango sucio se
 // expande a la primera/ultima nota del bloque visual y varios bloques dan un
 // barrido neutro. El estado sigue saliendo de sweep::fromQueue.
+// A1 (D-410): la linea blanca del Overlay se retiro en TODAS las vistas; el
+// pase Overlay ya no pinta el barrido. La prueba de pixeles vive en
+// RenderIndicatorTests; aqui solo se pina que no vuelva la rama vieja.
 void testEngineViewSweepWiring() {
   const std::string noteRendererBody =
       readFile(std::string(P1B_SOURCE_DIR) + "/UI/PianoRoll/NoteRenderer.cpp");
-  // La linea blanca del Overlay queda condicionada a la vista de motores.
-  CHECK(noteRendererBody.find(
-            "pass == Pass::Overlay && sweepActive && !engineBlockView") !=
+  CHECK(noteRendererBody.find("pass == Pass::Overlay && sweepActive") ==
         std::string::npos);
   CHECK(noteRendererBody.find("engineSweepBarX") != std::string::npos);
   // El barrido de borde se calcula en coordenadas de mundo, como la nota; el

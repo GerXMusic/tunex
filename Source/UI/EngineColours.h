@@ -31,6 +31,31 @@ inline juce::Colour underlineFor(SynthesisEngineType engine)
     return forEngine(engine).darker(0.62f);
 }
 
+/**
+ * A1 (D-410): colour of the top bar's render indicator only.
+ *
+ * It is a separate function on purpose: the render indicator is read at a
+ * glance and needs the three engines to be unmistakable (blue / red / yellow),
+ * while the note border and the drawer dots keep the D-309 palette, where the
+ * Vocoder is orange. `forEngine` is NOT changed by this.
+ */
+inline juce::Colour forRenderIndicator(SynthesisEngineType engine)
+{
+    switch (engine)
+    {
+    case SynthesisEngineType::Vocoder:   return juce::Colour(0xFFFF4D5Au);
+    case SynthesisEngineType::Pitchcore: return juce::Colour(0xFFFFD84Du);
+    case SynthesisEngineType::Psola:
+    default:                             return juce::Colour(0xFF4FA8FFu);
+    }
+}
+
+/// Colour of the bar before a render / for load and export (the previous orange).
+inline juce::Colour defaultProgress()
+{
+    return juce::Colour(0xFFFF5600u);
+}
+
 /// Neutral colour of a sweep that reaches more than one visual block.
 inline juce::Colour neutralSweep()
 {

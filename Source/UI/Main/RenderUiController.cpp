@@ -30,7 +30,19 @@ void RenderUiController::resynthesizeIncremental()
   owner.pushSweepState();
   owner.pianoRoll.repaint();
 
-  owner.toolbar.showProgress(TR("progress.synthesizing"));
+  // A1 (D-410): el indicador de la barra superior lleva el color del motor que
+  // este pase va a renderizar. El rango es el mismo que ya se encolo para el
+  // barrido (notas sucias + rango F0); si no hay rango, se usa el del pase.
+  const auto indicatorRange = project->getDirtyFrameRange();
+  const int indicatorStart = indicatorRange.first >= 0
+                                 ? indicatorRange.first
+                                 : pipeline.render.passStartFrame;
+  const int indicatorEnd = indicatorRange.second >= 0
+                               ? indicatorRange.second
+                               : pipeline.render.passEndFrame;
+  owner.toolbar.showRenderProgress(
+      TR("progress.synthesizing"),
+      owner.pianoRoll.getRenderIndicatorEngine(indicatorStart, indicatorEnd));
   owner.toolbar.setProgress(-1.0f);
   owner.setToolGroupEnabled(false);
   owner.showRenderStatus(ParameterPanel::RenderStatus::Rendering);

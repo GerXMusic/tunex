@@ -104,8 +104,9 @@ void PianoRollComponent::drawNotes(juce::Graphics &g, NoteRenderPass pass)
   {
     noteRenderer->setEngineBlockView(false, nullptr, {});
   }
-  // D-309: inactive regions never paint engine borders, but they must not
-  // draw the white sweep line either while the engine drawer is open.
+  // D-309: inactive regions never paint engine borders. A1 (D-410): the white
+  // sweep line no longer exists in any view; the preview renderer only needs
+  // to know whether the engine borders are on.
   if (previewNoteRenderer)
     previewNoteRenderer->setEngineBlockView(engineViewActive, nullptr, {});
   // The layer alpha is part of the style (1.0 for every item of the track).
