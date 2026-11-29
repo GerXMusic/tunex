@@ -602,6 +602,19 @@ if(WIN32 AND ONNXRUNTIME_DLLS)
     endforeach()
 endif()
 
+# V9 (D-409): validacion integral. Repite la caracterizacion de V1 con la matriz
+# completa (32/64/128/512 muestras x 44,1/48/96 kHz), dry/wet en sitio, preview,
+# captura live, publicacion durante reproduccion, seek/loop, varias regiones y
+# ARA con igual y distinto sample rate. Compila el controlador de captura y el
+# nucleo de remuestreo aqui para medirlos sin enlazar el plug-in.
+add_executable(V9MatrixTests V9MatrixTests.cpp)
+target_link_libraries(V9MatrixTests PRIVATE pitchnet_core)
+target_compile_features(V9MatrixTests PRIVATE cxx_std_17)
+target_sources(V9MatrixTests PRIVATE
+    ../Source/Plugin/NonAraCaptureController.cpp
+    ../Source/Plugin/Ara/AraResampleCore.cpp)
+add_test(NAME V9_matrix COMMAND V9MatrixTests)
+
 # Calls that must go through one entry point (see SourceGuard.cmake).
 foreach(guard_rule IN ITEMS pitch-writes note-selection region-copies midi-guides audition-output render-controllers realtime-refresh editor-notices)
     add_test(NAME SourceGuard_${guard_rule}
