@@ -262,6 +262,9 @@ void MainComponent::constructInitialUiState() {
   midiGuidePanel.onRevealRequested = [this] { revealMidiGuideInView(); };
   midiGuidePanel.onGhostsToggled = [this](bool visible)
   { setMidiGuideGhostsVisible(visible); };
+  // V3/D-403: per-source eye. View state only; it never applies or deletes.
+  midiGuidePanel.onGuideVisibilityToggled = [this](int index, bool visible)
+  { setMidiGuideVisible(index, visible); };
   midiGuidePanel.onSelectionChanged = [this](int index)
   { setMidiGuideSelected(index); };
   railHarmonyPanel.getCurrentProject = [this] { return getProject(); };

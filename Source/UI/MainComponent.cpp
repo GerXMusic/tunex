@@ -2144,6 +2144,11 @@ void MainComponent::setMidiGuideGhostsVisible(bool visible)
   MidiGuideController(*this).setMidiGuideGhostsVisible(visible);
 }
 
+void MainComponent::setMidiGuideVisible(int index, bool visible)
+{
+  MidiGuideController(*this).setMidiGuideVisible(index, visible);
+}
+
 void MainComponent::revealMidiGuideInView()
 {
   MidiGuideController(*this).revealMidiGuideInView();
@@ -2487,12 +2492,6 @@ void MainComponent::updateDocumentNoteIndex(DocumentNoteIndexPtr index) {
   }
   pianoRoll.setDocumentNoteContext(documentNoteIndex, documentNoteSelection);
   pianoRollView.setDocumentNoteIndex(documentNoteIndex);
-}
-
-void MainComponent::updateTrackList(
-    const std::vector<MainViewTrackEntry> &tracks,
-    const juce::String &activeKey) {
-  trackListPanel.setTracks(tracks, activeKey);
 }
 
 void MainComponent::setHostTransportControlAvailable(bool available)

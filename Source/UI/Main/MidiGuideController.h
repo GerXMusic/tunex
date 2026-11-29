@@ -29,6 +29,9 @@ public:
   void removeSelectedMidiGuide();
   void setMidiGuideSelected(int index);
   void setMidiGuideGhostsVisible(bool visible);
+  // V3/D-403: per-source eye. View state, written to every bucket that carries
+  // the guide (D-401 §6); it never moves the selection or touches the audio.
+  void setMidiGuideVisible(int index, bool visible);
   void revealMidiGuideInView();
   void revealMidiGuideInView(Project &project);
   void syncLiveMidiGuides();

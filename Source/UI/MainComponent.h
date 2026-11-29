@@ -307,6 +307,8 @@ public:
   void removeSelectedMidiGuide();
   void setMidiGuideSelected(int index);
   void setMidiGuideGhostsVisible(bool visible);
+  // V3/D-403: per-source eye (view state; effective = master && this).
+  void setMidiGuideVisible(int index, bool visible);
   // V4c (D-378): the "Show guide" button. Pure plan + public view setters:
   // scroll horizontal minimo al inicio de la guia y ajuste vertical que la
   // incluye. No dirty, no undo, no render. Never called on open/reopen.
@@ -885,6 +887,14 @@ private:
   void writeMidiGuideCompatCache();
   int selectedMidiGuide = -1;
   bool showMidiGuideGhosts = true;
+  // V3/D-403: the generation of the document store the canvas layers were last
+  // built from, published by guide_debug so "not drawn yet" != "not loaded".
+  std::uint64_t midiGuideLayersGeneration = 0;
+  // V3/D-403: last track list (name + host colour). A guide whose ORIGIN track
+  // is one of these is drawn in the host colour (D-401 §5).
+  std::vector<MainViewTrackEntry> viewTracks;
+  juce::String midiGuideSourceColour(const juce::String &trackName,
+                                     const juce::String &fallback) const;
   // V4c-b: span of the SELECTED guide, filled from the guide model on every
   // refresh no matter the ghosts tick. The "Show guide" button must not depend
   // on the ghost layer: with the tick off that layer is empty by design.

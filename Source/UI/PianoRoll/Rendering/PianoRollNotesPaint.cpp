@@ -204,7 +204,7 @@ void PianoRollComponent::drawPitchCurves(juce::Graphics &g)
 void PianoRollComponent::drawMidiGuideGhosts(juce::Graphics &g)
 {
   midiGuideGhostsPaintedLast = 0;
-  if (midiGuideGhosts.empty() || coordMapper == nullptr)
+  if (midiGuideLayers.empty() || coordMapper == nullptr)
     return;
   if (!(pixelsPerSecond > 0.0f))
     return;
@@ -217,66 +217,88 @@ void PianoRollComponent::drawMidiGuideGhosts(juce::Graphics &g)
     return;
   const double edgeMargin = 1.0 / static_cast<double>(pixelsPerSecond);
 
-  // Read-only layer: dashed cyan blocks. Deliberately not the grey source curve
-  // retired in D-305: this is the imported reference.
-  const juce::Colour ghostColour(0xFF35C4CF);
-
+  // Read-only layers: dashed blocks, one colour per SOURCE (D-401 §5). The
+  // ACTIVE source is drawn last and slightly stronger; nothing here paints over
+  // the active notes (that is drawMidiGuideGhostOutlines, contour only).
   const float dashLengths[] = {4.0f, 3.0f};
   juce::PathStrokeType stroke(1.2f);
 
-  for (const auto &ghost : midiGuideGhosts.all())
-  {
-    // R2/D-313: host -> project here, with the offset the mapper publishes
-    // now. The ghost keeps its host instant whatever item is active, so
-    // selecting another item cannot leave the list where the old one put it.
-    // R5b/D-356: this is the same mapping frameForRegion applies to the notes
-    // (project = host - projectHostOffsetSeconds), and it does not ask which
-    // item the ghost belongs to: a guide covers the whole track (SCOPE=A).
-    const double startProject =
-        coordMapper->timelineToProject(ghost.startHostSeconds);
-    const double endProject =
-        coordMapper->timelineToProject(ghost.endHostSeconds);
+  const auto drawLayer = [&](MidiGuideLayer &layer) {
+    layer.paintedLast = 0;
+    if (!layer.visible || !layer.drawn || layer.ghosts.empty())
+      return;
 
-    // One pixel of slack so a note that crosses the border is still painted;
-    // the main-area clip trims it. The count below keeps the exact window, so
-    // painted_last == in_view is reproducible (the sliver is not counted).
-    if (endProject < window.first - edgeMargin ||
-        startProject > window.second + edgeMargin)
-      continue;
-    if (endProject >= window.first && startProject <= window.second)
-      ++midiGuideGhostsPaintedLast;
+    const juce::Colour colour = midiGuideColour(layer.colour);
+    const float fillAlpha = layer.active ? 0.10f : 0.06f;
+    const float outlineAlpha = layer.active ? 0.85f : 0.55f;
 
-    const float x = timeToX(startProject);
-    const float right = timeToX(endProject);
-    const float width = juce::jmax(2.0f, right - x);
-    auto rect = juce::Rectangle<float>(x, midiToY(ghost.pitch), width,
-                                       juce::jmax(6.0f, pixelsPerSemitone));
-    rect = rect.reduced(0.0f, 1.0f);
-
-    g.setColour(ghostColour.withAlpha(0.10f));
-    g.fillRoundedRectangle(rect, 3.0f);
-
-    juce::Path outline;
-    outline.addRoundedRectangle(rect, 3.0f);
-    juce::Path dashed;
-    stroke.createDashedStroke(dashed, outline, dashLengths, 2);
-    g.setColour(ghostColour.withAlpha(0.85f));
-    g.fillPath(dashed);
-
-    if (width > 26.0f)
+    for (const auto &ghost : layer.ghosts)
     {
-      g.setColour(ghostColour.withAlpha(0.9f));
-      g.setFont(AppFont::getFont(juce::jmin(11.0f, pixelsPerSemitone * 0.9f)));
-      g.drawText(juce::String(ghost.label),
-                 rect.withTrimmedLeft(3.0f).toNearestInt(),
-                 juce::Justification::centredLeft, false);
+      // R2/D-313: host -> project here, with the offset the mapper publishes
+      // now. The ghost keeps its host instant whatever item is active, so
+      // selecting another item cannot leave the layer where the old one put it.
+      // R5b/D-356: this is the same mapping frameForRegion applies to the notes
+      // (project = host - projectHostOffsetSeconds), and it does not ask which
+      // item the ghost belongs to: a guide covers the whole track (SCOPE=A).
+      const double startProject =
+          coordMapper->timelineToProject(ghost.startHostSeconds);
+      const double endProject =
+          coordMapper->timelineToProject(ghost.endHostSeconds);
+
+      // One pixel of slack so a note that crosses the border is still painted;
+      // the main-area clip trims it. The count below keeps the exact window, so
+      // painted_last == in_view is reproducible (the sliver is not counted).
+      if (endProject < window.first - edgeMargin ||
+          startProject > window.second + edgeMargin)
+        continue;
+      if (endProject >= window.first && startProject <= window.second)
+        ++layer.paintedLast;
+
+      const float x = timeToX(startProject);
+      const float right = timeToX(endProject);
+      const float width = juce::jmax(2.0f, right - x);
+      auto rect = juce::Rectangle<float>(x, midiToY(ghost.pitch), width,
+                                         juce::jmax(6.0f, pixelsPerSemitone));
+      rect = rect.reduced(0.0f, 1.0f);
+
+      g.setColour(colour.withAlpha(fillAlpha));
+      g.fillRoundedRectangle(rect, 3.0f);
+
+      juce::Path outline;
+      outline.addRoundedRectangle(rect, 3.0f);
+      juce::Path dashed;
+      stroke.createDashedStroke(dashed, outline, dashLengths, 2);
+      g.setColour(colour.withAlpha(outlineAlpha));
+      g.fillPath(dashed);
+
+      if (width > 26.0f)
+      {
+        g.setColour(colour.withAlpha(layer.active ? 0.9f : 0.7f));
+        g.setFont(AppFont::getFont(juce::jmin(11.0f, pixelsPerSemitone * 0.9f)));
+        g.drawText(juce::String(ghost.label),
+                   rect.withTrimmedLeft(3.0f).toNearestInt(),
+                   juce::Justification::centredLeft, false);
+      }
     }
-  }
+  };
+
+  // D-401 §6 order among the guides: the non-active ones first, the selected
+  // one on top of them and still below the active notes.
+  for (auto &layer : midiGuideLayers)
+    if (!layer.active)
+      drawLayer(layer);
+  for (auto &layer : midiGuideLayers)
+    if (layer.active)
+      drawLayer(layer);
+
+  for (const auto &layer : midiGuideLayers)
+    if (layer.active)
+      midiGuideGhostsPaintedLast = layer.paintedLast;
 }
 
 void PianoRollComponent::drawMidiGuideGhostOutlines(juce::Graphics &g)
 {
-  if (midiGuideGhosts.empty() || coordMapper == nullptr || project == nullptr)
+  if (midiGuideLayers.empty() || coordMapper == nullptr || project == nullptr)
     return;
   if (!(pixelsPerSecond > 0.0f) || !(pixelsPerSemitone > 0.0f))
     return;
@@ -285,11 +307,21 @@ void PianoRollComponent::drawMidiGuideGhostOutlines(juce::Graphics &g)
   if (!(window.second > window.first))
     return;
 
-  // V2/D-373: the guide sits below the active notes on purpose (the body of an
-  // edit stays readable). V1/V2 measured 0 cyan pixels under an active note, so
-  // the ghost is redrawn here as outline only - no fill, no label, same colour
-  // and size - when an active note covers it.
-  const juce::Colour ghostColour(0xFF35C4CF);
+  // V2/D-373: the guides sit below the active notes on purpose (the body of an
+  // edit stays readable). V3/D-403 keeps that and redraws ONLY the active
+  // source's contour - no fill, no label - when an active note covers it. The
+  // other sources are read-only references and stay under the notes.
+  const MidiGuideLayer *active = nullptr;
+  for (const auto &layer : midiGuideLayers)
+    if (layer.active)
+    {
+      active = &layer;
+      break;
+    }
+  if (active == nullptr || !active->visible || !active->drawn)
+    return;
+
+  const juce::Colour ghostColour = midiGuideColour(active->colour);
   const float dashLengths[] = {4.0f, 3.0f};
   juce::PathStrokeType stroke(1.2f);
   const double sampleRate =
@@ -315,7 +347,7 @@ void PianoRollComponent::drawMidiGuideGhostOutlines(juce::Graphics &g)
     return false;
   };
 
-  for (const auto &ghost : midiGuideGhosts.all())
+  for (const auto &ghost : active->ghosts)
   {
     const double startProject =
         coordMapper->timelineToProject(ghost.startHostSeconds);

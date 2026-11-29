@@ -136,11 +136,12 @@ void PianoRollComponent::paint(juce::Graphics &g)
     drawGrid(g, false, true);
     drawRegionPreviews(g);
     drawInactiveRegionEdits(g, mainArea);
-    // V2/D-373: the guide goes ABOVE the neighbour layer (its own item's notes
-    // are not drawn there) and BELOW the active notes. Drawing it first let a
-    // neighbour note hide it; the measured cyan count under such a note was 0.
-    drawMidiGuideGhosts(g);
+    // V3/D-403 order (D-401): inactive region -> pinned notes -> NON-ACTIVE
+    // guides -> active notes -> the active guide's contour (drawn above the
+    // notes, see drawMidiGuideGhostOutlines). The guides still sit below the
+    // active notes, so nothing is filled over an edit.
     drawPinnedTrackNotes(g, mainArea);
+    drawMidiGuideGhosts(g);
     drawAudioSourceRegionOverlay(g);
     drawLoopOverlay(g);
 

@@ -337,6 +337,14 @@ target_link_libraries(MidiGuideLegacySourceTests PRIVATE pitchnet_core)
 target_compile_features(MidiGuideLegacySourceTests PRIVATE cxx_std_17)
 add_test(NAME MidiGuideLegacySourceTests COMMAND MidiGuideLegacySourceTests)
 
+# V3 (multi-guia, D-403): capas del canvas (painted == in_view por fuente,
+# color, oculta, orden del activo, cap de 8) y filas del panel (rol/color/ojo,
+# aplicar solo en la duena y con motivo).
+add_executable(MidiGuideLayersTests MidiGuideLayersTests.cpp)
+target_link_libraries(MidiGuideLayersTests PRIVATE pitchnet_ui)
+target_compile_features(MidiGuideLayersTests PRIVATE cxx_std_17)
+add_test(NAME MidiGuideLayersTests COMMAND MidiGuideLayersTests)
+
 # N12 (D-354): la tira de overview es estado de vista; cambiar de item no la
 # toca, el toggle del usuario si, y el campo del JSON sigue por compatibilidad.
 add_executable(OverviewIndependenceTests OverviewIndependenceTests.cpp)

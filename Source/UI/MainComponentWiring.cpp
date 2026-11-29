@@ -583,3 +583,27 @@ void MainComponent::constructWireCallbacks() {
     repaint(0, toolbar.getBottom(), getWidth(), 1);
   };
 }
+
+// V3/D-403: keep the track list (name + host colour) and the guide colour rule.
+// Moved out of MainComponent.cpp to keep its size ratchet.
+void MainComponent::updateTrackList(
+    const std::vector<MainViewTrackEntry> &tracks,
+    const juce::String &activeKey) {
+  viewTracks = tracks;
+  trackListPanel.setTracks(tracks, activeKey);
+}
+
+juce::String MainComponent::midiGuideSourceColour(
+    const juce::String &trackName, const juce::String &fallback) const {
+  // The source track of a guide is usually a MIDI track the ARA document does
+  // NOT see (D-401 §5), so the published palette stays the normal answer. When
+  // it is a track of this document with a host colour, that colour wins; the
+  // match is by exact track name because that is the only bridge the guide has
+  // to the ARA track.
+  if (trackName.isEmpty())
+    return fallback;
+  for (const auto &track : viewTracks)
+    if (track.hasHostColour && track.name.equalsIgnoreCase(trackName))
+      return "#" + track.colour.toDisplayString(false);
+  return fallback;
+}

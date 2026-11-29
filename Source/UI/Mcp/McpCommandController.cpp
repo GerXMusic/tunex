@@ -11,6 +11,7 @@
 #include "McpControlFile.h"
 
 #include "../Main/MidiGuideController.h"
+#include "../../Models/MidiGuideLayers.h"
 #include "../../Models/MidiGuideRegionScope.h"
 #include "../../Utils/Core/AppLogger.h"
 
@@ -317,6 +318,61 @@ void McpCommandController::handleGuideDebug(MainComponent::McpCommandContext &ct
     // V1: the visible window and what was really painted (see
     // PianoRollComponent::getVisibleProjectRange).
     writeViewReport(*response);
+
+    // V3/D-403: one entry per source in publication order. Identity comes from
+    // the store; in_view/painted from the canvas layers, so a canvas that has
+    // not refreshed yet reports 0/0 instead of guessing. `visible` is the
+    // EFFECTIVE value (master && per-source), D-401 §6.
+    const auto sourceReports = owner.pianoRoll.getMidiGuideSourceReports();
+    juce::Array<juce::var> sourcesArray;
+    int drawnVisible = 0;
+    if (snapshot != nullptr)
+    {
+      for (const auto &ref : snapshot->guides)
+      {
+        const MidiGuideSourceReport *report = nullptr;
+        for (const auto &candidate : sourceReports)
+          if (candidate.sourceId == ref.id)
+          {
+            report = &candidate;
+            break;
+          }
+
+        auto *sourceObject = new juce::DynamicObject();
+        sourceObject->setProperty("source_id", ref.id);
+        sourceObject->setProperty("track_key", ref.trackKey);
+        sourceObject->setProperty("track_name", ref.trackName);
+        sourceObject->setProperty("role", ref.role);
+        sourceObject->setProperty(
+            "colour", report != nullptr ? report->colour : ref.colour);
+        const bool visible =
+            report != nullptr
+                ? report->visible
+                : (owner.showMidiGuideGhosts && ref.visible);
+        sourceObject->setProperty("visible", visible);
+        sourceObject->setProperty("notes", ref.notes);
+        sourceObject->setProperty(
+            "in_view",
+            report != nullptr ? static_cast<int>(report->inView) : 0);
+        sourceObject->setProperty(
+            "painted", report != nullptr ? report->painted : 0);
+        sourceObject->setProperty(
+            "active", report != nullptr ? report->active : false);
+        sourceObject->setProperty("host", ref.host);
+        sourceObject->setProperty(
+            "drawn", report != nullptr ? report->drawn : false);
+        sourcesArray.add(juce::var(sourceObject));
+        if (report != nullptr && report->visible && report->drawn)
+          ++drawnVisible;
+      }
+    }
+    response->setProperty("sources", juce::var(sourcesArray));
+    response->setProperty("sources_drawn", drawnVisible);
+    response->setProperty("sources_cap", kMaxDrawnMidiGuideSources);
+    // The store generation the canvas layers were built from (D-374).
+    response->setProperty(
+        "layers_generation",
+        static_cast<juce::int64>(owner.midiGuideLayersGeneration));
 
     // V4c-c: the last "Show guide" plan. reveal_count only moves on a real
     // press, so "pressed but nothing moved" and "not pressed" differ.

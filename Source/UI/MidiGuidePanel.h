@@ -4,19 +4,36 @@
 #include "../Utils/Core/Localization.h"
 #include "../Utils/UI/Theme.h"
 #include <functional>
+#include <vector>
 
 /**
  * MIDI-guide drawer (D-311; document-level since R5b, D-356).
  *
  * Lists the guides the DOCUMENT owns (not the active item's Project) and
  * applies the selected guide to the audio notes. The panel owns no state that
- * matters: MainComponent is the source of truth and calls setGuides()/
+ * matters: MainComponent is the source of truth and calls setRows()/
  * setStatusText() after every change, so the drawer can never disagree with the
  * document.
+ *
+ * V3 (D-403): one row per SOURCE with its colour, role, per-source eye and the
+ * owner mark. Apply and remove are enabled only on the owner's row (D-401 §7);
+ * the read-only reason is kept in applyDisabledReason so a test can read it
+ * without a tooltip window. Selection, import and the "Show guide" toggle keep
+ * their V4c behaviour.
  */
 class MidiGuidePanel : public juce::Component
 {
 public:
+    struct Row
+    {
+        juce::String label;
+        juce::String id;
+        juce::String role; // lead | harmony | double | adlib | otra
+        juce::Colour colour = juce::Colour(0xFF35C4CF);
+        bool visible = true;
+        bool host = true; // the bound track owns it: apply/remove allowed
+    };
+
     MidiGuidePanel();
     ~MidiGuidePanel() override = default;
 
@@ -25,9 +42,15 @@ public:
     void mouseDown(const juce::MouseEvent& e) override;
     void refreshLocalisedText();
 
-    // Labels in row order; ids are kept for the caller's bookkeeping.
+    // Labels in row order; ids are kept for the caller's bookkeeping. Kept as
+    // the one-guide compatibility wrapper (every row is treated as the owner's).
     void setGuides(const juce::StringArray& labels, const juce::StringArray& ids,
                    int selectedIndex);
+    // V3/D-403: the full row list (colour, role, eye, owner).
+    void setRows(const std::vector<Row>& rows, int selectedIndex);
+    const std::vector<Row>& getRows() const { return rows; }
+    int getRowCount() const { return static_cast<int>(rows.size()); }
+    bool isRowVisible(int index) const;
     void setStatusText(const juce::String& text);
     // R10/D-363: coverage, last update and the "changed since applied" warning.
     // It is a separate line from the transient status, so an apply message
@@ -37,6 +60,14 @@ public:
     void setGhostsVisible(bool visible);
     void setApplyEnabled(bool enabled);
     int getSelectedIndex() const { return selected; }
+    bool isApplyEnabled() const { return applyButton.isEnabled(); }
+    juce::String getApplyDisabledReason() const { return applyDisabledReason; }
+
+    // Geometry shared with mouseDown, exposed so the row/eye hit-test can be
+    // checked without a mouse.
+    juce::Rectangle<int> getRowBounds(int index) const;
+    juce::Rectangle<int> getEyeBounds(int index) const;
+    bool handleRowClickAt(juce::Point<int> position);
 
     std::function<void()> onImportRequested;
     std::function<void()> onApplyRequested;
@@ -44,8 +75,14 @@ public:
     std::function<void()> onRevealRequested;
     std::function<void(bool)> onGhostsToggled;
     std::function<void(int)> onSelectionChanged;
+    // (row, newVisible): the store is written by the controller; the panel
+    // flips its own row first so the eye answers immediately.
+    std::function<void(int, bool)> onGuideVisibilityToggled;
 
 private:
+    void updateApplyState();
+    static juce::String roleLabel(const juce::String& role);
+
     juce::TextButton importButton;
     juce::TextButton applyButton;
     juce::TextButton removeButton;
@@ -54,9 +91,10 @@ private:
     // fantasmas se retiro y la visibilidad de la guia manda.
     juce::TextButton revealButton;
     bool guidesVisible = true;
-    juce::StringArray guides;
-    juce::StringArray guideIds;
+    bool applyAllowed = true;
+    std::vector<Row> rows;
     int selected = -1;
+    juce::String applyDisabledReason;
     juce::Rectangle<int> listBounds;
     juce::Label status;
     juce::Label details;

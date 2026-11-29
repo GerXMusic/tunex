@@ -1091,28 +1091,6 @@ void PianoRollComponent::setHostTempoMap(
   repaint();
 }
 
-void PianoRollComponent::setMidiGuideGhosts(std::vector<MidiGuideGhost> ghosts)
-{
-  const auto &current = midiGuideGhosts.all();
-  if (ghosts.size() == current.size())
-  {
-    bool same = true;
-    for (size_t i = 0; i < ghosts.size() && same; ++i)
-    {
-      const auto& a = ghosts[i];
-      const auto& b = current[i];
-      same = std::abs(a.startHostSeconds - b.startHostSeconds) < 1.0e-6 &&
-             std::abs(a.endHostSeconds - b.endHostSeconds) < 1.0e-6 &&
-             std::abs(a.pitch - b.pitch) < 1.0e-6 && a.label == b.label;
-    }
-    if (same)
-      return;
-  }
-
-  midiGuideGhosts.set(std::move(ghosts));
-  repaint();
-}
-
 std::pair<double, double> PianoRollComponent::getVisibleProjectRange() const
 {
   // Content x = screen x - pianoKeysWidth + scrollX, so the first content
@@ -1171,7 +1149,7 @@ std::pair<float, float>
 PianoRollComponent::getMidiGuideGhostPitchRangeInVisibleTime() const
 {
   const std::pair<float, float> none{1.0f, 0.0f};
-  if (coordMapper == nullptr || midiGuideGhosts.empty())
+  if (coordMapper == nullptr || midiGuideLayers.empty())
     return none;
 
   const auto range = getVisibleProjectRange();
@@ -1181,16 +1159,23 @@ PianoRollComponent::getMidiGuideGhostPitchRangeInVisibleTime() const
   const double offset = coordMapper->getTimelineDisplayOffset();
   float minPitch = std::numeric_limits<float>::max();
   float maxPitch = std::numeric_limits<float>::lowest();
-  for (const auto &ghost : midiGuideGhosts.all())
+  // V3/D-403: every guide that is effectively visible and inside the draw cap.
+  // A hidden source must not steer the vertical fit.
+  for (const auto &layer : midiGuideLayers)
   {
-    const double start =
-        midiGuideGhostProjectSeconds(ghost.startHostSeconds, offset);
-    const double end =
-        midiGuideGhostProjectSeconds(ghost.endHostSeconds, offset);
-    if (end < range.first || start > range.second)
+    if (!layer.visible || !layer.drawn)
       continue;
-    minPitch = std::min(minPitch, ghost.pitch);
-    maxPitch = std::max(maxPitch, ghost.pitch);
+    for (const auto &ghost : layer.ghosts)
+    {
+      const double start =
+          midiGuideGhostProjectSeconds(ghost.startHostSeconds, offset);
+      const double end =
+          midiGuideGhostProjectSeconds(ghost.endHostSeconds, offset);
+      if (end < range.first || start > range.second)
+        continue;
+      minPitch = std::min(minPitch, ghost.pitch);
+      maxPitch = std::max(maxPitch, ghost.pitch);
+    }
   }
 
   if (minPitch > maxPitch)

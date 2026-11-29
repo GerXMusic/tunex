@@ -95,6 +95,18 @@ void MidiGuideController::setMidiGuideGhostsVisible(bool visible)
   owner.refreshMidiGuideUi();
 }
 
+void MidiGuideController::setMidiGuideVisible(int index, bool visible)
+{
+  // The panel flips its own row first so the eye answers at once; the store is
+  // the truth and the refresh below puts the panel back in sync.
+  const auto &snapshot = owner.midiGuideStore->publish();
+  if (snapshot == nullptr || index < 0 || index >= snapshot->guideCount())
+    return;
+  const auto id = snapshot->guides[static_cast<size_t>(index)].id;
+  if (owner.midiGuideStore->setGuideVisible(id.toStdString(), visible))
+    owner.refreshMidiGuideUi();
+}
+
 void MidiGuideController::revealMidiGuideInView()
 {
   if (auto *project = owner.getProject())
@@ -285,17 +297,28 @@ void MidiGuideController::refreshMidiGuideUi()
   // list nor the ghosts disappear when the active item changes.
   owner.documentMidiGuides = owner.midiGuideStore->publish();
 
-  juce::StringArray labels;
-  juce::StringArray ids;
+  // V3/D-403: the view colour is the published fallback unless the ORIGIN track
+  // is one the ARA document sees with a host colour (D-401 §5).
+  const auto colourOf = [this](const DocumentMidiGuideRef &ref)
+  { return owner.midiGuideSourceColour(ref.trackName, ref.colour); };
+
+  std::vector<MidiGuidePanel::Row> rows;
   if (owner.documentMidiGuides != nullptr)
   {
+    rows.reserve(owner.documentMidiGuides->guides.size());
     for (const auto &ref : owner.documentMidiGuides->guides)
     {
+      MidiGuidePanel::Row row;
       juce::String label =
           ref.label.isEmpty() ? juce::String("MIDI") : ref.label;
       label << "  Â·  " << ref.notes;
-      labels.add(label);
-      ids.add(ref.id);
+      row.label = label;
+      row.id = ref.id;
+      row.role = ref.role;
+      row.colour = midiGuideColour(colourOf(ref));
+      row.visible = ref.visible;
+      row.host = ref.host;
+      rows.push_back(std::move(row));
     }
     if (!owner.documentMidiGuides->empty() && owner.selectedMidiGuide < 0)
       owner.selectedMidiGuide = 0;
@@ -309,11 +332,27 @@ void MidiGuideController::refreshMidiGuideUi()
     owner.selectedMidiGuide = -1;
   }
 
-  owner.midiGuidePanel.setGuides(labels, ids, owner.selectedMidiGuide);
+  owner.midiGuidePanel.setRows(rows, owner.selectedMidiGuide);
   owner.midiGuidePanel.setGhostsVisible(owner.showMidiGuideGhosts);
 
-  std::vector<PianoRollComponent::MidiGuideGhost> ghosts;
+  // The canvas gets one layer per source, in publication order. The ACTIVE one
+  // is the selected row; the eye is effective = master && per-source (D-401 §6).
   owner.hasMidiGuideSpan = false;
+  const HostTempoMap fallback = HostTempoMap::constant(
+      owner.cachedHostTempoBpm, owner.cachedHostBeatNumerator,
+      owner.cachedHostBeatDenominator);
+  const auto &tempo = activeTempoMapForGuide(owner.hostTempoMap, fallback);
+
+  std::vector<MidiGuideLayer> layers;
+  if (owner.documentMidiGuides != nullptr)
+    layers = buildMidiGuideLayers(*owner.documentMidiGuides,
+                                  owner.selectedMidiGuide,
+                                  owner.showMidiGuideGhosts, tempo, colourOf);
+  // Published by guide_debug: the generation the canvas was last built from, so
+  // "not drawn yet" can be told from "not loaded" (D-374).
+  owner.midiGuideLayersGeneration = owner.midiGuideStore->generation();
+  owner.pianoRoll.setMidiGuideLayers(std::move(layers));
+
   const auto *guide = owner.documentMidiGuides != nullptr
                           ? owner.documentMidiGuides->guideAt(owner.selectedMidiGuide)
                           : nullptr;
@@ -322,9 +361,6 @@ void MidiGuideController::refreshMidiGuideUi()
     // R10/D-363: coverage (notes + host span), last update and the "changed
     // since you applied it" warning. The hash the user applied is remembered
     // by the editor, so a guide that was never applied never warns.
-    const HostTempoMap fallback = HostTempoMap::constant(
-        owner.cachedHostTempoBpm, owner.cachedHostBeatNumerator, owner.cachedHostBeatDenominator);
-    const auto &tempo = activeTempoMapForGuide(owner.hostTempoMap, fallback);
     const auto status = midiGuideLive::statusFor(
         *guide, tempo, owner.lastAppliedMidiGuideHash);
 
@@ -337,6 +373,17 @@ void MidiGuideController::refreshMidiGuideUi()
         status.updatedAt.isNotEmpty() ? status.updatedAt : juce::String("-"));
     if (status.changedSinceApply)
       details << "\n" << TR("midi.changed_since_apply");
+    // D-401 §6: the store and the panel keep every source; only the canvas is
+    // capped. Say so instead of letting a row look broken.
+    const int total = owner.documentMidiGuides->guideCount();
+    if (total > kMaxDrawnMidiGuideSources)
+    {
+      juce::String capped = TR("midi.drawn_cap");
+      capped = capped.replace("%1",
+                              juce::String(kMaxDrawnMidiGuideSources));
+      capped = capped.replace("%2", juce::String(total));
+      details << "\n" << capped;
+    }
     owner.midiGuidePanel.setGuideDetails(details);
 
     // V4c-b: the span comes from the guide model, not from the ghost layer,
@@ -357,15 +404,11 @@ void MidiGuideController::refreshMidiGuideUi()
         owner.midiGuidePitchMax = std::max(owner.midiGuidePitchMax, ghost.pitch);
       }
     }
-
-    if (owner.showMidiGuideGhosts)
-      ghosts = guideGhosts;
   }
   else
   {
     owner.midiGuidePanel.setGuideDetails({});
   }
-  owner.pianoRoll.setMidiGuideGhosts(std::move(ghosts));
 
   // R7 (D-360): a sidecar that was rejected (corrupt, or another project's)
   // falls back to the Project copy; the rejection is shown once, here, where

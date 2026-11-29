@@ -9,6 +9,7 @@
 #include "../Models/DocumentRenderBatch.h"
 #include "../Models/GuideApplicationPlan.h"
 #include "../Models/MidiGuideGhosts.h"
+#include "../Models/MidiGuideLayers.h"
 #include "../Models/MidiGuideTrackApply.h"
 #include "../Utils/Core/Constants.h"
 #include "../Domain/HarmonyUtils.h"
@@ -341,6 +342,14 @@ public:
   // the coordinate mapper, so changing the active item moves nothing.
   using MidiGuideGhost = ::MidiGuideGhost;
   void setMidiGuideGhosts(std::vector<MidiGuideGhost> ghosts);
+  // V3/D-403: N sources in publication order; setMidiGuideGhosts() above is the
+  // one-layer wrapper. The ACTIVE layer is drawn last and its contour on top.
+  void setMidiGuideLayers(std::vector<MidiGuideLayer> layers);
+  const std::vector<MidiGuideLayer> &getMidiGuideLayers() const {
+    return midiGuideLayers;
+  }
+  // V3/D-403: per-source painted/in_view for guide_debug's sources[].
+  std::vector<MidiGuideSourceReport> getMidiGuideSourceReports() const;
   bool hasMidiGuideGhosts() const { return !midiGuideGhosts.empty(); }
   size_t getMidiGuideGhostCount() const { return midiGuideGhosts.size(); }
   const MidiGuideGhostLayer &getMidiGuideGhosts() const {
@@ -910,6 +919,9 @@ private:
   // D-311/R2: MIDI guide ghosts (read-only overlay under the notes), stored in
   // host seconds; see MidiGuideGhosts.h.
   MidiGuideGhostLayer midiGuideGhosts;
+  // V3/D-403: all published sources. `midiGuideGhosts` above mirrors the active
+  // layer while it is visible, so the V1/V2 accessors keep their contract.
+  std::vector<MidiGuideLayer> midiGuideLayers;
   // V1: measurement only, written by drawMidiGuideGhosts.
   int midiGuideGhostsPaintedLast = 0;
   TimelineGridDivision &timelineGridDivision = viewState.timelineGridDivision;
