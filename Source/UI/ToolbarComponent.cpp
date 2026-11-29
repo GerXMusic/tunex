@@ -371,10 +371,8 @@ void ToolbarComponent::resized()
 
     placeRight(redoButton, 26);
     placeRight(undoButton, 26);
-    // N8 (D-348): the Clip/Track switch sits next to undo/redo when the host
-    // offers track view; the rest of the group does not change.
-    if (trackViewAvailable)
-        placeRight(trackViewButton, 36);
+    // 2026-11-28: se retiro el boton de vista Clip/Track de la barra; el
+    // cambio de vista queda en los comandos/menus del editor.
     placeRight(gridButton, 48);
 
     tempoButton.setVisible(showTempo);
@@ -395,7 +393,7 @@ void ToolbarComponent::resized()
     leftPanelCapsuleBounds = {};
     parametersButton.setVisible(false);
     leftPanelButton.setVisible(false);
-    trackViewButton.setVisible(trackViewAvailable);
+    trackViewButton.setVisible(false);
     selectModeButton.setVisible(false);
     splitModeButton.setVisible(false);
     pitchDrawingModeButton.setVisible(false);
@@ -834,9 +832,9 @@ void ToolbarComponent::setTrackViewAvailable(bool available)
     if (trackViewAvailable == available)
         return;
     trackViewAvailable = available;
-    // N8 (D-348): the Clip/Track switch was unreachable (D-347). Available
-    // means visible; resized() places it in the right group when it is.
-    trackViewButton.setVisible(available);
+    // 2026-11-28: el boton de la barra se retiro; se conserva el estado y la
+    // API para los comandos/menus, pero no se muestra.
+    trackViewButton.setVisible(false);
     resized();
 }
 
