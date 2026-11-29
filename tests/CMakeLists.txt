@@ -473,6 +473,38 @@ target_link_libraries(RenderTransitionCharTests PRIVATE pitchnet_core)
 target_compile_features(RenderTransitionCharTests PRIVATE cxx_std_17)
 add_test(NAME RenderTransitionCharTests COMMAND RenderTransitionCharTests)
 
+# V1 (baseline 2026-11-29): instrumentos de medida del camino RT y de la vida
+# asincrona. No cambian produccion; imprimen allocations, esperas y continuidad.
+# `V1_audiopath` necesita NonAraCaptureController.cpp, que vive en el plug-in.
+add_executable(V1AudioPathCharTests V1AudioPathCharTests.cpp)
+target_link_libraries(V1AudioPathCharTests PRIVATE pitchnet_core)
+target_compile_features(V1AudioPathCharTests PRIVATE cxx_std_17)
+target_sources(V1AudioPathCharTests PRIVATE
+    ../Source/Plugin/NonAraCaptureController.cpp)
+add_test(NAME V1_audiopath COMMAND V1AudioPathCharTests)
+
+# V1: destruccion del sintetizador con el apply en vuelo. Es la invariante que
+# V2 deja verde ("ningun callback corre despues del destructor"); en baseline se
+# espera ROJO y asi queda anotado en el handoff.
+add_executable(V1LifetimeCharTests V1LifetimeCharTests.cpp)
+target_link_libraries(V1LifetimeCharTests PRIVATE pitchnet_core)
+target_compile_features(V1LifetimeCharTests PRIVATE cxx_std_17)
+add_test(NAME V1_lifetime COMMAND V1LifetimeCharTests)
+
+# V1: borde del render (rollback grande, segundo canal, last-good, puerta F0 y
+# contenido del Project tras una cadena valida).
+add_executable(V1RenderEdgeCharTests V1RenderEdgeCharTests.cpp)
+target_link_libraries(V1RenderEdgeCharTests PRIVATE pitchnet_core)
+target_compile_features(V1RenderEdgeCharTests PRIVATE cxx_std_17)
+add_test(NAME V1_renderedge COMMAND V1RenderEdgeCharTests)
+
+# V1: assert() vacuo en Release y deteccion de NaN/Inf con los flags reales de
+# los tests (sin fast-math en esta TU a proposito).
+add_executable(V1ReleaseFlagsCharTests V1ReleaseFlagsCharTests.cpp)
+target_link_libraries(V1ReleaseFlagsCharTests PRIVATE pitchnet_core)
+target_compile_features(V1ReleaseFlagsCharTests PRIVATE cxx_std_17)
+add_test(NAME V1_releaseflags COMMAND V1ReleaseFlagsCharTests)
+
 # Calls that must go through one entry point (see SourceGuard.cmake).
 foreach(guard_rule IN ITEMS pitch-writes note-selection region-copies midi-guides audition-output render-controllers)
     add_test(NAME SourceGuard_${guard_rule}
