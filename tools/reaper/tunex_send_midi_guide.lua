@@ -1,33 +1,44 @@
--- TuneX MIDI guide sender (REAPER ReaScript, F0.3/F3, R10)
+-- TuneX MIDI guide sender (REAPER ReaScript, V7/D-406)
 --
--- Reads the selected MIDI item's active take, converts every unmuted note to
--- project quarter notes and writes the guide JSON consumed by TuneX at
+-- Reads the SELECTED TRACK, every MIDI item on it, and writes ONE guide JSON
+-- with all the notes of the track, consumed by TuneX at
 --   %APPDATA%\TuneX\guides\live\guide_<id>.json   (schema 1, atomic write)
+--
+-- Why the track and not the item: the guide of a song is a track (Lead, Harm 1,
+-- Harm 2, Low Harm, High Harm, Doubler). The author splits and spaces the
+-- items freely, so an item is an accident of editing, never the identity. V7
+-- (D-406) folds every MIDI item of the track into one note list, unmuted notes
+-- only, and writes one file per track: `source_id = reaper:<trackGUID>`. Before
+-- V7 the id carried the take (`reaper:<GUID>:<take>`), one file per item.
 --
 -- Why project QN: the guide is a song-level reference. REAPER's
 -- MIDI_GetProjQNFromPPQPos already folds the item position, playrate and
 -- timebase, so the JSON stays correct when the item moves or the tempo map
 -- changes (the quarters do not change, the seconds do).
 --
--- Identity (R10, D-363): `source_id` is `reaper:<track GUID>:<take key>`.
--- The item position is GONE: moving or splitting the item keeps the same id
--- (REAPER keeps the take name across both), so re-running the script overwrites
--- the same file instead of leaving the previous guide alive as a second guide.
--- The take key is the take name (or "midi"); ':' is replaced by '_' so the id
--- always has three fields. Old positional ids (`...:<position>:<take>`) are
--- removed here and ignored by TuneX if one survives.
+-- Overlapping items are NOT an error: the notes are the union (a duplicate that
+-- lands on the same start and pitch is one note, the longest end wins, exactly
+-- as GuideSource::normalise() dedupes). Muted items and muted takes are skipped;
+-- muted notes are counted and skipped.
 --
--- Usage: select one MIDI item and run the script. It never modifies the
--- project. Run it again after editing the item to refresh the guide.
--- See plan/midi-guia-afinacion-hoja-de-ruta.md (Appendix A).
+-- Cleanup: the per-item files of the same track (`reaper:<GUID>:<anything>`,
+-- and the pre-R10 positional ones) are removed after the track file is written,
+-- so one track is one row and never two. No other track's file is touched.
+--
+-- Usage: select ONE track (any selection inside it) and run the script. It
+-- never modifies the project. Run it again after editing the track to refresh.
+-- See plan/midi-guia-afinacion-hoja-de-ruta.md (Appendix A) and D-406.
 
 local function trim(s)
     return (s:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
 local function jsonEscape(s)
-    s = s:gsub("\\", "\\\\"):gsub("\"", "\\\""):gsub("\n", "\\n")
-    s = s:gsub("\r", "\\r"):gsub("\t", "\\t")
+    s = s:gsub("\\", "\\\\")
+    s = s:gsub("\"", "\\\"")
+    s = s:gsub("\n", "\\n")
+    s = s:gsub("\r", "\\r")
+    s = s:gsub("\t", "\\t")
     return s
 end
 
@@ -52,8 +63,7 @@ local function writeAtomic(path, text)
     return true
 end
 
--- Reads just the source_id of an already written guide, to decide whether the
--- file belongs to this track. A guide is a few KB; reading the head is enough.
+-- Reads just the source_id of an already written guide.
 local function readSourceId(path)
     local f = io.open(path, "rb")
     if not f then
@@ -64,11 +74,12 @@ local function readSourceId(path)
     return head:match('"source_id"%s*:%s*"([^"]*)"')
 end
 
--- Removes the guides of the SAME track that this run supersedes: the old
--- positional ids (pre-R10) and any other file carrying the same source_id.
--- A guide of another track, or of another take of this track, is left alone.
-local function removeStaleTrackGuides(guideDir, trackPrefix, sourceId, keepPath)
-    -- Collect first: deleting while enumerating can skip the next name.
+-- Removes every OTHER guide file of this track: the pre-V7 per-item ids
+-- (`reaper:<GUID>:<take>`), the pre-R10 positional ones and any older copy of
+-- the track id itself. A file of another track is left alone.
+local function removeOtherGuidesOfTrack(guideDir, trackGuid, keepPath)
+    local trackId = "reaper:" .. trackGuid
+    local prefix = trackId .. ":"
     local names = {}
     local index = 0
     while true do
@@ -82,67 +93,77 @@ local function removeStaleTrackGuides(guideDir, trackPrefix, sourceId, keepPath)
         end
     end
 
+    -- Collect first: deleting while enumerating can skip the next name.
+    local removed = 0
     for i = 1, #names do
         local full = guideDir .. "\\" .. names[i]
         if full:lower() ~= keepPath:lower() then
             local id = readSourceId(full)
-            if id and id:sub(1, #trackPrefix) == trackPrefix then
-                local rest = id:sub(#trackPrefix + 1)
-                -- Pre-R10 ids always carry the item position as
-                -- "<digits>.<digits>:" before the take name.
-                local legacyPosition = rest:match("^(%d+%.%d+):")
-                if legacyPosition or id == sourceId then
-                    os.remove(full)
+            if id and (id == trackId or id:sub(1, #prefix) == prefix) then
+                if os.remove(full) then
+                    removed = removed + 1
                 end
             end
         end
     end
+    return removed
 end
 
-local function main()
-    local item = reaper.GetSelectedMediaItem(0, 0)
-    if not item then
-        return { ok = false, error = "no item selected" }
-    end
-
-    local take = reaper.GetActiveTake(item)
-    if not take or not reaper.TakeIsMIDI(take) then
-        return { ok = false, error = "the selected item is not a MIDI take" }
-    end
-
-    local track = reaper.GetMediaItem_Track(item)
-    local trackGuid = reaper.GetTrackGUID(track)
-    local takeName = trim(reaper.GetTakeName(take))
-    -- V5/D-405 §2: the plugin matches `track_name` against the host track name
-    -- (trimmed on both sides) to choose the owner bucket, so the origin name is
-    -- written trimmed too.
-    local trackName = trim(({ reaper.GetTrackName(track) })[2] or "")
-
-    -- Stable id: track + take/source, no item position (R10, D-363).
-    local takeKey = takeName ~= "" and takeName or "midi"
-    takeKey = takeKey:gsub(":", "_")
-    local sourceId = string.format("reaper:%s:%s", trackGuid, takeKey)
-
-    local ok, notes, ccs, sysex = reaper.MIDI_CountEvts(take)
-    if not ok then
-        return { ok = false, error = "MIDI_CountEvts failed" }
-    end
-
+-- One track's notes: every MIDI item, active take, unmuted, in project QN.
+-- Returns the note list, the counters and why it may be empty.
+local function collectTrackNotes(track)
     local entries = {}
-    local skippedMuted = 0
-    for i = 0, notes - 1 do
-        local rok, _sel, muted, startppq, endppq, _chan, pitch, vel =
-            reaper.MIDI_GetNote(take, i)
-        if rok then
-            if muted then
-                skippedMuted = skippedMuted + 1
-            else
-                local sqn = reaper.MIDI_GetProjQNFromPPQPos(take, startppq)
-                local eqn = reaper.MIDI_GetProjQNFromPPQPos(take, endppq)
-                if eqn > sqn then
-                    entries[#entries + 1] = {
-                        sqn, eqn, pitch, vel / 127.0
-                    }
+    local byStartPitch = {}
+    local midiItems = 0
+    local mutedItems = 0
+    local mutedNotes = 0
+    local items = reaper.CountTrackMediaItems(track)
+
+    for i = 0, items - 1 do
+        local item = reaper.GetTrackMediaItem(track, i)
+        if item then
+            local take = reaper.GetActiveTake(item)
+            local itemMuted = reaper.GetMediaItemInfo_Value(item, "B_MUTE") ~= 0
+            local takeMuted = take ~= nil and
+                reaper.GetMediaItemTakeInfo_Value(take, "B_MUTE") ~= 0
+            if take and reaper.TakeIsMIDI(take) then
+                if itemMuted or takeMuted then
+                    -- The author silenced this item: it is not part of the guide.
+                    mutedItems = mutedItems + 1
+                else
+                    midiItems = midiItems + 1
+                    local ok, notes = reaper.MIDI_CountEvts(take)
+                    if ok then
+                        for k = 0, notes - 1 do
+                            local rok, _sel, muted, startppq, endppq, _chan, pitch, vel =
+                                reaper.MIDI_GetNote(take, k)
+                            if rok then
+                                if muted then
+                                    mutedNotes = mutedNotes + 1
+                                else
+                                    local sqn = reaper.MIDI_GetProjQNFromPPQPos(take, startppq)
+                                    local eqn = reaper.MIDI_GetProjQNFromPPQPos(take, endppq)
+                                    if eqn > sqn then
+                                        -- Same start and pitch is the same note
+                                        -- (overlapping items / a repeated event);
+                                        -- the longest end wins, as normalise() does.
+                                        local key = string.format("%.6f|%d", sqn,
+                                                                  math.floor(pitch + 0.5))
+                                        local known = byStartPitch[key]
+                                        if known then
+                                            if eqn > known[2] then
+                                                known[2] = eqn
+                                            end
+                                        else
+                                            local entry = { sqn, eqn, pitch, vel / 127.0 }
+                                            byStartPitch[key] = entry
+                                            entries[#entries + 1] = entry
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
                 end
             end
         end
@@ -154,6 +175,43 @@ local function main()
         return a[3] < b[3]
     end)
 
+    return entries, midiItems, mutedItems, mutedNotes
+end
+
+local function main()
+    local selected = reaper.CountSelectedTracks(0)
+    if selected == 0 then
+        return { ok = false, error = "no track selected" }
+    end
+    -- The first selected track: a guide is ONE track.
+    local track = reaper.GetSelectedTrack(0, 0)
+    if not track then
+        return { ok = false, error = "no track selected" }
+    end
+
+    local trackGuid = reaper.GetTrackGUID(track)
+    -- V5/D-405 §2: the plugin matches `track_name` against the host track name
+    -- (trimmed on both sides) to choose the owner bucket, so the origin name is
+    -- written trimmed too.
+    local trackName = trim(({ reaper.GetTrackName(track) })[2] or "")
+
+    -- V7/D-406: the id is the track. No take, no item, no position.
+    local sourceId = "reaper:" .. trackGuid
+
+    local entries, midiItems, mutedItems, mutedNotes = collectTrackNotes(track)
+    if midiItems == 0 then
+        return { ok = false,
+                 error = "the selected track has no active MIDI item" }
+    end
+    if #entries == 0 then
+        -- Nothing to write: an empty guide is rejected by TuneX. The previous
+        -- file is left alone rather than replaced by an unusable one.
+        return { ok = false, error = string.format(
+            "the selected track has no unmuted notes (%d MIDI item(s), %d " ..
+            "muted item(s), %d muted note(s))", midiItems, mutedItems,
+            mutedNotes) }
+    end
+
     local parts = {}
     for i = 1, #entries do
         local e = entries[i]
@@ -162,22 +220,21 @@ local function main()
                                           math.floor(e[3] + 0.5), e[4])
     end
 
-    local label = trim(trackName .. " " .. takeName)
-    -- V2/D-401: `track_name` is the ORIGIN track name (the one the notes come
-    -- from). It is additive: OLD readers ignore it, and this file still writes
-    -- the same source_id / kind / track_id / take. It is not the owner of the
-    -- guide: the owner is the track whose TuneX sidecar receives it.
+    local label = trackName ~= "" and trackName or "MIDI"
+    -- `track_name` is the ORIGIN track name: it is the role and the owner
+    -- bucket of the guide (D-401, D-405), never the track that receives it.
+    -- `take` is kept (empty) only so an old reader finds the field; the id no
+    -- longer carries a take. Additive: old readers ignore what they do not know.
     local json = string.format(
         '{\n  "schema": 1,\n  "source_id": "%s",\n  "label": "%s",\n' ..
         '  "track_name": "%s",\n' ..
-        '  "track_id": "%s",\n  "take": "%s",\n' ..
+        '  "track_id": "%s",\n  "take": "",\n' ..
         '  "kind": "reascript",\n  "host": "REAPER",\n' ..
         '  "created_utc": "%s",\n  "notes": [%s]\n}\n',
         jsonEscape(sourceId),
         jsonEscape(label),
         jsonEscape(trackName),
         jsonEscape(trackGuid),
-        jsonEscape(takeKey),
         os.date("!%Y-%m-%dT%H:%M:%SZ"),
         table.concat(parts, ","))
 
@@ -188,7 +245,8 @@ local function main()
     local guideDir = appdata .. "\\TuneX\\guides\\live"
     reaper.RecursiveCreateDirectory(guideDir, 0)
 
-    -- One file per logical source: moving or splitting the item reuses it.
+    -- One file per TRACK: the name comes from the id, so re-running overwrites
+    -- it and a moved or split item never produces a second one.
     local slug = sourceId:gsub("[^%w%-_%.]", "_")
     local path = guideDir .. "\\guide_" .. slug .. ".json"
     local wok, werr = writeAtomic(path, json)
@@ -196,14 +254,16 @@ local function main()
         return { ok = false, error = "write failed: " .. tostring(werr) }
     end
 
-    removeStaleTrackGuides(guideDir, string.format("reaper:%s:", trackGuid),
-                           sourceId, path)
+    local removed = removeOtherGuidesOfTrack(guideDir, trackGuid, path)
 
     return {
         ok = true,
         path = path,
         notes = #entries,
-        muted_skipped = skippedMuted,
+        items = midiItems,
+        muted_items = mutedItems,
+        muted_skipped = mutedNotes,
+        removed_files = removed,
         source_id = sourceId,
         label = label,
         first = entries[1],
@@ -214,7 +274,18 @@ end
 local result = main()
 if result.ok then
     reaper.ShowConsoleMsg(string.format(
-        "TuneX guide: %d notes -> %s\n", result.notes, result.path))
+        "TuneX guide: %d notes from %d item(s) of the track -> %s\n",
+        result.notes, result.items, result.path))
+    if result.muted_items > 0 or result.muted_skipped > 0 then
+        reaper.ShowConsoleMsg(string.format(
+            "  skipped: %d muted item(s), %d muted note(s)\n",
+            result.muted_items, result.muted_skipped))
+    end
+    if result.removed_files > 0 then
+        reaper.ShowConsoleMsg(string.format(
+            "  removed %d old per-item guide file(s) of the same track\n",
+            result.removed_files))
+    end
 else
     reaper.ShowConsoleMsg("TuneX guide: " .. tostring(result.error) .. "\n")
 end

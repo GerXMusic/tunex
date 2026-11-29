@@ -41,6 +41,13 @@ class MidiGuidePersistence;
  * Axes: the guide is in quarter notes (MidiGuide.h); it becomes host seconds
  * through HostTempoMap, and the canvas turns host into project seconds with the
  * offset it publishes (the same rule as frameForRegion, D-350).
+ *
+ * ONE GUIDE PER TRACK (V7, D-406). The source is the TRACK, not the item: the
+ * ReaScript folds every MIDI item of the track into one `reaper:<GUID>` file.
+ * A pre-V7 per-item id (`reaper:<GUID>:<take>`) is still read, but it is
+ * retired as soon as the track-level guide of the same GUID exists (syncLive),
+ * and unionEntries() never publishes two rows for one source track. Two
+ * ORIGINS of the same track are one row too: companion > reaper > file.
  */
 struct DocumentMidiGuideRef
 {
@@ -51,6 +58,14 @@ struct DocumentMidiGuideRef
     juce::String label;
     int notes = 0;
     juce::String origin; // "live" | "file" | "legacy" | "document"
+
+    // V7/D-406: WHERE the guide was published from, as opposed to `origin`
+    // above (which is how the store holds it). Values: "companion" | "reaper" |
+    // "file", the precedence order. Exactly one ref per source track is
+    // published, so the row of a track is the highest-precedence source of it.
+    // The companion plug-in plugs in by writing its guide with
+    // `kind`/id origin "companion": nothing else has to change.
+    juce::String sourceOrigin;
 
     // D-401 §2: additive per-source state. `trackKey` is the OWNER (the sidecar
     // bucket), `trackName` the origin track; `order` is the stable draw order.
@@ -210,6 +225,11 @@ public:
     const std::vector<std::string>& getLastPrunedLiveIds() const {
         return prunedLiveIds;
     }
+    // V7/D-406: pre-V7 per-item ids the last scan retired because the same
+    // track also published its track-level guide. Same lifetime as above.
+    const std::vector<std::string>& getLastSupersededLiveIds() const {
+        return supersededLiveIds;
+    }
 
     // Compatibility cache: writes the HOST bucket's guides into one live
     // Project so the existing archive/JSON keeps carrying them. Only called
@@ -263,6 +283,9 @@ private:
     Bucket& hostBucket();
     const Bucket& hostBucketConst() const;
     std::vector<UnionEntry> unionEntries() const;
+    // V7/D-406: the per-source-track filter applied to the union (one row per
+    // track, highest origin precedence, track-level id over per-item id).
+    std::vector<UnionEntry> oneRowPerTrack(std::vector<UnionEntry> out) const;
     // One live guide's owner bucket: its origin track when known, the host's
     // when the JSON has no `track_name` (D-405 §2).
     juce::String ownerKeyFor(const GuideSource& guide) const;
@@ -299,4 +322,5 @@ private:
     juce::String persistenceWarning;
     juce::File liveDirectory; // guides/live, for removeAt (D-405 §4)
     std::vector<std::string> prunedLiveIds; // last scan's mis-routed copies
+    std::vector<std::string> supersededLiveIds; // last scan's retired per-item ids
 };

@@ -20,7 +20,10 @@
  * harmony. No content heuristics (no notes, no duration, no density).
  * D-405 §6 adds the Spanish names the real project uses: `principal` is lead,
  * `armonia`/`harmonia` (with optional digits, `Armonia1`) and `coro` are
- * harmony.
+ * harmony. D-406 fixes the four names of the multi-guide project: `Harm 1`,
+ * `Harm 2`, `Low Harm` and `High Harm` are all `harmony`; the 1/2 and
+ * low/high distinction is carried by the TRACK NAME (a row is one track), not
+ * by a new role, so the vocabulary stays the five values above.
  *
  * Colour (D-401 §5, changed in D-405 §5): the ARA track colour is only
  * available for tracks the ARA document sees (a MIDI origin track usually is
@@ -30,9 +33,26 @@
  * colliding by FNV. The legacy `colourForSourceId` is kept for old callers and
  * tests; it picks a palette slot from a hash and is not what the store
  * publishes any more.
+ *
+ * ORIGIN (V7, D-406): where the guide was published from. One track has one
+ * guide; when two origins name the same track, the store publishes the one
+ * with the highest precedence (companion > reaper > file) and hides the other.
  */
 namespace midiGuideSource
 {
+// V7/D-406: who published the guide. The integer values ARE the precedence.
+enum class SourceOrigin
+{
+    companion = 3, // the TuneX companion plug-in (`companion:` / kind)
+    reaper = 2,    // the ReaScript, or any `reaper:` live id
+    file = 1       // a .mid import or an old per-project cache
+};
+
+// By `kind` first (it survives a sidecar round trip) and by id prefix second.
+SourceOrigin originOf(const GuideSource &guide);
+int precedenceRank(const GuideSource &guide);     // 3 | 2 | 1
+juce::String originName(SourceOrigin origin);     // "companion" | "reaper" | "file"
+
 // "lead" | "harmony" | "double" | "adlib" | "otra" (D-401 §4, D-405 §6).
 juce::String roleForName(const juce::String &sourceName);
 

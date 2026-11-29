@@ -43,6 +43,41 @@ bool isLiveManagedEntry(const std::shared_ptr<const GuideSource>& guide,
         return false;
     return guide->kind == "reascript" || guide->kind == "companion";
 }
+
+// V7/D-406: a pre-V7 id (`reaper:<GUID>:<take>`, and the older positional one)
+// names ONE item; `reaper:<GUID>` names the track. The store treats the first
+// as superseded by the second of the same GUID.
+bool isPerItemReaperId(const juce::String& id)
+{
+    return id.startsWith("reaper:") &&
+           midiGuideLive::trackGuidOfReaperSourceId(id).isNotEmpty() &&
+           !midiGuideLive::isTrackLevelReaperSourceId(id);
+}
+
+// V7/D-406: the key that says "same source track" across origins. The origin
+// track NAME is the strong identity (`name:<track>`, the same shape the owner
+// bucket uses), because every origin writes it. Without a name, the GUID of a
+// `reaper:`/`companion:` id still names the track; a `file:<hash>` id does not
+// (each file has its own hash), so such a guide has no strong identity and
+// keeps its own row: hiding it would drop its notes for a guess.
+juce::String trackGroupKeyFor(const GuideSource& guide)
+{
+    auto key = midiGuideSource::trackKeyFor(guide);
+    if (key.isNotEmpty())
+        return key;
+
+    const juce::String id(guide.id);
+    const int colon = id.indexOfChar(':');
+    if (colon <= 0)
+        return {};
+    const auto prefix = id.substring(0, colon);
+    if (prefix != "reaper" && prefix != "companion")
+        return {};
+    const auto rest = id.substring(colon + 1);
+    const int second = rest.indexOfChar(':');
+    const auto guid = (second > 0 ? rest.substring(0, second) : rest).trim();
+    return guid.isEmpty() ? juce::String() : prefix + ":" + guid;
+}
 } // namespace
 
 int DocumentMidiGuides::indexOf(const std::string& guideId) const
@@ -191,16 +226,78 @@ DocumentMidiGuideStore::unionEntries() const
             }
         }
     }
-    return out;
+
+    return oneRowPerTrack(std::move(out));
+}
+
+std::vector<DocumentMidiGuideStore::UnionEntry>
+DocumentMidiGuideStore::oneRowPerTrack(std::vector<UnionEntry> out) const
+{
+    // V7/D-406: a row is a SOURCE TRACK, not a guide. Group the union by the
+    // stable identity of the source track and keep, per group:
+    //  - the highest origin precedence (companion > reaper > file), and
+    //  - inside that origin, the TRACK-level id over any pre-V7 per-item id.
+    // When no track-level id exists the per-item guides all stay: they are the
+    // pre-V7 world (the script was not re-run), and hiding one would silently
+    // drop its notes.
+    struct Group
+    {
+        int bestRank = 0;
+        int chosen = -1; // index in `out` of the track-level winner
+    };
+    std::map<juce::String, Group> groups;
+    for (std::size_t i = 0; i < out.size(); ++i)
+    {
+        const auto& guide = *out[i].entry->guide;
+        const auto identity = trackGroupKeyFor(guide);
+        if (identity.isEmpty())
+            continue; // no strong identity: its own row
+        const int rank = midiGuideSource::precedenceRank(guide);
+        const bool trackLevel = !isPerItemReaperId(juce::String(guide.id));
+
+        auto& group = groups[identity];
+        if (rank > group.bestRank)
+        {
+            group.bestRank = rank;
+            group.chosen = trackLevel ? static_cast<int>(i) : -1;
+            continue;
+        }
+        if (rank != group.bestRank)
+            continue;
+        if (trackLevel && group.chosen < 0)
+            group.chosen = static_cast<int>(i);
+    }
+
+    std::vector<UnionEntry> filtered;
+    filtered.reserve(out.size());
+    for (std::size_t i = 0; i < out.size(); ++i)
+    {
+        const auto& guide = *out[i].entry->guide;
+        const auto identity = trackGroupKeyFor(guide);
+        if (identity.isEmpty())
+        {
+            filtered.push_back(out[i]);
+            continue;
+        }
+        const auto found = groups.find(identity);
+        if (found == groups.end())
+        {
+            filtered.push_back(out[i]);
+            continue;
+        }
+        const auto& group = found->second;
+        if (midiGuideSource::precedenceRank(guide) != group.bestRank)
+            continue; // another origin of the same track wins
+        if (group.chosen >= 0 && group.chosen != static_cast<int>(i))
+            continue; // a track-level guide of this track is the row
+        filtered.push_back(out[i]);
+    }
+    return filtered;
 }
 
 int DocumentMidiGuideStore::size() const
 {
-    std::set<std::string> ids;
-    for (const auto& item : buckets)
-        for (const auto& entry : item.second.entries)
-            ids.insert(entry.guide->id);
-    return static_cast<int>(ids.size());
+    return static_cast<int>(unionEntries().size());
 }
 
 bool DocumentMidiGuideStore::bindTrack(const juce::String& newTrackKey)
@@ -457,10 +554,12 @@ bool DocumentMidiGuideStore::syncLive(
 {
     // Rebuilt by every scan: what THIS scan had to move out of a foreign bucket.
     prunedLiveIds.clear();
+    supersededLiveIds.clear();
 
     bool changed = false;
     std::vector<juce::String> touched;
     std::map<juce::String, std::vector<std::string>> seenByKey;
+    std::set<juce::String> trackLevelGuids;
 
     const auto touch = [&touched](const juce::String& key)
     {
@@ -498,6 +597,40 @@ bool DocumentMidiGuideStore::syncLive(
 
         if (pruneLiveCopies(key, live.id, touched))
             changed = true;
+
+        // V7/D-406: this track also published its TRACK-level guide, so the
+        // per-item ids of the same GUID (pre-V7 files, or a sidecar written by
+        // an older build) are the same source track and must not survive as
+        // their own row.
+        if (midiGuideLive::isTrackLevelReaperSourceId(juce::String(live.id)))
+            trackLevelGuids.insert(
+                midiGuideLive::trackGuidOfReaperSourceId(juce::String(live.id)));
+    }
+
+    if (!trackLevelGuids.empty())
+    {
+        for (auto& item : buckets)
+        {
+            auto& entries = item.second.entries;
+            for (int i = static_cast<int>(entries.size()) - 1; i >= 0; --i)
+            {
+                const auto& entry = entries[static_cast<std::size_t>(i)];
+                const juce::String id(entry.guide->id);
+                if (!isPerItemReaperId(id) ||
+                    !isLiveManagedEntry(entry.guide, entry.origin))
+                    continue;
+                if (trackLevelGuids.count(
+                        midiGuideLive::trackGuidOfReaperSourceId(id)) == 0)
+                    continue;
+                supersededLiveIds.push_back(entry.guide->id);
+                entries.erase(
+                    entries.begin() +
+                    static_cast<std::vector<Entry>::difference_type>(i));
+                markDirty();
+                changed = true;
+                touch(item.first);
+            }
+        }
     }
 
     if (authoritative)
@@ -748,6 +881,10 @@ const DocumentMidiGuidesPtr& DocumentMidiGuideStore::publish()
         ref.trackKey = *united.trackKey;
         ref.trackName = juce::String(entry.guide->trackName);
         ref.role = midiGuideSource::roleFor(*entry.guide);
+        // V7/D-406: which origin published the row. `origin` above stays the
+        // storage provenance ("live"/"document"/...) it always was.
+        ref.sourceOrigin = midiGuideSource::originName(
+            midiGuideSource::originOf(*entry.guide));
         ref.colour = midiGuideSource::colourForRank(
             rankByIdentity[midiGuideSource::identityFor(*entry.guide)]);
         ref.visible = entry.guide->visible;

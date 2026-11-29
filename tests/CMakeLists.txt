@@ -353,6 +353,18 @@ target_link_libraries(MidiGuideLayersTests PRIVATE pitchnet_ui)
 target_compile_features(MidiGuideLayersTests PRIVATE cxx_std_17)
 add_test(NAME MidiGuideLayersTests COMMAND MidiGuideLayersTests)
 
+# V7 (guia por pista, D-406): la unidad es la PISTA. Agregacion de items con
+# hueco, item partido, duplicado exacto, muteados, retiro del id viejo por item,
+# id sin posicion, nombres reales de las armonias y precedencia por origen
+# (companion > reaper > file) con `sourceOrigin` publicado. El .lua se revisa
+# como contrato estatico: no usa el item seleccionado.
+add_executable(MidiGuideTrackSourceTests MidiGuideTrackSourceTests.cpp)
+target_link_libraries(MidiGuideTrackSourceTests PRIVATE pitchnet_core)
+target_compile_features(MidiGuideTrackSourceTests PRIVATE cxx_std_17)
+target_compile_definitions(MidiGuideTrackSourceTests PRIVATE
+    TUNEX_REPO_DIR="${CMAKE_SOURCE_DIR}")
+add_test(NAME MidiGuideTrackSourceTests COMMAND MidiGuideTrackSourceTests)
+
 # N12 (D-354): la tira de overview es estado de vista; cambiar de item no la
 # toca, el toggle del usuario si, y el campo del JSON sigue por compatibilidad.
 add_executable(OverviewIndependenceTests OverviewIndependenceTests.cpp)

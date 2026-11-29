@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <set>
 
 namespace midiGuideLive
 {
@@ -59,6 +60,11 @@ juce::String contentHash(const GuideSource& guide)
 juce::String stableSourceId(const juce::String& trackGuid,
                             const juce::String& takeKey)
 {
+    // V7/D-406: no take key means the guide of the whole TRACK. That is the
+    // canonical live id now; the three-field form is only read.
+    if (takeKey.trim().isEmpty())
+        return "reaper:" + trackGuid.trim();
+
     juce::String take = takeKey.trim();
     if (take.isEmpty())
         take = "midi";
@@ -66,6 +72,26 @@ juce::String stableSourceId(const juce::String& trackGuid,
     // positional one (isLegacyReaperSourceId). The ReaScript does the same.
     take = take.replaceCharacter(':', '_');
     return "reaper:" + trackGuid.trim() + ":" + take;
+}
+
+juce::String trackGuidOfReaperSourceId(const juce::String& sourceId)
+{
+    if (!sourceId.startsWith("reaper:"))
+        return {};
+    const int start = 7; // after "reaper:"
+    const int end = sourceId.indexOfChar(start, ':');
+    const juce::String guid =
+        end < 0 ? sourceId.substring(start) : sourceId.substring(start, end);
+    // A guid never travels with spaces and is never empty: `reaper:` and
+    // `reaper::take` are not live ids of a track.
+    return guid.trim().isEmpty() ? juce::String() : guid.trim();
+}
+
+bool isTrackLevelReaperSourceId(const juce::String& sourceId)
+{
+    if (trackGuidOfReaperSourceId(sourceId).isEmpty())
+        return false;
+    return sourceId.indexOfChar(7, ':') < 0;
 }
 
 bool isLegacyReaperSourceId(const juce::String& sourceId)
@@ -232,6 +258,34 @@ LiveDirectoryScanner::scan(const juce::File& directory)
                 source; // one guide per identity
         else
             result.guides.push_back(source);
+    }
+
+    // V7/D-406: the unit is the track. When the track-level guide of a GUID is
+    // present, any per-item id of that same GUID is the same source track and
+    // cannot become a second row (a project whose script was run before V7, or
+    // a stale file the cleanup could not remove).
+    std::set<juce::String> trackLevelGuids;
+    for (const auto& guide : result.guides)
+        if (isTrackLevelReaperSourceId(juce::String(guide.id)))
+            trackLevelGuids.insert(
+                trackGuidOfReaperSourceId(juce::String(guide.id)));
+    if (!trackLevelGuids.empty())
+    {
+        std::vector<GuideSource> kept;
+        kept.reserve(result.guides.size());
+        for (auto& guide : result.guides)
+        {
+            const auto guid = trackGuidOfReaperSourceId(juce::String(guide.id));
+            if (!guid.isEmpty() &&
+                !isTrackLevelReaperSourceId(juce::String(guide.id)) &&
+                trackLevelGuids.count(guid) > 0)
+            {
+                ++result.superseded;
+                continue;
+            }
+            kept.push_back(std::move(guide));
+        }
+        result.guides.swap(kept);
     }
 
     // Drop cached sources whose file is gone, so the memory of the scanner

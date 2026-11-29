@@ -87,18 +87,56 @@ juce::uint32 fnv1a32(const juce::String &text)
     return hash;
 }
 
-// `reaper:<trackGUID>` when the id has the R10 shape; empty otherwise.
+// `reaper:<trackGUID>` of the id, for the R10 three-field shape and for the
+// V7 two-field one; empty otherwise.
 juce::String trackIdentityOfSourceId(const juce::String &sourceId)
 {
     if (!sourceId.startsWith("reaper:"))
         return {};
     const int second = sourceId.indexOfChar(7, ':'); // after "reaper:"
+    if (second < 0)
+    {
+        // V7/D-406: `reaper:<GUID>` is already the track and the whole id.
+        return sourceId.length() > 7 ? sourceId.trim() : juce::String();
+    }
     if (second <= 7)
         return {};
     return sourceId.substring(0, second);
 }
 } // namespace
 
+midiGuideSource::SourceOrigin
+midiGuideSource::originOf(const GuideSource &guide)
+{
+    const juce::String kind(guide.kind);
+    const juce::String id(guide.id);
+    // `kind` survives the sidecar; the id prefix is what a live JSON carries
+    // even when an old writer left `kind` empty.
+    if (kind == "companion" || id.startsWith("companion:"))
+        return SourceOrigin::companion;
+    if (kind == "reascript" || id.startsWith("reaper:"))
+        return SourceOrigin::reaper;
+    return SourceOrigin::file;
+}
+
+int midiGuideSource::precedenceRank(const GuideSource &guide)
+{
+    return static_cast<int>(originOf(guide));
+}
+
+juce::String midiGuideSource::originName(SourceOrigin origin)
+{
+    switch (origin)
+    {
+    case SourceOrigin::companion:
+        return "companion";
+    case SourceOrigin::reaper:
+        return "reaper";
+    case SourceOrigin::file:
+        break;
+    }
+    return "file";
+}
 juce::StringArray palette()
 {
     juce::StringArray colours;

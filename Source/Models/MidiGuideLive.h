@@ -19,12 +19,16 @@
  *
  *  - IDENTITY. Before R10 the id was `reaper:<track GUID>:<item position>:
  *    <take>`, so moving the item produced a NEW id and the re-run left the old
- *    guide alive next to the new one (two guides for one track). The identity
- *    is now `reaper:<track GUID>:<take>`: the position is gone, and the take
- *    key (the take name, which REAPER keeps across a move and a split) names
- *    the logical source inside the track. Old positional ids are not adopted:
- *    they are recognised (isLegacyReaperSourceId) and ignored, so a stale file
- *    cannot resurrect a duplicate even when the script was not re-run.
+ *    guide alive next to the new one (two guides for one track). R10 dropped
+ *    the position but kept the take: `reaper:<track GUID>:<take>`, still one
+ *    guide per ITEM, so an author who split a guide into spaced items got one
+ *    row per item. V7 (D-406) closes that: the unit is the TRACK, and the id
+ *    is `reaper:<track GUID>` (two fields), one file per track, every MIDI
+ *    item of the track folded into the same note list. The old three-field
+ *    ids are still READ (a project whose script was not re-run keeps its
+ *    guide, no content is lost) and the scanner drops them as soon as the
+ *    track-level id of the same GUID is present. Pre-R10 positional ids are
+ *    still recognised (isLegacyReaperSourceId) and ignored.
  *
  *  - CHANGE. The sync compares a CONTENT HASH (start, end, pitch, velocity of
  *    every note), never the note count: moving a note without changing how
@@ -49,11 +53,21 @@ namespace midiGuideLive
 // with `Principal`/`Armonia1` renamed in the real project.
 juce::String contentHash(const GuideSource& guide);
 
-// Canonical live id: no position, no timestamp. `takeKey` is the take name
-// (or "midi" when it is empty); ':' is replaced so the three-field shape of the
-// id survives any take name. ReaScript mirrors this format exactly.
+// Canonical live id: no position, no timestamp. An empty `takeKey` is the
+// TRACK guide (`reaper:<GUID>`, V7/D-406); any other value is the pre-V7
+// per-item id (`reaper:<GUID>:<take>`), still recognised for compatibility.
+// `takeKey` is the take name (or "midi" when it is empty); ':' is replaced so
+// the field shape of the id survives any take name. ReaScript mirrors this.
 juce::String stableSourceId(const juce::String& trackGuid,
-                            const juce::String& takeKey);
+                            const juce::String& takeKey = {});
+
+// True for the two-field TRACK id `reaper:<GUID>` (V7/D-406).
+bool isTrackLevelReaperSourceId(const juce::String& sourceId);
+
+// The `<GUID>` of either reaper shape (track-level or per-item); empty when the
+// id is not a reaper live id. It is the group key of the per-track precedence:
+// two ids with the same GUID are the same source track.
+juce::String trackGuidOfReaperSourceId(const juce::String& sourceId);
 
 // True for the pre-R10 shape `reaper:<GUID>:<position>:<take>`, where the
 // third field is a number. Those files are ignored by the scanner.
@@ -101,6 +115,10 @@ public:
         std::vector<GuideSource> guides;
         int rejected = 0; // file present but unreadable/invalid
         int ignored = 0;  // pre-R10 positional id
+        // V7/D-406: per-item ids dropped because the same track also has its
+        // track-level guide. They are not deleted here (the file is the
+        // user's); they simply cannot become a second row.
+        int superseded = 0;
         int reRead = 0;   // files parsed this scan
         int reused = 0;   // files served from the mtime+size cache
     };
