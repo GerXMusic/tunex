@@ -820,8 +820,17 @@ void VariAudioInspector::layoutContent(int width)
     variAudioCardBounds = area.removeFromTop(kVariAudioCardHeight);
     auto card = variAudioCardBounds.reduced(kInnerPadX, kInnerPadY);
 
-    // 2026-11-28: sin cabecera ni filas de motor/imán; la tarjeta arranca en
-    // la selección y sigue con las acciones de nota.
+    // 2026-11-28: sin cabecera ni filas de motor/imán; los macros van al tope
+    // y después siguen la selección y las acciones de nota.
+    macrosCardBounds = card.removeFromTop(kMacrosCardHeight);
+    auto macroArea = macrosCardBounds.reduced(0, 2);
+    correctPitchButton.setBounds(macroArea.removeFromTop(kMacroRowHeight));
+    macroArea.removeFromTop(4);
+    quantizeButton.setBounds(macroArea.removeFromTop(kMacroRowHeight));
+    macroArea.removeFromTop(4);
+    levelingButton.setBounds(macroArea.removeFromTop(kMacroRowHeight));
+    card.removeFromTop(kRowGap);
+
     targetLabel.setBounds(card.removeFromTop(kTargetLabelHeight));
 
     auto actionRow = card.removeFromTop(kActionRowHeight);
@@ -846,15 +855,6 @@ void VariAudioInspector::layoutContent(int width)
     auto placeholderArea = placeholdersBox.reduced(0, 2);
     for (auto& row : placeholderRows)
         row->setBounds(placeholderArea.removeFromTop(kPlaceholderRowHeight));
-
-    card.removeFromTop(kRowGap);
-    macrosCardBounds = card.removeFromTop(kMacrosCardHeight);
-    auto macroArea = macrosCardBounds.reduced(0, 2);
-    correctPitchButton.setBounds(macroArea.removeFromTop(kMacroRowHeight));
-    macroArea.removeFromTop(4);
-    quantizeButton.setBounds(macroArea.removeFromTop(kMacroRowHeight));
-    macroArea.removeFromTop(4);
-    levelingButton.setBounds(macroArea.removeFromTop(kMacroRowHeight));
 
     content.repaint();
 }

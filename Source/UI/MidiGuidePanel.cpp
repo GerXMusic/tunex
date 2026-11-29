@@ -42,8 +42,8 @@ MidiGuidePanel::MidiGuidePanel()
         setGhostsVisible(next);
         if (onGhostsToggled)
             onGhostsToggled(next);
-        if (next && onRevealRequested)
-            onRevealRequested();
+        // 2026-11-28: mostrar/ocultar la guia no mueve la vista; el scroll
+        // solo ocurre si el usuario lo pide explicitamente.
     };
     revealButton.setEnabled(false);
     addAndMakeVisible(revealButton);
