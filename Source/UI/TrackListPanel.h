@@ -3,33 +3,31 @@
 #include "../JuceHeader.h"
 #include "../App/Interfaces/IMainView.h"
 #include "Workspace/PanelContent.h"
-#include "Components/StyledWidgets.h"
+#include "LayerRowList.h"
 #include "../Utils/Core/Localization.h"
-#include "Buttons.h"
-#include <memory>
 #include <functional>
 #include <vector>
 
 /**
- * Content of the left side panel: every track (ARA region sequence) that has
- * PitchNet on it, one rounded row per track.
+ * Instances section of the layers panel (V6/D-407): every TuneX instance - an
+ * ARA track that has PitchNet on it - one row per track.
  *
- * The active track - the one whose region the canvas is showing - is drawn
- * filled with a solid border and its name in the track colour. The others keep
- * a border in their own track colour at reduced alpha and a muted name.
+ * The row is the shared LayerRowList row: colour swatch + TRACK NAME + eye, so
+ * it reads the same as the MIDI-guide rows. The active track - the one whose
+ * region the canvas is showing - is the selected row and its eye is lit but
+ * inert (the canvas cannot be hidden). On any other row the eye is the old pin:
+ * painted, it means "draw this track's notes on the canvas as a reference".
  *
- * Each inactive row has a pin toggle; a pinned track's notes are drawn on the
- * canvas. The active track's pin is always off and disabled.
- *
- * Below the rows, a "Use DAW Track Color" switch. Off - or when the DAW sent
- * no colour - rows use the default colour instead.
+ * The colour comes from the "Use DAW Track Color" switch (which lives in
+ * LayersPanel): on, the DAW's track colour; off, the neutral colour the canvas
+ * uses for pinned notes, so swatch and canvas cannot disagree.
  */
 class TrackListPanel : public juce::Component,
-                       public PanelContent,
-                       private juce::Button::Listener
+                       public PanelContent
 {
 public:
     TrackListPanel();
+    ~TrackListPanel() override = default;
 
     void setTracks(const std::vector<MainViewTrackEntry>& tracks,
                    const juce::String& activeKey);
@@ -38,55 +36,37 @@ public:
     bool getUseDawTrackColour() const { return useDawTrackColour; }
 
     int getPreferredHeight() const override;
-    void paint(juce::Graphics& g) override;
     void resized() override;
-    void mouseMove(const juce::MouseEvent& e) override;
-    void mouseExit(const juce::MouseEvent& e) override;
-    void mouseUp(const juce::MouseEvent& e) override;
+
+    // Row access for the panel and for the tests (no mouse needed).
+    int getRowCount() const { return list.getRowCount(); }
+    const std::vector<LayerRow>& getRows() const { return list.getRows(); }
+    juce::Rectangle<int> getRowBounds(int index) const;
+    juce::Rectangle<int> getEyeBounds(int index) const;
+    bool handleRowClickAt(juce::Point<int> position);
 
     /** Fired with a track key when the user clicks an inactive track. */
     std::function<void(const juce::String&)> onTrackSelected;
 
-    /** Fired with a track key and the new state when a pin is toggled. */
+    /** Fired with a track key and the new state when an eye is toggled. */
     std::function<void(const juce::String&, bool)> onTrackPinChanged;
 
-    /** Fired when the user flips the "Use DAW Track Color" switch. */
-    std::function<void(bool)> onUseDawTrackColourChanged;
-
     /** Fired when the number of rows changes, so the panel can re-measure. */
-    std::function<void()> onPreferredHeightChanged;
-
-    static constexpr int rowHeight = 40;
-    static constexpr int rowGap = 10;
-    static constexpr int switchGap = 6;       // rows -> switch
-    static constexpr int switchRowHeight = 34; // fits a two-line label
-    static constexpr int switchWidth = 40;    // the toggle's switch area
-    static constexpr int switchLabelX = 35;   // label start, from the content edge
-    static constexpr int pinButtonWidth = 20;
-    static constexpr int pinButtonHeight = 24;
-    static constexpr int pinRightInset = 8;  // pin button -> row's right edge
+    std::function<void()> onRowCountChanged;
 
 private:
-    /** Index of the row under a point, or -1 (gaps between rows count as none). */
-    int rowAt(juce::Point<int> position) const;
-    int rowsHeight() const;
-    juce::Rectangle<int> switchRowBounds() const;
-    juce::Rectangle<int> switchLabelBounds() const;
+    void publishRows();
     juce::Colour colourFor(const MainViewTrackEntry& track) const;
-    void buttonClicked(juce::Button* button) override;
-    void refreshLocalisedText();
-    void rebuildPinButtons();
-    void updatePinButtons();
-    void layoutPinButtons();
 
     std::vector<MainViewTrackEntry> tracks;
     juce::String activeKey;
     bool useDawTrackColour = true;
-    StyledToggleButton useDawColourToggle;
-    juce::Image pinImage;
-    std::vector<std::unique_ptr<ToggleButton>> pinButtons; // one per row
+    LayerRowList list;
 
-    LocalisationWatcher languageWatcher{[this] { refreshLocalisedText(); }};
+    LocalisationWatcher languageWatcher{[this] {
+        list.setEmptyText(TR("panel.no_tracks"));
+        repaint();
+    }};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(TrackListPanel)
 };

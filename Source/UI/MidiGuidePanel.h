@@ -3,6 +3,7 @@
 #include "../JuceHeader.h"
 #include "../Utils/Core/Localization.h"
 #include "../Utils/UI/Theme.h"
+#include "LayerRowList.h"
 #include <functional>
 #include <vector>
 
@@ -20,15 +21,21 @@
  * the read-only reason is kept in applyDisabledReason so a test can read it
  * without a tooltip window. Selection, import and the "Show guide" toggle keep
  * their V4c behaviour.
+ *
+ * V6 (D-407): the rows are the shared LayerRowList, the same one the instances
+ * section uses: swatch + TRACK NAME + eye. The old label (take name, a
+ * mis-encoded separator glyph and the note count) and the role tag next to the
+ * eye are gone. This class keeps the guide-only actions and the read-only
+ * reason; the section title and the colour switch belong to LayersPanel.
  */
 class MidiGuidePanel : public juce::Component
 {
 public:
     struct Row
     {
-        juce::String label;
+        juce::String label; // the track name: the only text the row draws
         juce::String id;
-        juce::String role; // lead | harmony | double | adlib | otra
+        juce::String role; // lead | harmony | double | adlib | otra (not drawn since V6)
         juce::Colour colour = juce::Colour(0xFF35C4CF);
         bool visible = true;
         bool host = true; // the bound track owns it: apply/remove allowed
@@ -39,7 +46,6 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
-    void mouseDown(const juce::MouseEvent& e) override;
     void refreshLocalisedText();
 
     // Labels in row order; ids are kept for the caller's bookkeeping. Kept as
@@ -63,11 +69,13 @@ public:
     bool isApplyEnabled() const { return applyButton.isEnabled(); }
     juce::String getApplyDisabledReason() const { return applyDisabledReason; }
 
-    // Geometry shared with mouseDown, exposed so the row/eye hit-test can be
+    // Geometry shared with the row list, exposed so the row/eye hit-test can be
     // checked without a mouse.
     juce::Rectangle<int> getRowBounds(int index) const;
     juce::Rectangle<int> getEyeBounds(int index) const;
     bool handleRowClickAt(juce::Point<int> position);
+    /** Bounds of the visible row list; empty when no row is shown. */
+    juce::Rectangle<int> getListBounds() const { return listBounds; }
 
     std::function<void()> onImportRequested;
     std::function<void()> onApplyRequested;
@@ -81,7 +89,7 @@ public:
 
 private:
     void updateApplyState();
-    static juce::String roleLabel(const juce::String& role);
+    void publishRowsToTheList();
 
     juce::TextButton importButton;
     juce::TextButton applyButton;
@@ -96,6 +104,7 @@ private:
     int selected = -1;
     juce::String applyDisabledReason;
     juce::Rectangle<int> listBounds;
+    LayerRowList rowList;
     juce::Label status;
     juce::Label details;
 

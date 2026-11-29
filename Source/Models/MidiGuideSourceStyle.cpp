@@ -207,6 +207,19 @@ juce::String colourForRank(int rank)
     return kPalette[index < 0 ? index + kPaletteSize : index];
 }
 
+juce::String colourForRow(bool useDawTrackColour, const juce::String &dawColour,
+                          const juce::String &localColour)
+{
+    if (!useDawTrackColour)
+        return localColour;
+    auto daw = dawColour.trim();
+    if (daw.isEmpty())
+        return localColour;
+    if (!daw.startsWithChar('#'))
+        daw = "#" + daw;
+    return daw;
+}
+
 juce::String colourForSourceId(const juce::String &sourceId,
                                const juce::String &fallbackName)
 {

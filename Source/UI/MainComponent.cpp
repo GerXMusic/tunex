@@ -859,7 +859,10 @@ void MainComponent::handleMcpShowRailPanel(McpCommandContext &ctx)
   auto &request = ctx.request;
   auto *response = &ctx.response;
 
-  const auto panelId = request.getProperty("panel", "midi").toString();
+  // V6/D-407: one panel; the old ids "midi" and "tracks" are aliases.
+  juce::String panelId = request.getProperty("panel", "layers").toString();
+  if (panelId == "midi" || panelId == "tracks")
+    panelId = "layers";
   workspace.showRailPanel(panelId, true);
   response->setProperty("ok", true);
 }
@@ -2413,11 +2416,8 @@ void MainComponent::triggerResynthesis()
 
 void MainComponent::setTrackViewModeAvailable(bool available) {
   toolbar.setTrackViewAvailable(available);
-  // The left rail's Tracks drawer is ARA only, like the Clip / Track toggle.
+  // V6/D-407: the layers drawer exists in every mode; its toolbar toggle is ARA-only.
   toolbar.setLeftPanelAvailable(available);
-  workspace.setRailPanelAvailable("tracks", available);
-  if (!available && workspace.isRailPanelVisible("tracks"))
-    workspace.showRailPanel("tracks", false);
   pianoRollView.setTrackViewModeAvailable(available);
   const bool track = available && settingsManager != nullptr &&
                      settingsManager->getTrackViewMode();

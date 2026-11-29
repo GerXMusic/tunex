@@ -418,7 +418,7 @@ void ToolbarComponent::refreshLocalisedText()
     stopButton.setTooltip(TR("toolbar.stop"));
     loopButton.setTooltip(TR("toolbar.loop"));
     parametersButton.setTooltip(TR("panel.parameters"));
-    leftPanelButton.setTooltip(TR("panel.tracks"));
+    leftPanelButton.setTooltip(TR("panel.layers"));
     refreshTrackViewTooltip();
 #ifdef JUCE_MAC
     undoButton.setTooltip(TR("command.undo") + " (\u2318Z)");

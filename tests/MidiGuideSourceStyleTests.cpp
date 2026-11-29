@@ -210,6 +210,24 @@ void testColourHandlesOddIds()
     CHECK(colours.contains(midiGuideSource::colourForSourceId("")));
     std::printf("colour: ids raros no rompen la paleta\n");
 }
+
+// V6/D-407: la regla unica del switch de color, compartida por las dos
+// secciones del panel de capas. Con el switch apagado manda el color local
+// (paleta por orden en las guias; neutro en las instancias); encendido manda el
+// color de la pista del DAW cuando lo hay; sin color del DAW no se inventa uno.
+void testColourForRowSwitch()
+{
+    const auto local = midiGuideSource::colourForRank(2);
+    CHECK(midiGuideSource::colourForRow(false, "#A37EFF", local) == local);
+    CHECK(midiGuideSource::colourForRow(false, {}, local) == local);
+    // Encendido con color del DAW (con y sin '#'): gana el del DAW.
+    CHECK(midiGuideSource::colourForRow(true, "#A37EFF", local) == "#A37EFF");
+    CHECK(midiGuideSource::colourForRow(true, "57B7FF", local) == "#57B7FF");
+    // Encendido sin color del DAW: se queda el color local, no uno inventado.
+    CHECK(midiGuideSource::colourForRow(true, {}, local) == local);
+    CHECK(midiGuideSource::colourForRow(true, "   ", local) == local);
+    std::printf("colour: el switch manda y sin color del DAW no hay color\n");
+}
 } // namespace
 
 int main()
@@ -222,6 +240,7 @@ int main()
     testColourIsDeterministicPerTrack();
     testColourByStableRank();
     testColourHandlesOddIds();
+    testColourForRowSwitch();
 
     std::printf("MidiGuideSourceStyleTests: all checks passed\n");
     return 0;

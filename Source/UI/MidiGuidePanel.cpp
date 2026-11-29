@@ -1,11 +1,6 @@
 #include "MidiGuidePanel.h"
 #include "Components/AppFont.h"
 
-namespace
-{
-constexpr int kRowHeight = 30;
-} // namespace
-
 MidiGuidePanel::MidiGuidePanel()
 {
     importButton.setButtonText(TR("midi.import"));
@@ -53,6 +48,26 @@ MidiGuidePanel::MidiGuidePanel()
     revealButton.setEnabled(false);
     addAndMakeVisible(revealButton);
 
+    // V6/D-407: the rows are the shared list; this panel only feeds it.
+    rowList.setEmptyText(TR("midi.empty"));
+    rowList.onRowSelected = [this](int index)
+    {
+        selected = index;
+        updateApplyState();
+        repaint();
+        if (onSelectionChanged)
+            onSelectionChanged(selected);
+    };
+    rowList.onEyeToggled = [this](int index, bool visible)
+    {
+        if (index < 0 || index >= getRowCount())
+            return;
+        rows[static_cast<size_t>(index)].visible = visible;
+        if (onGuideVisibilityToggled)
+            onGuideVisibilityToggled(index, visible);
+    };
+    addAndMakeVisible(rowList);
+
     status.setFont(AppFont::getFont(12.5f));
     status.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
     status.setJustificationType(juce::Justification::topLeft);
@@ -72,6 +87,7 @@ void MidiGuidePanel::refreshLocalisedText()
     applyButton.setButtonText(TR("midi.apply"));
     removeButton.setButtonText(TR("midi.remove"));
     revealButton.setButtonText(guidesVisible ? TR("midi.hide") : TR("midi.reveal"));
+    rowList.setEmptyText(TR("midi.empty"));
     // The read-only reason is user-visible text too; rebuild it in the new
     // language and re-apply it to the buttons.
     updateApplyState();
@@ -98,8 +114,26 @@ void MidiGuidePanel::setRows(const std::vector<Row>& newRows, int selectedIndex)
     rows = newRows;
     selected = juce::jlimit(-1, juce::jmax(-1, getRowCount() - 1), selectedIndex);
     revealButton.setEnabled(selected >= 0);
+    publishRowsToTheList();
     updateApplyState();
     repaint();
+}
+
+void MidiGuidePanel::publishRowsToTheList()
+{
+    std::vector<LayerRow> items;
+    items.reserve(rows.size());
+    for (const auto& row : rows)
+    {
+        LayerRow item;
+        item.id = row.id;
+        item.label = row.label;
+        item.colour = row.colour;
+        item.visible = row.visible;
+        items.push_back(std::move(item));
+    }
+    rowList.setRows(std::move(items));
+    rowList.setSelectedIndex(selected);
 }
 
 bool MidiGuidePanel::isRowVisible(int index) const
@@ -129,21 +163,6 @@ void MidiGuidePanel::setApplyEnabled(bool enabled)
     updateApplyState();
 }
 
-juce::String MidiGuidePanel::roleLabel(const juce::String& role)
-{
-    if (role == "lead")
-        return TR("midi.role.lead");
-    if (role == "harmony")
-        return TR("midi.role.harmony");
-    if (role == "double")
-        return TR("midi.role.double");
-    if (role == "adlib")
-        return TR("midi.role.adlib");
-    if (role == "otra")
-        return TR("midi.role.other");
-    return role;
-}
-
 void MidiGuidePanel::updateApplyState()
 {
     // D-401 §7: only the owner's row may be applied or removed. The reason is
@@ -161,133 +180,24 @@ void MidiGuidePanel::updateApplyState()
 
 juce::Rectangle<int> MidiGuidePanel::getRowBounds(int index) const
 {
-    return juce::Rectangle<int>(
-        listBounds.getX() + 4, listBounds.getY() + 4 + index * kRowHeight,
-        listBounds.getWidth() - 8, kRowHeight - 2);
+    return rowList.getRowBounds(index).translated(rowList.getX(),
+                                                  rowList.getY());
 }
 
 juce::Rectangle<int> MidiGuidePanel::getEyeBounds(int index) const
 {
-    auto row = getRowBounds(index);
-    return row.removeFromRight(26).reduced(2, 4);
+    return rowList.getEyeBounds(index).translated(rowList.getX(),
+                                                  rowList.getY());
 }
 
 bool MidiGuidePanel::handleRowClickAt(juce::Point<int> position)
 {
-    if (!listBounds.contains(position))
-        return false;
-    if (position.y < listBounds.getY() + 4)
-        return false;
-
-    const int index =
-        (position.y - listBounds.getY() - 4) / kRowHeight;
-    if (index < 0 || index >= getRowCount())
-        return false;
-    if (position.y > getRowBounds(index).getBottom())
-        return false;
-
-    if (getEyeBounds(index).contains(position))
-    {
-        // Per-source eye (D-401 §6): view state, no selection move.
-        rows[static_cast<size_t>(index)].visible =
-            !rows[static_cast<size_t>(index)].visible;
-        repaint();
-        if (onGuideVisibilityToggled)
-            onGuideVisibilityToggled(index,
-                                     rows[static_cast<size_t>(index)].visible);
-        return true;
-    }
-
-    if (index == selected)
-        return true;
-
-    selected = index;
-    updateApplyState();
-    repaint();
-    if (onSelectionChanged)
-        onSelectionChanged(selected);
-    return true;
+    return rowList.handleClickAt(position - rowList.getPosition());
 }
 
 void MidiGuidePanel::paint(juce::Graphics& g)
 {
     g.fillAll(APP_COLOR_DRAWER);
-
-    g.setColour(APP_COLOR_SURFACE);
-    g.fillRoundedRectangle(listBounds.toFloat(), 7.0f);
-    g.setColour(APP_COLOR_BORDER_SUBTLE);
-    g.drawRoundedRectangle(listBounds.toFloat().reduced(0.5f), 7.0f, 1.0f);
-
-    if (rows.empty())
-    {
-        g.setColour(APP_COLOR_TEXT_MUTED);
-        g.setFont(AppFont::getFont(13.0f));
-        g.drawFittedText(TR("midi.empty"), listBounds.reduced(14),
-                         juce::Justification::centred, 2);
-        return;
-    }
-
-    for (int i = 0; i < getRowCount(); ++i)
-    {
-        auto row = getRowBounds(i);
-        if (row.getBottom() > listBounds.getBottom())
-            break;
-        const auto& entry = rows[static_cast<size_t>(i)];
-        if (i == selected)
-        {
-            g.setColour(APP_COLOR_RAIL_ACTIVE);
-            g.fillRoundedRectangle(row.toFloat(), 5.0f);
-        }
-
-        // Colour swatch: the same colour the canvas paints this source with.
-        auto eyeArea = row.removeFromRight(26);
-        auto roleArea = row.removeFromRight(74);
-        auto swatchArea = row.removeFromLeft(14);
-        const auto swatch = juce::Rectangle<int>(
-            swatchArea.getX() + 4, row.getY() + 8, 4, row.getHeight() - 16);
-        g.setColour(entry.colour.withAlpha(entry.visible ? 0.95f : 0.30f));
-        g.fillRoundedRectangle(swatch.toFloat(), 2.0f);
-
-        g.setColour(i == selected ? APP_COLOR_PRIMARY_GLOW
-                                  : APP_COLOR_TEXT_PRIMARY);
-        g.setFont(AppFont::getFont(13.0f));
-        g.drawText(entry.label, row.withTrimmedLeft(6).withTrimmedRight(4),
-                   juce::Justification::centredLeft, true);
-
-        if (entry.role.isNotEmpty() && !roleArea.isEmpty())
-        {
-            g.setColour(entry.visible ? APP_COLOR_TEXT_MUTED
-                                      : APP_COLOR_TEXT_MUTED.withAlpha(0.45f));
-            g.setFont(AppFont::getFont(11.0f));
-            g.drawText(roleLabel(entry.role),
-                       roleArea.withTrimmedRight(6),
-                       juce::Justification::centredRight, false);
-        }
-
-        // Eye: filled while the source is visible, struck through while hidden.
-        const auto eye = eyeArea.reduced(2, 4).toFloat();
-        const auto eyeShape = eye.reduced(2.0f, 5.0f);
-        const auto eyeColour =
-            entry.colour.withAlpha(entry.visible ? 0.95f : 0.40f);
-        g.setColour(eyeColour);
-        g.drawEllipse(eyeShape, 1.2f);
-        if (entry.visible)
-        {
-            juce::Rectangle<float> pupil(4.0f, 4.0f);
-            pupil.setCentre(eyeShape.getCentre());
-            g.fillEllipse(pupil);
-        }
-        else
-        {
-            g.drawLine(eyeShape.getX(), eyeShape.getBottom(),
-                       eyeShape.getRight(), eyeShape.getY(), 1.2f);
-        }
-    }
-}
-
-void MidiGuidePanel::mouseDown(const juce::MouseEvent& e)
-{
-    handleRowClickAt(e.getPosition());
 }
 
 void MidiGuidePanel::resized()
@@ -309,4 +219,5 @@ void MidiGuidePanel::resized()
     details.setBounds(area.removeFromBottom(42));
     area.removeFromBottom(4);
     listBounds = area;
+    rowList.setBounds(listBounds);
 }

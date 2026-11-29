@@ -22,6 +22,7 @@
 #include "../Utils/Settings/SettingsManager.h"
 #include "ParameterPanel.h"
 #include "TrackListPanel.h"
+#include "LayersPanel.h"
 #include "EnginePanel.h"
 #include "MidiGuidePanel.h"
 #include "HarmonyPanel.h"
@@ -223,7 +224,7 @@ public:
     trackListPanel.onTrackPinChanged = std::move(callback);
   }
   bool getUseDawTrackColour() const override {
-    return trackListPanel.getUseDawTrackColour();
+    return layersPanel.getUseDawTrackColour();
   }
   void setOnTrackColourModeChanged(std::function<void()> callback) override {
     onTrackColourModeChanged = std::move(callback);
@@ -673,9 +674,12 @@ private:
   PianoRollWorkspaceView pianoRollView;
   VariAudioInspector variAudioInspector; // left column, VariAudio-style
   ParameterPanel parameterPanel;
-  TrackListPanel trackListPanel; // content of the left side panel
+  TrackListPanel trackListPanel; // layers panel, instances section
   EnginePanel enginePanel;       // rail drawer: project and block engine
-  MidiGuidePanel midiGuidePanel; // rail drawer: MIDI guides (placeholder)
+  MidiGuidePanel midiGuidePanel; // layers panel, MIDI guides section
+  // V6/D-407: the one layers drawer that hosts both sections above and the
+  // single colour switch. Declared after them so it is destroyed first.
+  LayersPanel layersPanel;
   HarmonyPanel railHarmonyPanel; // rail drawer: harmony macro
   EditorUiMode editorUiMode = EditorUiMode::Basic;
   void setEditorUiMode(EditorUiMode mode);

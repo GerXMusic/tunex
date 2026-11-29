@@ -353,6 +353,14 @@ target_link_libraries(MidiGuideLayersTests PRIVATE pitchnet_ui)
 target_compile_features(MidiGuideLayersTests PRIVATE cxx_std_17)
 add_test(NAME MidiGuideLayersTests COMMAND MidiGuideLayersTests)
 
+# V6 (panel de capas, D-407): un solo panel con instancias y guias, filas de
+# pista + ojo en las dos secciones y el switch de color unico que manda en las
+# dos (paleta por orden apagado, color de la pista del DAW encendido).
+add_executable(LayersPanelTests LayersPanelTests.cpp)
+target_link_libraries(LayersPanelTests PRIVATE pitchnet_ui)
+target_compile_features(LayersPanelTests PRIVATE cxx_std_17)
+add_test(NAME LayersPanelTests COMMAND LayersPanelTests)
+
 # V7 (guia por pista, D-406): la unidad es la PISTA. Agregacion de items con
 # hueco, item partido, duplicado exacto, muteados, retiro del id viejo por item,
 # id sin posicion, nombres reales de las armonias y precedencia por origen

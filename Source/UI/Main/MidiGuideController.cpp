@@ -312,9 +312,14 @@ void MidiGuideController::refreshMidiGuideUi()
     for (const auto &ref : owner.documentMidiGuides->guides)
     {
       MidiGuidePanel::Row row;
-      juce::String label =
-          ref.label.isEmpty() ? juce::String("MIDI") : ref.label;
-      label << "  Â·  " << ref.notes;
+      // V6/D-407: the row is the TRACK (name and nothing else). The old label
+      // appended the take name, a mis-encoded separator and the note count;
+      // the user asked for the track name only.
+      const auto trackName = ref.trackName.trim();
+      juce::String label = trackName;
+      if (label.isEmpty())
+        label = ref.label.isNotEmpty() ? juce::String(ref.label)
+                                       : juce::String("MIDI");
       row.label = label;
       row.id = ref.id;
       row.role = ref.role;

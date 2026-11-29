@@ -32,6 +32,7 @@
 #include "../Models/EngineBlocks.h"
 #include "../Audio/IO/MidiExporter.h"
 #include "../Models/MidiGuideImporter.h"
+#include "../Models/MidiGuideSourceStyle.h"
 #include "../Models/ProjectSerializer.h"
 #include "../Models/MidiGuideRegionScope.h"
 #include "../Models/GuideApplicationPlan.h"
@@ -343,7 +344,8 @@ void MainComponent::constructWireCallbacks() {
   };
   toolbar.onToggleLeftPanel = [this](bool visible)
   {
-    workspace.showRailPanel("tracks", visible);
+    // V6/D-407: the one layers panel (instances + guides).
+    workspace.showRailPanel("layers", visible);
   };
   pianoRoll.onUndoRequested = [this]() { undo(); };
   pianoRoll.onRedoRequested = [this]() { redo(); };
@@ -595,15 +597,19 @@ void MainComponent::updateTrackList(
 
 juce::String MainComponent::midiGuideSourceColour(
     const juce::String &trackName, const juce::String &fallback) const {
-  // The source track of a guide is usually a MIDI track the ARA document does
-  // NOT see (D-401 §5), so the published palette stays the normal answer. When
-  // it is a track of this document with a host colour, that colour wins; the
-  // match is by exact track name because that is the only bridge the guide has
-  // to the ARA track.
-  if (trackName.isEmpty())
-    return fallback;
-  for (const auto &track : viewTracks)
-    if (track.hasHostColour && track.name.equalsIgnoreCase(trackName))
-      return "#" + track.colour.toDisplayString(false);
-  return fallback;
+  // V6/D-407: the layers panel has ONE colour switch, so this rule must honour
+  // it too. Off: the published palette (stable order, no hash) stays. On: the
+  // guide inherits the DAW colour of the track it will tune; the bridge is the
+  // track name, because a guide's origin track is usually a MIDI track the ARA
+  // document does not see (D-401 section 5). The match ignores case only.
+  const bool useDawColour =
+      settingsManager != nullptr && settingsManager->getUseDawTrackColour();
+  juce::String dawColour;
+  if (useDawColour && trackName.isNotEmpty())
+    for (const auto &track : viewTracks)
+      if (track.hasHostColour && track.name.equalsIgnoreCase(trackName)) {
+        dawColour = "#" + track.colour.toDisplayString(false);
+        break;
+      }
+  return midiGuideSource::colourForRow(useDawColour, dawColour, fallback);
 }

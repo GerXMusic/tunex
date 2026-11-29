@@ -72,6 +72,15 @@ juce::String identityFor(const GuideSource &guide);
 // Palette slot by stable rank (D-405 §5): rank 0..7 are eight distinct colours.
 juce::String colourForRank(int rank);
 
+// V6/D-407: the ONE colour rule of the layers panel, shared by its two
+// sections. With "Use DAW Track Color" on, the DAW colour of the row's track
+// wins when there is one (the guides inherit it from the track they will
+// tune); with it off - or when the DAW sent no colour - the row keeps its
+// local colour (instances: the neutral the canvas uses; guides: colourForRank's
+// stable-order palette). No hash is involved on this path.
+juce::String colourForRow(bool useDawTrackColour, const juce::String &dawColour,
+                          const juce::String &localColour);
+
 // Deterministic "#RRGGBB" from `reaper:<trackGUID>` (or `fallbackName` when
 // the id is not parseable), FNV-1a 32 over the identity, modulo the palette.
 // Legacy (pre-D-405) pick; the published colour is colourForRank.

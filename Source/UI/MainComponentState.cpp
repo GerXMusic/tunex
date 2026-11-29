@@ -224,18 +224,20 @@ void MainComponent::constructInitialUiState() {
     parameterPanel.updateGlobalSliders();
     notifyProjectDataChanged();
   };
-  // Melodyne/SynthV rail. The inspector, engine, tracks, harmony and MIDI
-  // guide are drawers; one is open at a time and the canvas is pushed.
+  // Melodyne/SynthV rail. The inspector, engine, layers and harmony are
+  // drawers; one is open at a time and the canvas is pushed.
   workspace.addRailPanel("notes", "panel.notes", GuiIcon::Notes,
                          &variAudioInspector, 300);
   workspace.addRailPanel("engine", "engine.title", GuiIcon::Engine,
                          &enginePanel, 300);
-  workspace.addRailPanel("tracks", "panel.tracks", GuiIcon::Tracks,
-                         &trackListPanel, 300);
+  // V6/D-407: ONE layers drawer - instances, guides and the single colour
+  // switch - instead of the two drawers of V5. The rail still draws the drawer
+  // header (title + close button), so the panel adds no second header.
+  layersPanel.setSections(&trackListPanel, &midiGuidePanel);
+  workspace.addRailPanel("layers", "panel.layers", GuiIcon::Tracks,
+                         &layersPanel, 300);
   workspace.addRailPanel("harmony", "harmony.title", GuiIcon::Harmony,
                          &railHarmonyPanel, 300);
-  workspace.addRailPanel("midi", "panel.midi_guides", GuiIcon::MidiGuide,
-                         &midiGuidePanel, 300);
   // D-309: the engine drawer owns the block colours; while it is closed the
   // canvas keeps its usual look and the white sweep.
   workspace.onRailPanelVisibilityChanged =
@@ -245,13 +247,12 @@ void MainComponent::constructInitialUiState() {
       pianoRoll.setEngineViewActive(visible);
     // D-311: the drawer list and the ghosts are rebuilt when the user opens
     // the guides panel, so an imported project shows them without extra work.
-    if (id == "midi" && visible)
+    if (id == "layers" && visible)
     {
       syncLiveMidiGuides();
       refreshMidiGuideUi();
     }
   };
-  workspace.setRailPanelAvailable("tracks", false); // ARA only
   workspace.getSideRail().onSettingsClicked = [this] { showSettings(); };
   midiGuidePanel.onImportRequested = [this]
   {
@@ -272,12 +273,14 @@ void MainComponent::constructInitialUiState() {
       [this](HarmonyUtils::Interval interval, bool up)
   { return pianoRoll.applyHarmonyInterval(interval, up); };
   workspace.showRailPanel("notes", true);
-  workspace.setRailPanelAvailable("tracks", isPluginMode());
-  trackListPanel.setUseDawTrackColour(settingsManager->getUseDawTrackColour());
-  trackListPanel.onUseDawTrackColourChanged = [this](bool use)
+  // V6/D-407: the colour switch lives in the layers panel and governs both of
+  // its sections; the guide rows are republished so they follow it too.
+  layersPanel.setUseDawTrackColour(settingsManager->getUseDawTrackColour());
+  layersPanel.onUseDawTrackColourChanged = [this](bool use)
   {
     settingsManager->setUseDawTrackColour(use);
     settingsManager->saveConfig();
+    refreshMidiGuideUi();
     // Pinned notes are outlined in the track colour; redraw them.
     if (onTrackColourModeChanged)
       onTrackColourModeChanged();
