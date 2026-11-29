@@ -151,6 +151,13 @@ private:
   const engineBlocks::VisualBlockMap *engineBlockMap = nullptr;
   std::vector<int> activeEngineBlocks;
   std::optional<juce::Colour> sweepBorderColour;
+  // A2 (D-411): buffers de la envolvente de amplitud, reutilizados entre notas
+  // y entre pases de pintura. El ancho en pixeles manda: la nota no asigna ni
+  // recorre sus muestras enteras.
+  std::vector<float> waveScratch;
+  std::vector<float> waveSpikeScratch;
+  std::vector<float> hoverShadowScratch;
+  std::vector<float> hoverShadowSpikeScratch;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(NoteRenderer)
 };

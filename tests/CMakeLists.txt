@@ -413,6 +413,20 @@ target_link_libraries(EngineBlockViewTests PRIVATE pitchnet_ui)
 target_compile_features(EngineBlockViewTests PRIVATE cxx_std_17)
 add_test(NAME EngineBlockViewTests COMMAND EngineBlockViewTests)
 
+# A2 (D-411): el coste de la envolvente de waveform depende de los pixeles y no
+# de la longitud de la nota (heap medido con el operador new del ejecutable).
+add_executable(WaveformEnvelopeCostTests WaveformEnvelopeCostTests.cpp)
+target_link_libraries(WaveformEnvelopeCostTests PRIVATE pitchnet_core)
+target_compile_features(WaveformEnvelopeCostTests PRIVATE cxx_std_17)
+add_test(NAME WaveformEnvelopeCostTests COMMAND WaveformEnvelopeCostTests)
+
+# A2 (D-411): zoom-out del piano roll medido de punta a punta con un proyecto
+# sintetico de 300 notas (ms, notas visibles, heap por pasada).
+add_executable(PianoRollZoomPerfTests PianoRollZoomPerfTests.cpp)
+target_link_libraries(PianoRollZoomPerfTests PRIVATE pitchnet_ui)
+target_compile_features(PianoRollZoomPerfTests PRIVATE cxx_std_17)
+add_test(NAME PianoRollZoomPerfTests COMMAND PianoRollZoomPerfTests)
+
 # Tarea A/B (2026-11-22): el reset borra la transicion (D-225) y la cola de la
 # ultima nota vuelve a la fuente. Usa el camino de produccion del reset.
 add_executable(NoteTransitionResetTests NoteTransitionResetTests.cpp)

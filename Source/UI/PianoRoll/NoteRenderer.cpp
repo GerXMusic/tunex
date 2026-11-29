@@ -117,9 +117,12 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
     }
   }
 
-  // Pre-allocated scratch buffers to avoid per-note heap allocations
-  std::vector<float> waveValues;
-  waveValues.reserve(2048);
+  // Pre-allocated scratch buffers to avoid per-note heap allocations. A2
+  // (D-411): the envelope reuses the member buffers, so a repaint does not
+  // allocate per note either.
+  auto &waveValues = waveScratch;
+  if (waveScratch.capacity() < 2048)
+    waveScratch.reserve(2048);
 
   const bool isMultiDragging = pitchEditor && pitchEditor->isDraggingMultiNotes();
   const bool isSingleDragging =
@@ -234,14 +237,16 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
     {
       const int shadowPointCount =
           std::max(2, std::min(512, static_cast<int>(std::ceil(noteWidth)) + 1));
-      const auto shadowEnvelope = VisualWaveformEnvelope::build(
-          samples, totalSamples, startSample, endSample, shadowPointCount,
-          renderedWidth, audioData.sampleRate, pixelsPerSecond, true,
+      VisualWaveformEnvelope::buildInto(
+          hoverShadowScratch, hoverShadowSpikeScratch, samples, totalSamples,
+          startSample, endSample, shadowPointCount, renderedWidth,
+          audioData.sampleRate, pixelsPerSecond, true,
           pitchToolController ? pitchToolController->getAmplitudePreviewGain(note) : 1.0f);
       const float maxSample =
-          shadowEnvelope.empty()
+          hoverShadowScratch.empty()
               ? 0.0f
-              : *std::max_element(shadowEnvelope.begin(), shadowEnvelope.end());
+              : *std::max_element(hoverShadowScratch.begin(),
+                                  hoverShadowScratch.end());
 
       const float centerY = y + noteHeight * 0.5f;
       const float waveHeight = noteHeight * 3.0f;
@@ -417,9 +422,10 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
           const int pointCount = std::max(
               2, std::min(1024,
                           static_cast<int>(std::ceil(renderedWidth)) + 1));
-          waveValues = VisualWaveformEnvelope::build(
-              samples, totalSamples, startSample, endSample, pointCount,
-              renderedWidth, audioData.sampleRate, pixelsPerSecond, true,
+          VisualWaveformEnvelope::buildInto(
+              waveValues, waveSpikeScratch, samples, totalSamples, startSample,
+              endSample, pointCount, renderedWidth, audioData.sampleRate,
+              pixelsPerSecond, true,
               pitchToolController ? pitchToolController->getAmplitudePreviewGain(note)
                                   : 1.0f);
 
@@ -538,9 +544,10 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
         const float waveHeight = h * 3.0f;
         const int pointCount =
             std::max(2, std::min(2048, static_cast<int>(std::ceil(w * 2.0f)) + 1));
-        waveValues = VisualWaveformEnvelope::build(
-            samples, totalSamples, startSample, endSample, pointCount, w,
-            audioData.sampleRate, pixelsPerSecond, true,
+        VisualWaveformEnvelope::buildInto(
+            waveValues, waveSpikeScratch, samples, totalSamples, startSample,
+            endSample, pointCount, w, audioData.sampleRate, pixelsPerSecond,
+            true,
             pitchToolController ? pitchToolController->getAmplitudePreviewGain(note) : 1.0f);
 
         const size_t numPoints = waveValues.size();
