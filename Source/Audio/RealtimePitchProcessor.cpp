@@ -278,6 +278,12 @@ void RealtimePitchProcessor::invalidate() {
         audioData.waveform.getNumChannels() > 0) {
       snapshot = std::make_shared<Cache>();
       snapshot->audio.makeCopyOf(audioData.waveform);
+      snapshotsBuilt.fetch_add(1, std::memory_order_relaxed);
+      snapshotsBytesCopied.fetch_add(
+          static_cast<std::uint64_t>(audioData.waveform.getNumSamples()) *
+              static_cast<std::uint64_t>(audioData.waveform.getNumChannels()) *
+              sizeof(float),
+          std::memory_order_relaxed);
       srcSampleRate = audioData.sampleRate;
     }
   }

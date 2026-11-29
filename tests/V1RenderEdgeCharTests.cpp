@@ -29,6 +29,7 @@
 #include "../Source/Utils/Core/Constants.h"
 #include "SyntheticRenderHarness.h"
 #include "TestAssert.h"
+#include "V1Probes.h"
 
 #include <cmath>
 #include <cstdio>
@@ -152,15 +153,22 @@ void lastGoodRetentionAndSourceReplacement() {
   stamp.sourceEpoch = 111;
   stamp.startFrame = 0;
   stamp.endFrame = 100;
-  registry.publish(stamp, buffer, 0, 2000);
+  // V6 (D-406): publicar guarda el sello y NO retiene audio. La medida es el
+  // delta de heap, no la presencia de un buffer: antes esta publicacion
+  // retenia 16.000 B (2000 muestras estereo) por bloque.
+  const auto before = v1probe::sampleHeap();
+  registry.publish(stamp);
+  const auto after = v1probe::sampleHeap();
+  const auto delta = v1probe::between(before, after);
+  std::printf("last-good retenido: %+lld B para un bloque (control: %lld B de "
+              "audio)\n",
+              delta.available ? delta.bytes : -1LL,
+              static_cast<long long>(buffer.getNumSamples()) *
+                  buffer.getNumChannels() * sizeof(float));
   CHECK(registry.size() == 1);
   CHECK(registry.isValid(stamp));
-
-  const auto *retained = registry.samples(0, 100);
-  CHECK(retained != nullptr);
-  const long long bytes = static_cast<long long>(
-      retained->getNumSamples()) * retained->getNumChannels() * sizeof(float);
-  std::printf("last-good retenido: %lld bytes para un bloque\n", bytes);
+  if (delta.available)
+    CHECK(delta.bytes < 4096); // sin copia del tramo
 
   // Sustitucion de fuente: el epoch cambia y la entrada se descarta.
   auto live = stamp;

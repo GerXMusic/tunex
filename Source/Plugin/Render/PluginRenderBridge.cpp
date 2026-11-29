@@ -237,7 +237,7 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
               araNotePublish(diagInstanceId);
 #endif
               renderModification->setProcessedAudio(
-                  processedSlice, processedRate,
+                  std::move(processedSlice), processedRate,
                   /*startSampleInModification*/ 0);
               renderModification->notifyContentChanged(
                   juce::ARAContentUpdateScopes::samplesAreAffected(), true);
@@ -408,7 +408,7 @@ void PitchNetAudioProcessor::updateProjectStateFromEditor(
     // analysis-time audio. Only for regions that were actually CHANGED —
     // an unedited region stores nothing and keeps playing its original source.
     if (activeModification != nullptr && projectHasRegionEdits(stateProject)) {
-      const auto published = stateProject.buildPublishAudio();
+      auto published = stateProject.buildPublishAudio();
       const auto &processed = published;
       const double processedRate =
           stateProject.getAudioData().sampleRate > 0
@@ -424,7 +424,8 @@ void PitchNetAudioProcessor::updateProjectStateFromEditor(
 #if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
         araNotePublish(diagInstanceId);
 #endif
-        activeModification->setProcessedAudio(processed, processedRate,
+        activeModification->setProcessedAudio(std::move(published),
+                                              processedRate,
                                               /*startSampleInModification*/ 0);
 
         // Tell the host the rendered samples changed (ARAPluginDemo pattern).

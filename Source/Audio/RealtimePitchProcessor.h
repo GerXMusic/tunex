@@ -62,6 +62,17 @@ public:
   double getPosition() const { return position.load(); }
   void setPosition(double positionSeconds) { position.store(positionSeconds); }
 
+  // V6 (D-406): diagnostico de mensajes. `invalidate()` construye UN snapshot
+  // del waveform (una copia completa) por actualizacion; estos contadores
+  // permiten fijar "una actualizacion, una copia" sin medir el heap. No los
+  // toca el camino de audio.
+  std::uint64_t snapshotCount() const {
+    return snapshotsBuilt.load(std::memory_order_relaxed);
+  }
+  std::uint64_t snapshotBytes() const {
+    return snapshotsBytesCopied.load(std::memory_order_relaxed);
+  }
+
 private:
   // An immutable host-rate cache. Once published it is never mutated.
   struct Cache {
@@ -101,6 +112,8 @@ private:
   std::atomic<std::uint64_t> publishSerial{0};
   std::atomic<bool> ready{false};
   std::atomic<std::uint64_t> invalidateGeneration{0};
+  std::atomic<std::uint64_t> snapshotsBuilt{0};
+  std::atomic<std::uint64_t> snapshotsBytesCopied{0};
   std::atomic<double> position{0.0};
 
   // Render-thread-only state.

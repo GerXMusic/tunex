@@ -3,6 +3,7 @@
 #include "../JuceHeader.h"
 #include "../Models/SynthesisEngineType.h"
 #include "Ara/AudioPublication.h"
+#include "Ara/ProcessedRegionData.h"
 #include <limits>
 
 #if JucePlugin_Enable_ARA
@@ -31,39 +32,9 @@
 // is getLiveKey(), a process-local serial minted at construction.
 class PitchNetAudioModification final : public juce::ARAAudioModification {
 public:
-  struct ProcessedRegionData {
-    juce::AudioBuffer<float> audio;
-    double sampleRate = 0.0;
-    juce::int64 startSampleInModification = 0;
-
-    juce::AudioFormatManager thumbnailFormatManager;
-    juce::AudioThumbnailCache thumbnailCache{8};
-    juce::AudioThumbnail thumbnail;
-
-    ProcessedRegionData() : thumbnail(128, thumbnailFormatManager, thumbnailCache) {
-      thumbnailFormatManager.registerBasicFormats();
-    }
-
-    void setAudio(const juce::AudioBuffer<float> &buffer, double sampleRateIn,
-                  juce::int64 startSampleInModificationIn) {
-      audio.makeCopyOf(buffer);
-      sampleRate = sampleRateIn;
-      startSampleInModification = startSampleInModificationIn;
-      thumbnail.reset(audio.getNumChannels(), sampleRate, audio.getNumSamples());
-      thumbnail.addBlock(0, audio, 0, audio.getNumSamples());
-    }
-
-    void clear() {
-      audio.setSize(0, 0);
-      sampleRate = 0.0;
-      startSampleInModification = 0;
-      thumbnail.clear();
-    }
-
-    bool hasAudio() const {
-      return audio.getNumSamples() > 0 && sampleRate > 0.0;
-    }
-  };
+  // V6 (D-406): the payload lives in Ara/ProcessedRegionData.h (no ARA types)
+  // so it can be measured by the core tests. The name stays for callers.
+  using ProcessedRegionData = ara_publication::ProcessedRegionData;
 
   PitchNetAudioModification(
       juce::ARAAudioSource *audioSource,
@@ -134,6 +105,18 @@ public:
                          juce::int64 startSampleInModificationIn) {
     auto next = std::make_shared<ProcessedRegionData>();
     next->setAudio(buffer, sampleRateIn, startSampleInModificationIn);
+    processedAudio.publish(std::move(next));
+  }
+
+  // V6 (D-406): the publish path owns the buffer it just built
+  // (`Project::buildPublishAudio()` returns by value), so it hands it over
+  // instead of copying a whole region again.
+  void setProcessedAudio(juce::AudioBuffer<float> &&buffer,
+                         double sampleRateIn,
+                         juce::int64 startSampleInModificationIn) {
+    auto next = std::make_shared<ProcessedRegionData>();
+    next->setAudio(std::move(buffer), sampleRateIn,
+                   startSampleInModificationIn);
     processedAudio.publish(std::move(next));
   }
 
@@ -240,7 +223,7 @@ public:
       if (input.read(restored.getWritePointer(ch), channelBytes) != channelBytes)
         return false;
 
-    setProcessedAudio(restored, sampleRateIn, startSampleIn);
+    setProcessedAudio(std::move(restored), sampleRateIn, startSampleIn);
     return true;
   }
 

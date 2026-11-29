@@ -388,26 +388,13 @@ AudioCheck checkCommittedAudio(const juce::AudioBuffer<float> &buffer,
     return check;
 }
 
-void LastGoodRegistry::publish(const Stamp &stamp,
-                               const juce::AudioBuffer<float> &buffer,
-                               int firstSample, int lastSample)
+void LastGoodRegistry::publish(const Stamp &stamp)
 {
-    const int total = buffer.getNumSamples();
-    const int first = std::clamp(firstSample, 0, total);
-    const int last = std::clamp(lastSample, first, total);
-    if (last <= first || buffer.getNumChannels() <= 0 || stamp.startFrame < 0)
+    if (stamp.startFrame < 0 || stamp.endFrame <= stamp.startFrame)
         return;
 
     Entry entry;
     entry.stamp = stamp;
-    if (last - first <= BlockStaging::kMaxCopySamples)
-    {
-        entry.samples.setSize(buffer.getNumChannels(), last - first, false, true,
-                              true);
-        for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
-            entry.samples.copyFrom(channel, 0, buffer, channel, first,
-                                   last - first);
-    }
 
     for (auto &existing : entries_)
     {
@@ -459,14 +446,5 @@ void LastGoodRegistry::invalidate(int startFrame, int endFrame)
 }
 
 void LastGoodRegistry::clear() { entries_.clear(); }
-
-const juce::AudioBuffer<float> *LastGoodRegistry::samples(int startFrame,
-                                                          int endFrame) const
-{
-    for (const auto &entry : entries_)
-        if (entry.stamp.startFrame == startFrame && entry.stamp.endFrame == endFrame)
-            return &entry.samples;
-    return nullptr;
-}
 
 } // namespace renderSafety

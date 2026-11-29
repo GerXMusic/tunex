@@ -121,8 +121,7 @@ bool RenderEdge::publishBlock(Project &project, const renderPlan::Plan &plan,
   }
 
   scheduler_.passPublished(blockIndex);
-  lastGood_.publish(stamp_, committed, staging_.firstSample(),
-                    staging_.lastSample());
+  lastGood_.publish(stamp_);
   staging_.clear();
   return true;
 }

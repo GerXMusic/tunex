@@ -1620,8 +1620,7 @@ void PitchNetAudioProcessorEditor::setupCallbacks() {
   mainView->setOnProjectDataChanged([this]() {
     if (auto *project = mainView->getProject())
       audioProcessor.updateProjectStateFromEditor(*project);
-    mainView->bindRealtimeProcessor(audioProcessor.getRealtimeProcessor());
-    audioProcessor.getRealtimeProcessor().invalidate();
+    mainView->bindRealtimeProcessor(audioProcessor.getRealtimeProcessor()); // V6 D-406: bind ya refresca; nada de invalidate() extra
   });
 
   // onPitchEditFinished is handled by onProjectDataChanged (called after async

@@ -567,8 +567,17 @@ else()
         COMPILE_OPTIONS "-ffast-math")
 endif()
 
+# V6 (D-406): banco de memoria y escalabilidad background. Mide coste de la
+# cadena al variar notas y bloques, busqueda por ancla, memoria retenida por
+# last-good y copias del cache realtime. Solo cambia produccion donde la medida
+# demuestra el trabajo repetido; si no, queda como NO-GO documentado.
+add_executable(V6BackgroundTests V6BackgroundTests.cpp)
+target_link_libraries(V6BackgroundTests PRIVATE pitchnet_core)
+target_compile_features(V6BackgroundTests PRIVATE cxx_std_17)
+add_test(NAME V6_background COMMAND V6BackgroundTests)
+
 # Calls that must go through one entry point (see SourceGuard.cmake).
-foreach(guard_rule IN ITEMS pitch-writes note-selection region-copies midi-guides audition-output render-controllers)
+foreach(guard_rule IN ITEMS pitch-writes note-selection region-copies midi-guides audition-output render-controllers realtime-refresh)
     add_test(NAME SourceGuard_${guard_rule}
              COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR}/Source
                      -DRULE=${guard_rule}

@@ -217,13 +217,18 @@ AudioCheck checkCommittedAudio(const juce::AudioBuffer<float> &buffer,
                                int startFrame, int endFrame);
 
 /**
- * Ultimo audio bueno por bloque de motor (D-395).
+ * Ultimo audio bueno por bloque de motor (D-395), solo metadatos desde V6.
  *
  * Una entrada solo vale si no cambiaron `revision`, `geometry` (start/end) ni
  * `sourceEpoch`. Al invalidarse se BORRA: no hay audio viejo al que volver y el
- * bloque se re-renderiza entero. Guarda el tramo, no el proyecto, y solo si
- * cabe en `BlockStaging::kMaxCopySamples`: el audio que suena es el compuesto,
- * esta copia es la referencia de lo publicado, no una segunda verdad.
+ * bloque se re-renderiza entero.
+ *
+ * V6 (D-406): la entrada guarda el sello, no las muestras. `samples()` no
+ * tenia ningun consumidor de produccion (solo dos tests) y cada publicacion
+ * retenia una copia del tramo completo: medido, +32 MB por un bloque de 4 M
+ * muestras estereo y +8 MB por uno de 1 M. El audio que suena es el compuesto
+ * y la vuelta atras real la hace `BlockStaging`; esta copia era una segunda
+ * verdad que nadie leia.
  */
 class LastGoodRegistry
 {
@@ -236,21 +241,19 @@ public:
         int endFrame = -1;
     };
 
-    void publish(const Stamp &stamp, const juce::AudioBuffer<float> &buffer,
-                 int firstSample, int lastSample);
+    // V6 (D-406): sin muestras. El sello es lo unico que decide validez.
+    void publish(const Stamp &stamp);
     // True solo si hay entrada y su sello es identico al vivo.
     bool isValid(const Stamp &live) const;
     bool invalidateIfChanged(const Stamp &live);
     void invalidate(int startFrame, int endFrame);
     void clear();
     int size() const { return static_cast<int>(entries_.size()); }
-    const juce::AudioBuffer<float> *samples(int startFrame, int endFrame) const;
 
 private:
     struct Entry
     {
         Stamp stamp;
-        juce::AudioBuffer<float> samples;
     };
 
     static bool sameBlock(const Stamp &a, const Stamp &b)

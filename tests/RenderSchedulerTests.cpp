@@ -314,21 +314,16 @@ void validationCatchesBadAudio() {
 }
 
 void lastGoodInvalidatesOnStampChange() {
-  juce::AudioBuffer<float> buffer(1, 4096);
-  buffer.clear();
-  for (int i = 0; i < 4096; ++i)
-    buffer.setSample(0, i, 0.1f * static_cast<float>(i % 37));
-
   renderSafety::LastGoodRegistry registry;
   renderSafety::LastGoodRegistry::Stamp stamp;
   stamp.revision = 7;
   stamp.sourceEpoch = 99;
   stamp.startFrame = 10;
   stamp.endFrame = 20;
-  registry.publish(stamp, buffer, 100, 900);
+  // V6 (D-406): la entrada guarda el sello, no una copia del audio.
+  registry.publish(stamp);
   CHECK(registry.size() == 1);
   CHECK(registry.isValid(stamp));
-  CHECK(registry.samples(10, 20) != nullptr);
   CHECK(!registry.invalidateIfChanged(stamp)); // no cambio nada
 
   auto newer = stamp;
@@ -336,9 +331,8 @@ void lastGoodInvalidatesOnStampChange() {
   CHECK(!registry.isValid(newer));
   CHECK(registry.invalidateIfChanged(newer));
   CHECK(registry.size() == 0);
-  CHECK(registry.samples(10, 20) == nullptr);
 
-  registry.publish(stamp, buffer, 100, 900);
+  registry.publish(stamp);
   auto otherSource = stamp;
   otherSource.sourceEpoch = 100;
   CHECK(!registry.isValid(otherSource));
@@ -346,7 +340,7 @@ void lastGoodInvalidatesOnStampChange() {
   CHECK(registry.size() == 0);
 
   // Geometria distinta: no hay entrada (bloque nuevo, no last-good prestado).
-  registry.publish(stamp, buffer, 100, 900);
+  registry.publish(stamp);
   auto movedBlock = stamp;
   movedBlock.startFrame = 11;
   CHECK(!registry.isValid(movedBlock));

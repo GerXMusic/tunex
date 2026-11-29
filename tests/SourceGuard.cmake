@@ -27,6 +27,11 @@
 # render-controllers: the plug-in's EditorControllers are created only through
 #                   Source/Plugin/RenderControllers.h, so every one of them
 #                   shares the instance's rendering-engine setting.
+# realtime-refresh: `IMainView::bindRealtimeProcessor` already refreshes the
+#                   realtime cache (`setProject` -> `invalidate`). Calling
+#                   `invalidate()` on it again copied the whole waveform a
+#                   second time per project change (V6/D-406); the refresh goes
+#                   through the bind only.
 #
 # The check reads one line at a time. A call through a member pointer, or one
 # split across lines, is not caught; dev-rules.md asks not to write them.
@@ -222,6 +227,13 @@ elseif("${RULE}" STREQUAL "render-controllers")
     set(allowed "${SOURCE_DIR}/Plugin/RenderControllers.h")
     set(pattern "make_unique<EditorController>[ \t]*\\([ \t]*false")
     set(hint "Use makeSharedEngineController / PitchNetAudioProcessor::makeRenderController instead (see Source/Plugin/RenderControllers.h).")
+elseif("${RULE}" STREQUAL "realtime-refresh")
+    # V6 (D-406): binding the processor is the whole refresh. A second
+    # invalidate() copies the project waveform again for nothing.
+    set(scan_dir "${SOURCE_DIR}")
+    set(allowed "")
+    set(pattern "getRealtimeProcessor[ \t]*\\([ \t]*\\)[ \t]*\\.invalidate[ \t]*\\(")
+    set(hint "bindRealtimeProcessor()/setProject() already refresh the realtime cache; do not call invalidate() on top (see D-406).")
 else()
     message(FATAL_ERROR "SourceGuard: unknown rule '${RULE}'")
 endif()

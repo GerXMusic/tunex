@@ -484,12 +484,40 @@ commitRangesForNotes(const std::vector<Note> &notes,
                          return notes[a].getStartFrame() <
                                 notes[b].getStartFrame();
                      });
-    auto sortedPosition = [&](size_t noteIndex) {
-        for (size_t i = 0; i < sortedNotes.size(); ++i)
-            if (sortedNotes[i] == noteIndex)
-                return i;
-        return sortedNotes.size();
-    };
+
+    // V6 (D-406): una sola pasada precomputa lo que antes se buscaba dentro de
+    // cada ancla. `sortedPosition` era una busqueda lineal por nota sucia y la
+    // expansion de frase volvia a recorrer las vecinas: con N notas y N/2
+    // sucias el coste era cuadratico (medido: 40,9 ms con 8000 notas contiguas
+    // y 4000 sucias, contra 0,1 ms con una sola). Ahora la posicion de cada
+    // nota y los dos extremos de su frase se leen en O(1); el resultado es el
+    // mismo y el test V6 fija la huella de los rangos.
+    std::vector<size_t> positionOf(notes.size(), sortedNotes.size());
+    for (size_t i = 0; i < sortedNotes.size(); ++i)
+        positionOf[sortedNotes[i]] = i;
+
+    std::vector<size_t> phraseFirst(sortedNotes.size(), 0);
+    std::vector<size_t> phraseLast(sortedNotes.size(), 0);
+    if (!sortedNotes.empty()) {
+        size_t groupStart = 0;
+        for (size_t i = 0; i < sortedNotes.size(); ++i) {
+            if (i > groupStart &&
+                notes[sortedNotes[i]].getStartFrame() -
+                        notes[sortedNotes[i - 1]].getEndFrame() >
+                    kPhraseGapToleranceFrames)
+                groupStart = i;
+            phraseFirst[i] = groupStart;
+        }
+        size_t groupEnd = sortedNotes.size() - 1;
+        for (size_t i = sortedNotes.size(); i-- > 0;) {
+            if (i < groupEnd &&
+                notes[sortedNotes[i + 1]].getStartFrame() -
+                        notes[sortedNotes[i]].getEndFrame() >
+                    kPhraseGapToleranceFrames)
+                groupEnd = i;
+            phraseLast[i] = groupEnd;
+        }
+    }
 
     // Commits the phrase that owns @p noteIndex, clipped to its engine block.
     auto addPhraseFor = [&](size_t noteIndex) {
@@ -507,27 +535,11 @@ commitRangesForNotes(const std::vector<Note> &notes,
             }
         }
 
-        size_t position = sortedPosition(noteIndex);
+        size_t position = positionOf[noteIndex];
         if (position >= sortedNotes.size())
             return;
-        size_t first = position;
-        size_t last = position;
-        while (first > 0) {
-            const auto &previous = notes[sortedNotes[first - 1]];
-            const auto &current = notes[sortedNotes[first]];
-            if (current.getStartFrame() - previous.getEndFrame() >
-                kPhraseGapToleranceFrames)
-                break;
-            --first;
-        }
-        while (last + 1 < sortedNotes.size()) {
-            const auto &current = notes[sortedNotes[last]];
-            const auto &next = notes[sortedNotes[last + 1]];
-            if (next.getStartFrame() - current.getEndFrame() >
-                kPhraseGapToleranceFrames)
-                break;
-            ++last;
-        }
+        size_t first = phraseFirst[position];
+        size_t last = phraseLast[position];
 
         int start = notes[sortedNotes[first]].getStartFrame();
         int end = notes[sortedNotes[last]].getEndFrame();
