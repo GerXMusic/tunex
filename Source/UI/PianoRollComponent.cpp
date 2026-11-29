@@ -32,7 +32,7 @@
 #include "PianoRoll/States/SplitHandler.h"
 #include "PianoRoll/States/PitchDrawingHandler.h"
 #include "PianoRoll/States/TimingHandler.h"
-#include "PianoRoll/States/NoteEditState.h"
+#include "../Models/NoteEditState.h"
 #include "PianoRoll/PitchDrawingConfirmationPanel.h"
 #include "Components/PitchPopupMenu.h"
 #include "Components/CanvasPopupMenu.h"

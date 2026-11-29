@@ -586,8 +586,24 @@ target_compile_definitions(V7RenderOwnershipTests PRIVATE
     V7_SOURCE_DIR="${CMAKE_SOURCE_DIR}/Source")
 add_test(NAME V7_render_ownership COMMAND V7RenderOwnershipTests)
 
+# V8 (D-408): los problemas del analisis se presentan como aviso del editor
+# (canal unico, uno por publicacion, el ultimo gana) y el camino real de
+# analisis con un modelo ausente no abre ninguna ventana.
+add_executable(V8EditorNoticeTests V8EditorNoticeTests.cpp)
+target_link_libraries(V8EditorNoticeTests PRIVATE pitchnet_core)
+target_compile_features(V8EditorNoticeTests PRIVATE cxx_std_17)
+add_test(NAME V8_editor_notice COMMAND V8EditorNoticeTests)
+if(WIN32 AND ONNXRUNTIME_DLLS)
+    # Como el plug-in: el aviso del runtime depende de que la DLL este al lado.
+    foreach(DLL ${ONNXRUNTIME_DLLS})
+        add_custom_command(TARGET V8EditorNoticeTests POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${DLL}" "$<TARGET_FILE_DIR:V8EditorNoticeTests>")
+    endforeach()
+endif()
+
 # Calls that must go through one entry point (see SourceGuard.cmake).
-foreach(guard_rule IN ITEMS pitch-writes note-selection region-copies midi-guides audition-output render-controllers realtime-refresh)
+foreach(guard_rule IN ITEMS pitch-writes note-selection region-copies midi-guides audition-output render-controllers realtime-refresh editor-notices)
     add_test(NAME SourceGuard_${guard_rule}
              COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR}/Source
                      -DRULE=${guard_rule}

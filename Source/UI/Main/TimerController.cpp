@@ -8,6 +8,7 @@
 
 #include "../MainComponent.h"
 #include "../CursorFollowPolicy.h"
+#include "EditorNoticePaint.h"
 #include "../../Utils/Core/AppLogger.h"
 
 void TimerController::tick()
@@ -50,24 +51,25 @@ void TimerController::tick()
   if (owner.hostUiDrain)
     owner.hostUiDrain();
   owner.serviceEditRender();
-  // V6: la falta de modelos GAME se pinta en el rail, nunca en un dialogo. El
-  // estado lo publica EditorController::segmentIntoNotes (posiblemente desde
-  // un hilo de analisis); aqui solo se recoge y se pinta.
+  // V6 (D-406) / V8 (D-408): los problemas del analisis (modelos GAME, modelo
+  // ausente o ilegible, inferencia vacia, vocoder, runtime ONNX) se pintan en el
+  // rail, nunca en un dialogo. El estado lo publica EditorController (posiblemente
+  // desde un hilo de analisis); aqui solo se recoge y se pinta.
   if (owner.editorController != nullptr)
   {
-    EditorController::GameModelsNotice notice;
-    if (owner.editorController->takeGameModelsNotice(notice))
+    EditorNotice notice;
+    if (owner.editorController->takeEditorNotice(notice))
     {
-      if (notice.missing)
+      const auto update = editorNotices::railUpdateFor(
+          notice, owner.engineNoticeText,
+          owner.enginePanel.getBlockNoticeText());
+      if (update.touch)
       {
-        owner.enginePanel.setBlockNotice(notice.summary, notice.detail);
-        owner.gameModelsNoticeText = notice.summary;
-      }
-      else if (owner.gameModelsNoticeText.isNotEmpty() &&
-               owner.enginePanel.getBlockNoticeText() == owner.gameModelsNoticeText)
-      {
-        owner.enginePanel.setBlockNotice({});
-        owner.gameModelsNoticeText.clear();
+        owner.enginePanel.setBlockNotice(update.clear ? juce::String()
+                                                      : update.summary,
+                                         update.clear ? juce::String()
+                                                      : update.detail);
+        owner.engineNoticeText = update.shownText;
       }
     }
   }

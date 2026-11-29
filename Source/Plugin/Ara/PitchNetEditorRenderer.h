@@ -100,8 +100,6 @@ private:
                                    juce::ARAPlaybackRegion *region,
                                    juce::AudioBuffer<float> &buffer);
   void writePreviewLoop(juce::AudioBuffer<float> &buffer);
-  bool readFromARARegions(juce::AudioBuffer<float> &buffer,
-                          juce::int64 timeInSamples, int numSamples);
   PitchNetDocumentController *getDocController() const;
 
   void ensureReaderFor(juce::ARAPlaybackRegion *region);

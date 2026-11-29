@@ -34,7 +34,7 @@
 #include "PianoRoll/PianoRollViewState.h"
 #include "PianoRoll/ScrollZoomController.h"
 #include "Buttons.h"
-#include "RegionPreview.h"
+#include "../App/Interfaces/RegionPreview.h"
 
 #include <memory>
 #include <optional>

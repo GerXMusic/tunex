@@ -15,12 +15,14 @@
 #                   is written only in Source/Models/DocumentNoteSelection.cpp
 #                   (D-349): one owner, one writer.
 # region-copies:    a track-mode preview borrows the live Project and copies no
-#                   notes (D-350). Source/UI/RegionPreview.h may not hold a
-#                   Project by value nor own one through a smart pointer, so the
-#                   index, the drawing and the hit-test keep reading the same
-#                   Note objects. N12 (D-354): the note painting in
-#                   PianoRollComponent.cpp may not branch on region.active
-#                   either; the active item and the others share one style.
+#                   notes (D-350). Source/App/Interfaces/RegionPreview.h may not
+#                   hold a Project by value nor own one through a smart pointer,
+#                   so the index, the drawing and the hit-test keep reading the
+#                   same Note objects. V8 (D-408) moved the file out of UI so
+#                   IMainView can name it without including UI. N12 (D-354): the
+#                   note painting in PianoRollComponent.cpp may not branch on
+#                   region.active either; the active item and the others share
+#                   one style.
 # audition-output:  the engine's audition loop is sounded only through
 #                   Source/UI/Main/AuditionOutput.h, so a new kind of audition
 #                   takes the output over from the previous one.
@@ -32,6 +34,10 @@
 #                   `invalidate()` on it again copied the whole waveform a
 #                   second time per project change (V6/D-406); the refresh goes
 #                   through the bind only.
+# editor-notices:   a problem of the analysis is editor state, published through
+#                   EditorController::publishEditorNotice (V8/D-408). The Audio
+#                   layer never opens an AlertWindow; the editor timer paints
+#                   the notice in the rail and the detail goes to the log.
 #
 # The check reads one line at a time. A call through a member pointer, or one
 # split across lines, is not caught; dev-rules.md asks not to write them.
@@ -62,7 +68,7 @@ elseif("${RULE}" STREQUAL "region-copies")
     # or shared_ptr) is how the second universe of notes came back before. This
     # rule looks at the one file that defines the preview, because it is about
     # what the preview is allowed to hold.
-    set(preview_file "${SOURCE_DIR}/UI/RegionPreview.h")
+    set(preview_file "${SOURCE_DIR}/App/Interfaces/RegionPreview.h")
     if(NOT EXISTS "${preview_file}")
         message(FATAL_ERROR "SourceGuard (region-copies): ${preview_file} not found")
     endif()
@@ -74,14 +80,14 @@ elseif("${RULE}" STREQUAL "region-copies")
         if(code MATCHES "(unique_ptr|shared_ptr)[ \t]*<[ \t]*(const[ \t]+)?Project[ \t]*>" OR
            code MATCHES "(^|[^A-Za-z0-9_*>])Project[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*[=;{}]")
             string(STRIP "${line}" shown)
-            string(APPEND violations "  UI/RegionPreview.h: ${shown}\n")
+            string(APPEND violations "  App/Interfaces/RegionPreview.h: ${shown}\n")
         endif()
     endforeach()
     if(violations)
         message(FATAL_ERROR
             "SourceGuard (region-copies) found an owned Project in the region preview:\n"
             "${violations}"
-            "MainViewRegionPreview must borrow the live Project (Project*), not own a copy; see Source/UI/RegionPreview.h and D-350.")
+            "MainViewRegionPreview must borrow the live Project (Project*), not own a copy; see Source/App/Interfaces/RegionPreview.h and D-350.")
     endif()
     # N12 (D-354): one style for every item, so the note painting may not
     # branch on which item is active (that branch is how the active item and
@@ -234,6 +240,13 @@ elseif("${RULE}" STREQUAL "realtime-refresh")
     set(allowed "")
     set(pattern "getRealtimeProcessor[ \t]*\\([ \t]*\\)[ \t]*\\.invalidate[ \t]*\\(")
     set(hint "bindRealtimeProcessor()/setProject() already refresh the realtime cache; do not call invalidate() on top (see D-406).")
+elseif("${RULE}" STREQUAL "editor-notices")
+    # V8 (D-408): the editor's presentation of an analysis problem is an
+    # EditorNotice consumed by the timer, never a window opened from Audio.
+    set(scan_dir "${SOURCE_DIR}/Audio")
+    set(allowed "")
+    set(pattern "AlertWindow|showOkCancelBox|showMessageBox")
+    set(hint "Publish an EditorNotice instead (see Source/Audio/EditorNotice.h and EditorController::publishEditorNotice).")
 else()
     message(FATAL_ERROR "SourceGuard: unknown rule '${RULE}'")
 endif()

@@ -577,29 +577,35 @@ void EditorController::analyzeAudio(
   // Abort like a missing model does, with the reason and the fix.
   if (!OnnxRuntime::isAvailable())
   {
-    OnnxRuntime::showUnavailableMessageOnce();
+    // V8 (D-408): el aviso del runtime tambien es estado del editor. Antes se
+    // abria un AlertWindow "una vez por proceso" desde aqui; PluginEditor sigue
+    // con su propio aviso, pero el editor ya no encola ventanas.
+    publishEditorNotice(EditorNotice::Kind::RuntimeUnavailable,
+                        TR("error.onnx_runtime_unavailable_title"),
+                        OnnxRuntime::getUnavailableMessage());
     return;
   }
 
-  auto showMissingModelAndAbort = [](const juce::String &modelName,
-                                     const juce::File &path)
+  // V8 (D-408): estos cuatro caminos publicaban un AlertWindow desde el hilo de
+  // analisis. Ahora publican el mismo texto como aviso del editor: el rail lo
+  // pinta y el detalle (ruta, que hacer) queda en el log y el tooltip.
+  auto showMissingModelAndAbort = [this](const juce::String &modelName,
+                                         const juce::File &path)
   {
-    juce::MessageManager::callAsync([modelName, path]()
-                                    { juce::AlertWindow::showMessageBoxAsync(
-                                          juce::AlertWindow::WarningIcon, TR("error.missing_model"),
-                                          modelName + " " + TR("error.model_not_found_at") + "\n" +
-                                              path.getFullPathName() + "\n\n" +
-                                              TR("error.install_models")); });
+    publishEditorNotice(EditorNotice::Kind::ModelMissing,
+                        TR("error.missing_model"),
+                        modelName + " " + TR("error.model_not_found_at") + "\n" +
+                            path.getFullPathName() + "\n\n" +
+                            TR("error.install_models"));
   };
-  auto showModelLoadFailedAndAbort = [](const juce::String &modelName,
-                                        const juce::File &path)
+  auto showModelLoadFailedAndAbort = [this](const juce::String &modelName,
+                                            const juce::File &path)
   {
-    juce::MessageManager::callAsync([modelName, path]()
-                                    { juce::AlertWindow::showMessageBoxAsync(
-                                          juce::AlertWindow::WarningIcon, TR("error.model_load_failed"),
-                                          modelName + " " + TR("error.model_exists_but_failed") + "\n" +
-                                              path.getFullPathName() + "\n\n" +
-                                              TR("error.check_device_settings")); });
+    publishEditorNotice(EditorNotice::Kind::ModelLoadFailed,
+                        TR("error.model_load_failed"),
+                        modelName + " " + TR("error.model_exists_but_failed") +
+                            "\n" + path.getFullPathName() + "\n\n" +
+                            TR("error.check_device_settings"));
   };
 
   // Extract F0
@@ -796,10 +802,9 @@ void EditorController::analyzeAudio(
                             ? "\n\n" + TR("error.details") + "\n" +
                                   pitchInferenceError.substring(0, 1000)
                             : juce::String();
-    juce::MessageManager::callAsync([detail]()
-                                    { juce::AlertWindow::showMessageBoxAsync(
-                                          juce::AlertWindow::WarningIcon, TR("error.inference_failed"),
-                                          TR("error.f0_extraction_failed") + detail); });
+    publishEditorNotice(EditorNotice::Kind::InferenceFailed,
+                        TR("error.inference_failed"),
+                        TR("error.f0_extraction_failed") + detail);
     return;
   }
 
@@ -900,12 +905,11 @@ void EditorController::analyzeAudio(
     }
     else
     {
-      juce::MessageManager::callAsync([modelPath]()
-                                      { juce::AlertWindow::showMessageBoxAsync(
-                                            juce::AlertWindow::WarningIcon, TR("error.inference_failed"),
-                                            TR("error.vocoder_load_failed") + "\n" +
-                                                modelPath.getFullPathName() + "\n\n" +
-                                                TR("error.check_model_install")); });
+      publishEditorNotice(EditorNotice::Kind::VocoderLoadFailed,
+                          TR("error.inference_failed"),
+                          TR("error.vocoder_load_failed") + "\n" +
+                              modelPath.getFullPathName() + "\n\n" +
+                              TR("error.check_model_install"));
       return;
     }
   }
@@ -990,31 +994,6 @@ void EditorController::segmentIntoNotesAsync(
     }); });
 }
 
-bool EditorController::takeGameModelsNotice(GameModelsNotice &out)
-{
-  const juce::ScopedLock lock(gameNoticeLock);
-  if (!pendingGameNotice.update)
-    return false;
-  out = pendingGameNotice;
-  pendingGameNotice.update = false;
-  return true;
-}
-
-void EditorController::publishGameModelsNotice(bool missing,
-                                               const juce::String &summary,
-                                               const juce::String &detail)
-{
-  {
-    const juce::ScopedLock lock(gameNoticeLock);
-    pendingGameNotice.update = true;
-    pendingGameNotice.missing = missing;
-    pendingGameNotice.summary = summary;
-    pendingGameNotice.detail = detail;
-  }
-  if (missing)
-    LOG("GAME models unavailable: " + detail.replace("\n", " | "));
-}
-
 void EditorController::segmentIntoNotes(Project &targetProject,
                                         std::function<void()> onStreamingUpdate,
                                         std::function<void(double)> onProgress)
@@ -1030,7 +1009,7 @@ void EditorController::segmentIntoNotes(Project &targetProject,
 
   if (!gameDetector || !gameDetector->isLoaded())
   {
-    // V6: this used to open an AlertWindow on top of the piano roll. The
+    // V6 (D-406): this used to open an AlertWindow on top of the piano roll. The
     // missing GAME models are editor state now: the rail paints the headline
     // and the full detail (paths and per-file OK/MISSING) goes to the log and
     // the notice tooltip. The editor stays usable.
@@ -1039,15 +1018,15 @@ void EditorController::segmentIntoNotes(Project &targetProject,
     const auto headline =
         files.allPresent ? juce::String(TR("error.model_load_failed"))
                          : juce::String(TR("error.game_models_missing"));
-    publishGameModelsNotice(
-        true, headline,
+    publishEditorNotice(
+        EditorNotice::Kind::GameModels, headline,
         gameModels::describeUnavailable(
             gameModelDir, bundlePath, gameDetector != nullptr,
             gameDetector != nullptr && gameDetector->isLoaded(), headline));
     return;
   }
 
-  publishGameModelsNotice(false, {}, {});
+  publishEditorNotice(EditorNotice::Kind::Clear, {}, {});
 
   if (gameDetector && gameDetector->isLoaded() &&
       audioData.waveform.getNumSamples() > 0)

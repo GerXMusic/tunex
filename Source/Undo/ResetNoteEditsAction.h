@@ -4,7 +4,7 @@
 #pragma once
 
 #include "UndoableAction.h"
-#include "../UI/PianoRoll/States/NoteEditState.h"
+#include "../Models/NoteEditState.h"
 
 #include <memory>
 #include <vector>

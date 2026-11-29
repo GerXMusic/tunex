@@ -6,7 +6,7 @@
 #
 #   python tools/check-modularity.py          # exit 0 (ok) / 1 (violation)
 #
-# Two checks, both cheap enough to run on every CI shard:
+# Three checks, all cheap enough to run on every CI shard:
 #
 # 1. Size ratchet. No file of Source may pass 1.000 physical lines unless it
 #    is listed in RATCHET below; a listed file may shrink but not grow. A new
@@ -14,10 +14,24 @@
 #    fails. Lowering an entry after a split is a normal commit; raising one is
 #    a decision, not a fix.
 # 2. Layer rules. An include that resolves inside Source is classified by its
-#    top-level module and must respect the dependency direction:
-#       Audio     -> must not include UI or Plugin
-#       Models    -> must not include Audio
-#       Utils/Core-> must not include Models
+#    top-level module and must respect dependency direction. V8 (D-408) extends
+#    the guard from the three original rules to the whole documented matrix in
+#    Source/ARQUITECTURA.md:
+#       UI             -> may not include Plugin (one pure-logic exception)
+#       App/Interfaces -> may not include UI
+#       Plugin         -> may not include UI (same exception)
+#       Audio          -> may not include UI or Plugin
+#       Undo           -> may not include UI, Audio or Plugin
+#       Models         -> may not include Audio, UI, Plugin or Undo
+#       Domain         -> may not include Audio, UI, Plugin or Undo
+#       Utils/Core     -> may not include App, Audio, Domain, Models, Plugin,
+#                         UI or Undo (it is the leaf)
+#       Utils/Settings -> may not include App, UI, Plugin or Undo
+#    Models <-> Domain is left alone on purpose: the two still include each
+#    other and ARQUITECTURA.md accepts it until a separate decision moves the
+#    rules that know Models. This guard does not grow into that rewrite.
+# 3. Exception list. A rule may allow one destination file by name; the only
+#    one today is the pure-logic CursorFollowPolicy.h that Plugin reads from UI.
 #
 # Physical lines are counted like an editor shows them: newlines, plus one
 # when the last line has no trailing newline.
@@ -51,9 +65,22 @@ RATCHET = {
 
 # (module directory, modules it must not include)
 LAYER_RULES = (
+    ("UI", ("Plugin",)),
+    ("App", ("UI",)),
+    ("Plugin", ("UI",)),
     ("Audio", ("UI", "Plugin")),
-    ("Models", ("Audio",)),
-    ("Utils/Core", ("Models",)),
+    ("Undo", ("UI", "Audio", "Plugin")),
+    ("Models", ("Audio", "UI", "Plugin", "Undo")),
+    ("Domain", ("Audio", "UI", "Plugin", "Undo")),
+    ("Utils/Core", ("App", "Audio", "Domain", "Models", "Plugin", "UI", "Undo")),
+    ("Utils/Settings", ("App", "UI", "Plugin", "Undo")),
+)
+
+# (source module, destination file relative to Source) that its rule allows.
+# CursorFollowPolicy.h is pure logic (no widgets, no JUCE UI), and the plug-in
+# reads it directly; see Source/ARQUITECTURA.md.
+LAYER_EXCEPTIONS = (
+    ("Plugin", "UI/CursorFollowPolicy.h"),
 )
 
 SOURCE_SUFFIXES = (".cpp", ".cc", ".cxx", ".h", ".hpp", ".hxx")
@@ -130,6 +157,8 @@ def check_layers(failures):
         if not rules:
             continue
         forbidden_modules = rules[0][1]
+        allowed_files = {target for module, target in LAYER_EXCEPTIONS
+                         if module == src_module}
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError as error:
@@ -144,6 +173,9 @@ def check_layers(failures):
                 continue
             resolved = resolve_include(path, target)
             if resolved is None:
+                continue
+            dst_rel = relative(resolved)
+            if dst_rel in allowed_files:
                 continue
             dst_module = module_of(resolved)
             if dst_module in forbidden_modules:
@@ -169,8 +201,10 @@ def main() -> int:
         return 1
 
     print(
-        "OK: %d files, %d over %d lines (all in the ratchet), layer rules respected"
-        % (sum(1 for _ in iter_sources()), len(RATCHET), SIZE_LIMIT)
+        "OK: %d files, %d over %d lines (all in the ratchet), %d layer rules "
+        "and %d exception(s) respected"
+        % (sum(1 for _ in iter_sources()), len(RATCHET), SIZE_LIMIT,
+           len(LAYER_RULES), len(LAYER_EXCEPTIONS))
     )
     return 0
 

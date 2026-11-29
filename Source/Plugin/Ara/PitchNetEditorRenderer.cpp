@@ -432,39 +432,6 @@ void PitchNetEditorRenderer::writePreviewLoop(
   }
 }
 
-bool PitchNetEditorRenderer::readFromARARegions(
-    juce::AudioBuffer<float> &buffer, juce::int64 timeInSamples,
-    int numSamples) {
-  buffer.clear();
-  bool didRender = false;
-  for (auto *region : getPlaybackRegions()) {
-    if (!region || !region->getAudioModification())
-      continue;
-
-    auto *source = region->getAudioModification()->getAudioSource();
-    auto it = readers.find(const_cast<juce::ARAAudioSource *>(source));
-    if (it == readers.end() && source)
-      it = readers.emplace(const_cast<juce::ARAAudioSource *>(source),
-                           std::make_unique<juce::ARAAudioSourceReader>(
-                               const_cast<juce::ARAAudioSource *>(source)))
-               .first;
-    if (it == readers.end())
-      continue;
-
-    juce::AudioBuffer<float> regionBuffer(buffer.getNumChannels(), numSamples);
-    regionBuffer.clear();
-    if (!readPlaybackRegionIntoBlock(region, *it->second, sampleRate,
-                                     timeInSamples, regionBuffer))
-      continue;
-
-    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
-      buffer.addFrom(ch, 0, regionBuffer, ch, 0, numSamples);
-    didRender = true;
-  }
-
-  return didRender;
-}
-
 bool PitchNetEditorRenderer::processBlock(
     juce::AudioBuffer<float> &buffer, juce::AudioProcessor::Realtime realtime,
     const juce::AudioPlayHead::PositionInfo &posInfo) noexcept {

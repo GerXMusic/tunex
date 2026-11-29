@@ -5,7 +5,7 @@
 #include "../../Models/Project.h"
 #include "../../Utils/Core/Constants.h"
 #include "../../Utils/UI/Theme.h"
-#include "../RegionPreview.h"
+#include "../../App/Interfaces/RegionPreview.h"
 
 class OverviewPanel : public juce::Component {
 public:

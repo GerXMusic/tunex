@@ -82,15 +82,17 @@ int main()
         CHECK(juce::Component::getNumCurrentlyModalComponents() == 0);
         CHECK(!anyDialogOnDesktop());
 
-        EditorController::GameModelsNotice notice;
-        CHECK(controller.takeGameModelsNotice(notice));
-        CHECK(notice.missing);
+        EditorNotice notice;
+        CHECK(controller.takeEditorNotice(notice));
+        CHECK(notice.kind == EditorNotice::Kind::GameModels);
+        CHECK(notice.isProblem());
+        CHECK(!notice.isClear());
         CHECK(notice.summary.isNotEmpty());
         CHECK(notice.detail.contains("encoder.onnx"));
 
         // Un intento = un aviso. El timer no lo pinta una y otra vez.
-        EditorController::GameModelsNotice again;
-        CHECK(!controller.takeGameModelsNotice(again));
+        EditorNotice again;
+        CHECK(!controller.takeEditorNotice(again));
     }
 
     root.deleteRecursively();

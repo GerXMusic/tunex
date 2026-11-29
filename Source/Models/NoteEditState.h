@@ -3,14 +3,19 @@
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 #pragma once
 
-#include "../../../Models/Note.h"
-#include "../../../Domain/NotePitch.h"
+#include "Note.h"
+#include "../Domain/NotePitch.h"
 
 #include <vector>
 
 // The saved state of one note's edits and the predicates that ask whether a
 // note has any. Moved out of PianoRollComponent.cpp without changing what is
 // captured, what "restablecer" restores, or which notes count as edited.
+//
+// V8 (D-408): vive en Models, no en UI. Es una copia de VALORES de una Note
+// (como TransformParams), asi que Undo/ResetNoteEditsAction puede usarla sin
+// que Undo dependa de UI. El namespace conserva el nombre historico para no
+// cambiar ni una llamada; lo que cambio es solo la ruta del fichero.
 namespace pianoRollEditState
 {
 

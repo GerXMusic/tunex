@@ -1,6 +1,11 @@
 #pragma once
 
-#include "../JuceHeader.h"
+// V8 (D-408): los tipos que comparten el contrato (IMainView) y la vista viven
+// aqui, en App/Interfaces. Antes estaban en UI/RegionPreview.h e IMainView solo
+// podia verlos incluyendo UI, que es el ciclo App/Interfaces -> UI que se cerro.
+// El contenido es el mismo: JUCE y un Project prestado (nunca propio).
+
+#include "../../JuceHeader.h"
 #include <memory>
 #include <functional>
 #include <vector>

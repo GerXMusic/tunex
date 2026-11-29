@@ -36,7 +36,7 @@
 #include "../States/SplitHandler.h"
 #include "../States/PitchDrawingHandler.h"
 #include "../States/TimingHandler.h"
-#include "../States/NoteEditState.h"
+#include "../../../Models/NoteEditState.h"
 #include "../PitchDrawingConfirmationPanel.h"
 #include "../../Components/PitchPopupMenu.h"
 #include "../../Components/CanvasPopupMenu.h"

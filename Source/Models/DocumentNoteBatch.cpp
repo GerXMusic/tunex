@@ -3,7 +3,7 @@
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 #include "DocumentNoteBatch.h"
 
-#include "../Undo/TimingAction.h"
+#include "NoteTimingState.h"
 #include "../Utils/Core/Constants.h"
 #include "../Domain/NotePitch.h"
 #include "../Domain/PitchCurveProcessor.h"

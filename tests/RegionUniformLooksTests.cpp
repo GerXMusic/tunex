@@ -19,7 +19,7 @@
 #include "../Source/Models/Project.h"
 #include "../Source/UI/PianoRoll/RegionNoteStyle.h"
 #include "../Source/UI/PianoRollComponent.h"
-#include "../Source/UI/RegionPreview.h"
+#include "../Source/App/Interfaces/RegionPreview.h"
 
 #include <cmath>
 #include <iostream>

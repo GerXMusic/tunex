@@ -4,7 +4,7 @@
 #pragma once
 
 #include "GuideApplicationPlan.h"
-#include "../Undo/DocumentBatchAction.h"
+#include "DocumentNoteBatch.h"
 
 #include <vector>
 

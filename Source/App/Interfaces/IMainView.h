@@ -3,7 +3,7 @@
 #include "../../JuceHeader.h"
 #include "../../Models/HostTempoMap.h"
 #include "../../Models/DocumentNoteIndex.h"
-#include "../../UI/RegionPreview.h"
+#include "RegionPreview.h"
 #include <functional>
 #include <memory>
 #include <vector>

@@ -3,7 +3,7 @@
 #include "../../JuceHeader.h"
 #include "../../Models/Project.h"
 #include "CoordinateMapper.h"
-#include "../RegionPreview.h"
+#include "../../App/Interfaces/RegionPreview.h"
 #include <optional>
 
 class PitchToolController;
