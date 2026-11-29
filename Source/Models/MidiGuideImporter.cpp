@@ -158,6 +158,10 @@ bool MidiGuideImporter::fromJson(const juce::var &json, GuideSource &destination
     source.kind = object->getProperty("kind").toString().toStdString();
     source.importedAt =
         object->getProperty("created_utc").toString().toStdString();
+    // V2/D-401: additive. Old live JSON has no track_name; the role then comes
+    // from the label. The origin name is never the owner of the sidecar.
+    source.trackName =
+        object->getProperty("track_name").toString().toStdString();
     if (source.kind.empty())
         source.kind = "file";
     if (source.id.empty())

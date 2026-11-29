@@ -5,8 +5,10 @@
 
 #include "MidiGuideLive.h"
 #include "MidiGuidePersistence.h"
+#include "MidiGuideSourceStyle.h"
 
 #include <algorithm>
+#include <set>
 
 namespace
 {
@@ -27,6 +29,20 @@ bool cacheMatches(const std::vector<GuideSource>& cache,
     }
     return true;
 }
+
+// Entries the live folder owns: the ones the sync has written (origin "live"),
+// and the ones a sidecar round trip kept as origin "document" while still
+// being a live snapshot (kind "reascript"/"companion"). A .mid import, a
+// legacy cache migration or a document-only guide is never removed by a scan.
+bool isLiveManagedEntry(const std::shared_ptr<const GuideSource>& guide,
+                        const juce::String& origin)
+{
+    if (origin == "live")
+        return true;
+    if (origin != "document")
+        return false;
+    return guide->kind == "reascript" || guide->kind == "companion";
+}
 } // namespace
 
 int DocumentMidiGuides::indexOf(const std::string& guideId) const
@@ -44,50 +60,147 @@ const GuideSource* DocumentMidiGuides::guideAt(int index) const
     return guides[static_cast<std::size_t>(index)].guide.get();
 }
 
+bool DocumentMidiGuides::canApplyAt(int index) const
+{
+    return index >= 0 && index < guideCount() &&
+           guides[static_cast<std::size_t>(index)].host;
+}
+
+DocumentMidiGuideStore::Bucket& DocumentMidiGuideStore::hostBucket()
+{
+    // "" is the bucket of guides that arrived before any track was bound (a
+    // live sync in clip mode); bindTrack adopts it (D-401 §2).
+    return buckets[trackKey];
+}
+
+const DocumentMidiGuideStore::Bucket&
+DocumentMidiGuideStore::hostBucketConst() const
+{
+    const auto found = buckets.find(trackKey);
+    if (found != buckets.end())
+        return found->second;
+    static const Bucket empty;
+    return empty;
+}
+
+bool DocumentMidiGuideStore::isFromDisk() const
+{
+    return hostBucketConst().guidesFromDisk;
+}
+
+bool DocumentMidiGuideStore::isDiskAuthoritative() const
+{
+    return hostBucketConst().diskAuthoritative;
+}
+
+const std::vector<std::string>& DocumentMidiGuideStore::getLastLiveIds() const
+{
+    return hostBucketConst().lastLiveIds;
+}
+
+std::vector<DocumentMidiGuideStore::UnionEntry>
+DocumentMidiGuideStore::unionEntries() const
+{
+    // Stable order: owner key lexicographic, then the bucket's own order (which
+    // is the sidecar/scan order). One entry per source_id: the same guide in
+    // two buckets is one ref, and the HOST's copy is the one kept, because it
+    // is the only one that can be applied (D-401 §2/§7).
+    std::vector<UnionEntry> out;
+    std::map<std::string, std::size_t> indexById;
+    for (const auto& item : buckets)
+    {
+        // With no track bound the "" bucket IS the host bucket (hostBucket),
+        // so its guides stay applicable exactly as before V2.
+        const bool isHost = item.first == trackKey;
+        for (const auto& entry : item.second.entries)
+        {
+            const auto found = indexById.find(entry.guide->id);
+            if (found == indexById.end())
+            {
+                indexById.emplace(entry.guide->id, out.size());
+                out.push_back(UnionEntry{&entry, &item.first, isHost});
+                continue;
+            }
+            auto& existing = out[found->second];
+            if (isHost && !existing.host)
+            {
+                // Keep the union position; take the host's guide and owner.
+                existing.entry = &entry;
+                existing.trackKey = &item.first;
+                existing.host = true;
+            }
+        }
+    }
+    return out;
+}
+
+int DocumentMidiGuideStore::size() const
+{
+    std::set<std::string> ids;
+    for (const auto& item : buckets)
+        for (const auto& entry : item.second.entries)
+            ids.insert(entry.guide->id);
+    return static_cast<int>(ids.size());
+}
+
 bool DocumentMidiGuideStore::bindTrack(const juce::String& newTrackKey)
 {
     if (newTrackKey.isEmpty())
-        return false; // no document published (clip mode): keep the track's guides
+        return false; // no document published (clip mode): keep every bucket
     if (newTrackKey == trackKey)
         return false;
 
-    // R5d (D-358): a different key is not automatically "a different track".
-    // The key is stable now (Models/TrackIdentity.h), so the same track keeps
-    // it across a RegionSequence recreation; when it really changed, the
-    // previous list must not follow (another track is another history). The
-    // document's Projects DO follow: they are the only place a cache can come
-    // from, so an unknown key is imported from them instead of left empty.
-    //
-    // R7 (D-360): the sidecar is read first. When it answers (even with an
-    // empty list, which is what "the user removed them" looks like) it is the
-    // truth and the legacy cache is NOT migrated: that is how a removed guide
-    // used to come back from a stale Project copy.
-    const bool hadDocument = trackKey.isNotEmpty();
-    const auto documentProjects = observedProjects;
+    // R5d (D-358): the key is stable (TrackIdentity.h), so the same track keeps
+    // it across a RegionSequence recreation. V2/D-401: a DIFFERENT key is
+    // another owner, not another document: its bucket is created/loaded and the
+    // previous buckets stay, so the snapshot publishes the union.
+    const bool hadHost = trackKey.isNotEmpty();
+
+    if (!hadHost)
+    {
+        // Guides that arrived before the track was known (a live sync in clip
+        // mode) belong to whoever is bound first: adopt the "" bucket once.
+        const auto orphan = buckets.find(juce::String());
+        if (orphan != buckets.end())
+        {
+            auto& target = buckets[newTrackKey];
+            for (const auto& entry : orphan->second.entries)
+                addOrReplace(target, *entry.guide, entry.origin);
+            // The scan history travels with the guides: if an authoritative
+            // scan vouched for them, the next one may still retire them.
+            for (const auto& id : orphan->second.lastLiveIds)
+                if (std::find(target.lastLiveIds.begin(),
+                              target.lastLiveIds.end(),
+                              id) == target.lastLiveIds.end())
+                    target.lastLiveIds.push_back(id);
+            buckets.erase(orphan);
+        }
+    }
+
     trackKey = newTrackKey;
-    entries.clear();
-    importedProjects.clear();
-    observedProjects.clear();
-    lastLiveIds.clear(); // V3/D-374: another track, another scan history
-    guidesFromDisk = false;
-    diskAuthoritative = false;
+    auto& bucket = hostBucket();
     markDirty();
     publish();
 
-    if (!loadFromDisk())
+    if (!bucket.guidesFromDisk && !bucket.diskAuthoritative)
     {
-        bool adopted = false;
-        for (const auto* project : documentProjects)
-            if (project != nullptr)
-                adopted = importFromProject(*project) || adopted;
-        // First open of an older project: write the migrated guide so the next
-        // open reads the disk and the legacy cache stops being needed.
-        if (adopted)
-            persistIfPossible();
+        if (!loadBucketFromDisk(bucket, trackKey) && !hadHost)
+        {
+            // First open of an older project: the legacy Project cache is only
+            // a migration source for the FIRST bound track (D-401 §2); another
+            // track's bucket must not inherit the host's guides, or they would
+            // become applicable from two owners.
+            bool adopted = false;
+            for (const auto* project : observedProjects)
+                if (project != nullptr)
+                    adopted = importFromProject(*project) || adopted;
+            if (adopted)
+                persistBucket(hostBucket(), trackKey);
+        }
     }
     publish();
 
-    return hadDocument;
+    return hadHost;
 }
 
 void DocumentMidiGuideStore::setDocumentKey(const juce::String& projectKey)
@@ -102,35 +215,44 @@ void DocumentMidiGuideStore::setDocumentKey(const juce::String& projectKey)
         return;
 
     // R11f (D-370): a different document fingerprint is a different VIEW of the
-    // same document, not another document. The sidecar has one path per track,
-    // so this view reads the very file the previous view wrote: the store
-    // ADOPTS it - what is in memory is kept and what the file holds replaces by
-    // id - instead of clearing the list and looking for a file that never
-    // existed (the second view change of R12 landed on 0/0 exactly because of
-    // that clear + new path). An empty list here would also be written next
-    // time, retiring the good sidecar to .bak.
-    const bool loaded = loadFromDisk();
-    if (!loaded)
+    // same document, not another document. V2/D-401: retry the load of EVERY
+    // bucket, not only the host's, because a bucket may have been created while
+    // the fingerprint was still unknown.
+    bool loadedAny = false;
+    for (auto& item : buckets)
+    {
+        if (item.first.isEmpty() || item.second.guidesFromDisk ||
+            item.second.diskAuthoritative)
+            continue;
+        loadedAny = loadBucketFromDisk(item.second, item.first) || loadedAny;
+    }
+    if (!loadedAny)
         importFromObservedProjects();
 
-    // A guide that arrived before the view had a key (bindTrack with no key, a
-    // live sync, a Project migration) has not been written yet: materialise it
-    // under the track's single path. persistIfPossible refuses an empty list
-    // without disk authority, so this can never retire a good file.
-    if (!diskAuthoritative && !entries.empty())
-        persistIfPossible();
+    // A guide that arrived before the view had a key (a live sync, a Project
+    // migration) has not been written yet: materialise it under its track's
+    // single path. persistBucket refuses an empty list without disk authority,
+    // so this can never retire a good file.
+    for (auto& item : buckets)
+    {
+        if (item.first.isEmpty() || item.second.diskAuthoritative ||
+            item.second.entries.empty())
+            continue;
+        persistBucket(item.second, item.first);
+    }
 
     publish();
 }
 
-bool DocumentMidiGuideStore::loadFromDisk()
+bool DocumentMidiGuideStore::loadBucketFromDisk(Bucket& bucket,
+                                                const juce::String& key)
 {
-    guidesFromDisk = false;
-    diskAuthoritative = false;
-    if (persistence == nullptr || documentKey.isEmpty() || trackKey.isEmpty())
+    bucket.guidesFromDisk = false;
+    bucket.diskAuthoritative = false;
+    if (persistence == nullptr || documentKey.isEmpty() || key.isEmpty())
         return false;
 
-    const auto result = persistence->load(documentKey, trackKey);
+    const auto result = persistence->load(documentKey, key);
     if (result.status == MidiGuideLoadResult::Status::rejected)
     {
         // A corrupt or foreign sidecar must not break the load: report it and
@@ -142,9 +264,9 @@ bool DocumentMidiGuideStore::loadFromDisk()
         return false; // no file at all
 
     for (const auto& guide : result.guides)
-        addOrReplace(guide, "document");
-    guidesFromDisk = true; // authoritative, empty list included
-    diskAuthoritative = true;
+        addOrReplace(bucket, guide, "document");
+    bucket.guidesFromDisk = true; // authoritative, empty list included
+    bucket.diskAuthoritative = true;
     markDirty();
     return true;
 }
@@ -155,14 +277,15 @@ bool DocumentMidiGuideStore::importFromObservedProjects()
     for (const auto* project : observedProjects)
         if (project != nullptr)
             adopted = importFromProject(*project) || adopted;
-    if (adopted)
-        persistIfPossible(); // materialize the migration so the next open is disk
+    if (adopted && trackKey.isNotEmpty())
+        persistBucket(hostBucket(), trackKey); // materialize the migration
     return adopted;
 }
 
-bool DocumentMidiGuideStore::persistIfPossible()
+bool DocumentMidiGuideStore::persistBucket(Bucket& bucket,
+                                           const juce::String& key)
 {
-    if (persistence == nullptr || documentKey.isEmpty() || trackKey.isEmpty())
+    if (persistence == nullptr || documentKey.isEmpty() || key.isEmpty())
         return false;
     // Never create an empty sidecar out of nothing: a document save with no
     // guide must not shadow a legacy cache that has not been adopted yet.
@@ -172,26 +295,33 @@ bool DocumentMidiGuideStore::persistIfPossible()
     // user's sidecar to .bak. An empty list IS written when the sidecar is
     // already the authority (the user removed the last guide, removeAt), so a
     // removal still sticks.
-    if (!diskAuthoritative && entries.empty())
+    if (!bucket.diskAuthoritative && bucket.entries.empty())
         return false;
 
     std::vector<GuideSource> guides;
-    guides.reserve(entries.size());
-    for (const auto& entry : entries)
+    guides.reserve(bucket.entries.size());
+    for (const auto& entry : bucket.entries)
         guides.push_back(*entry.guide);
 
     juce::String error;
-    if (!persistence->save(documentKey, trackKey, guides, &error))
+    if (!persistence->save(documentKey, key, guides, &error))
     {
         if (error.isNotEmpty() && persistenceWarning.isEmpty())
             persistenceWarning = error;
         return false;
     }
-    diskAuthoritative = true;
+    bucket.diskAuthoritative = true;
     return true;
 }
 
-bool DocumentMidiGuideStore::flushPersistence() { return persistIfPossible(); }
+bool DocumentMidiGuideStore::flushPersistence()
+{
+    bool wrote = false;
+    for (auto& item : buckets)
+        if (item.first.isNotEmpty())
+            wrote = persistBucket(item.second, item.first) || wrote;
+    return wrote;
+}
 
 juce::String DocumentMidiGuideStore::takePersistenceWarning()
 {
@@ -226,12 +356,13 @@ bool DocumentMidiGuideStore::releaseProject(const Project* project)
 
     // Item changes release nothing, so the guides survive them (the R5 bug was
     // exactly the opposite). Only when the last Project of the document is
-    // gone is the document gone: the store releases the guides it adopted.
-    if (!observedProjects.empty() || entries.empty())
+    // gone is the document gone: every bucket is released (D-401 §2).
+    if (!observedProjects.empty())
         return false;
 
+    const bool hadGuides = !empty();
     clear();
-    return true;
+    return hadGuides;
 }
 
 bool DocumentMidiGuideStore::importFromProject(const Project& project)
@@ -244,42 +375,27 @@ bool DocumentMidiGuideStore::importFromProject(const Project& project)
     // R7 (D-360): when the sidecar answered, it is the truth. A Project copy
     // is only the one-time migration source, and importing it next to a valid
     // sidecar is how a removed guide came back.
-    if (guidesFromDisk)
+    if (hostBucketConst().guidesFromDisk)
         return false;
 
     bool adopted = false;
+    auto& bucket = hostBucket();
     for (const auto& legacy : project.getMidiGuides())
     {
         // The store is the truth: a guide already known by id (a live import of
         // the same source) is not duplicated by the legacy copy.
         if (findById(legacy.id) != nullptr)
             continue;
-        addOrReplace(legacy, "legacy");
+        addOrReplace(bucket, legacy, "legacy");
         adopted = true;
     }
     return adopted;
 }
 
-namespace
-{
-// Entries the live folder owns: the ones the sync has written (origin "live"),
-// and the ones a sidecar round trip kept as origin "document" while still
-// being a live snapshot (kind "reascript"/"companion"). A .mid import, a
-// legacy cache migration or a document-only guide is never removed by a scan.
-bool isLiveManagedEntry(const std::shared_ptr<const GuideSource>& guide,
-                        const juce::String& origin)
-{
-    if (origin == "live")
-        return true;
-    if (origin != "document")
-        return false;
-    return guide->kind == "reascript" || guide->kind == "companion";
-}
-} // namespace
-
 bool DocumentMidiGuideStore::syncLive(
     const std::vector<GuideSource>& liveGuides, bool authoritative)
 {
+    auto& bucket = hostBucket();
     bool changed = false;
     std::vector<std::string> seen;
     seen.reserve(liveGuides.size());
@@ -296,7 +412,7 @@ bool DocumentMidiGuideStore::syncLive(
         if (existing == nullptr || midiGuideLive::contentHash(*existing) !=
                                        midiGuideLive::contentHash(live))
         {
-            addOrReplace(live, "live");
+            addOrReplace(bucket, live, "live");
             changed = true;
         }
     }
@@ -304,77 +420,129 @@ bool DocumentMidiGuideStore::syncLive(
     if (authoritative)
     {
         // V3/D-374: "no longer in the folder" only applies to ids the last
-        // authoritative scan CONTRIBUTED. A guide the sidecar loaded (origin
-        // "document", kind "reascript") is the same guide, but no scan has
-        // vouched for it yet: an empty scan before the ReaScript runs must not
-        // retire it (that was the panel-open data loss). Once a scan brings it,
-        // its disappearance removes it (D-363).
-        for (int i = size() - 1; i >= 0; --i)
+        // authoritative scan CONTRIBUTED to THIS bucket. A guide the sidecar
+        // loaded (origin "document", kind "reascript") is the same guide, but
+        // no scan has vouched for it yet. V2/D-401: another track's bucket has
+        // its own history, so a host scan never retires its guides.
+        for (int i = static_cast<int>(bucket.entries.size()) - 1; i >= 0; --i)
         {
-            const auto& entry = entries[static_cast<std::size_t>(i)];
+            const auto& entry = bucket.entries[static_cast<std::size_t>(i)];
             if (!isLiveManagedEntry(entry.guide, entry.origin))
                 continue;
-            if (std::find(lastLiveIds.begin(), lastLiveIds.end(),
-                          entry.guide->id) == lastLiveIds.end())
+            if (std::find(bucket.lastLiveIds.begin(), bucket.lastLiveIds.end(),
+                          entry.guide->id) == bucket.lastLiveIds.end())
                 continue; // not contributed by a scan: not this scan's to remove
             if (std::find(seen.begin(), seen.end(), entry.guide->id) !=
                 seen.end())
                 continue;
             // Its file is gone: the guide goes with it (D-363).
-            entries.erase(entries.begin() + i);
+            bucket.entries.erase(bucket.entries.begin() + i);
             markDirty();
             changed = true;
         }
-        lastLiveIds = seen;
+        bucket.lastLiveIds = seen;
     }
 
     if (changed)
-        persistIfPossible();
+        persistBucket(bucket, trackKey);
     return changed;
 }
 
 std::pair<int, bool> DocumentMidiGuideStore::addOrReplace(
-    GuideSource guide, const juce::String& origin)
+    Bucket& bucket, GuideSource guide, const juce::String& origin)
 {
     if (guide.id.empty())
-        guide.id = "guide:" + std::to_string(entries.size());
+        guide.id = "guide:" + std::to_string(anonymousIds++);
 
-    for (std::size_t i = 0; i < entries.size(); ++i)
+    for (std::size_t i = 0; i < bucket.entries.size(); ++i)
     {
-        if (entries[i].guide->id == guide.id)
+        if (bucket.entries[i].guide->id == guide.id)
         {
             auto stored = std::make_shared<GuideSource>(std::move(guide));
-            entries[i].guide = std::move(stored);
-            entries[i].origin = origin;
+            bucket.entries[i].guide = std::move(stored);
+            bucket.entries[i].origin = origin;
             markDirty();
             return {static_cast<int>(i), true};
         }
     }
 
     auto stored = std::make_shared<GuideSource>(std::move(guide));
-    entries.push_back(Entry{std::move(stored), origin});
+    bucket.entries.push_back(Entry{std::move(stored), origin});
     markDirty();
-    return {static_cast<int>(entries.size()) - 1, true};
+    return {static_cast<int>(bucket.entries.size()) - 1, true};
 }
 
 int DocumentMidiGuideStore::upsert(GuideSource guide,
                                    const juce::String& origin)
 {
-    const auto added = addOrReplace(std::move(guide), origin);
-    persistIfPossible();
-    return added.first;
+    // The host's guide only: importing on one track never touches another
+    // track's sidecar (D-401 §2).
+    const auto added = addOrReplace(hostBucket(), std::move(guide), origin);
+    persistBucket(hostBucket(), trackKey);
+
+    const auto& bucket = hostBucket();
+    if (added.first < 0 ||
+        added.first >= static_cast<int>(bucket.entries.size()))
+        return -1;
+    const auto id = bucket.entries[static_cast<std::size_t>(added.first)]
+                        .guide->id;
+    return publish()->indexOf(id);
 }
 
 bool DocumentMidiGuideStore::removeAt(int index)
 {
-    if (index < 0 || index >= size())
+    const auto unionList = unionEntries();
+    if (index < 0 || index >= static_cast<int>(unionList.size()))
         return false;
-    entries.erase(entries.begin() + index);
-    markDirty();
-    // Removing the last guide is state too: diskAuthoritative makes this write
-    // an empty sidecar instead of silently keeping the old one.
-    persistIfPossible();
-    return true;
+    // D-401 §7: another track's guide is read-only from this editor.
+    if (!unionList[static_cast<std::size_t>(index)].host)
+        return false;
+
+    const auto id = unionList[static_cast<std::size_t>(index)].entry->guide->id;
+    auto& bucket = buckets[trackKey];
+    for (std::size_t i = 0; i < bucket.entries.size(); ++i)
+    {
+        if (bucket.entries[i].guide->id != id)
+            continue;
+        bucket.entries.erase(bucket.entries.begin() +
+                             static_cast<std::vector<Entry>::difference_type>(i));
+        markDirty();
+        // Removing the last guide is state too: diskAuthoritative makes this
+        // write an empty sidecar instead of silently keeping the old one.
+        persistBucket(bucket, trackKey);
+        return true;
+    }
+    return false;
+}
+
+bool DocumentMidiGuideStore::setGuideVisible(const std::string& guideId,
+                                             bool visible)
+{
+    bool changed = false;
+    for (auto& item : buckets)
+    {
+        auto& bucket = item.second;
+        bool bucketChanged = false;
+        for (auto& entry : bucket.entries)
+        {
+            if (entry.guide->id != guideId ||
+                entry.guide->visible == visible)
+                continue;
+            auto copy = std::make_shared<GuideSource>(*entry.guide);
+            copy->visible = visible;
+            entry.guide = std::move(copy);
+            bucketChanged = true;
+            changed = true;
+        }
+        if (bucketChanged)
+            persistBucket(bucket, item.first);
+    }
+    if (changed)
+    {
+        markDirty();
+        publish();
+    }
+    return changed;
 }
 
 void DocumentMidiGuideStore::clear()
@@ -383,19 +551,19 @@ void DocumentMidiGuideStore::clear()
     // (releaseProject when the last Project dies, i.e. the host closing or
     // unloading the project). Writing here would erase the user's guide the
     // moment the project was closed.
-    entries.clear();
+    buckets.clear();
     observedProjects.clear();
     importedProjects.clear();
-    lastLiveIds.clear(); // V3/D-374: the document is gone; no scan vouches
     markDirty();
     publish();
 }
 
 bool DocumentMidiGuideStore::writeCompatCache(Project& project) const
 {
+    const auto& bucket = hostBucketConst();
     std::vector<GuideSource> wanted;
-    wanted.reserve(entries.size());
-    for (const auto& entry : entries)
+    wanted.reserve(bucket.entries.size());
+    for (const auto& entry : bucket.entries)
         wanted.push_back(*entry.guide);
 
     if (cacheMatches(project.getMidiGuides(), wanted))
@@ -428,16 +596,26 @@ const DocumentMidiGuidesPtr& DocumentMidiGuideStore::publish()
 
     auto next = std::make_shared<DocumentMidiGuides>();
     next->trackKey = trackKey;
-    next->guides.reserve(entries.size());
-    for (const auto& entry : entries)
+    const auto unionList = unionEntries();
+    next->guides.reserve(unionList.size());
+    int order = 0;
+    for (const auto& united : unionList)
     {
+        const auto& entry = *united.entry;
         DocumentMidiGuideRef ref;
         ref.guide = entry.guide;
         ref.id = juce::String(entry.guide->id);
         ref.label = juce::String(entry.guide->label);
         ref.notes = static_cast<int>(entry.guide->notes.size());
         ref.origin = entry.origin;
-        next->totalNotes += ref.notes;
+        ref.trackKey = *united.trackKey;
+        ref.trackName = juce::String(entry.guide->trackName);
+        ref.role = midiGuideSource::roleFor(*entry.guide);
+        ref.colour = midiGuideSource::colourForSourceId(ref.id, ref.trackName);
+        ref.visible = entry.guide->visible;
+        ref.order = order++;
+        ref.host = united.host;
+        next->totalNotes += ref.notes; // unique refs: no double counting
         next->guides.push_back(std::move(ref));
     }
     published = std::move(next);
@@ -448,16 +626,28 @@ const DocumentMidiGuidesPtr& DocumentMidiGuideStore::publish()
 
 const GuideSource* DocumentMidiGuideStore::at(int index) const
 {
-    if (index < 0 || index >= size())
+    if (index < 0)
         return nullptr;
-    return entries[static_cast<std::size_t>(index)].guide.get();
+    const auto unionList = unionEntries();
+    if (index >= static_cast<int>(unionList.size()))
+        return nullptr;
+    return unionList[static_cast<std::size_t>(index)].entry->guide.get();
+}
+
+bool DocumentMidiGuideStore::canApplyAt(int index) const
+{
+    const auto unionList = unionEntries();
+    if (index < 0 || index >= static_cast<int>(unionList.size()))
+        return false;
+    return unionList[static_cast<std::size_t>(index)].host;
 }
 
 const GuideSource* DocumentMidiGuideStore::findById(
     const std::string& guideId) const
 {
-    for (const auto& entry : entries)
-        if (entry.guide->id == guideId)
-            return entry.guide.get();
+    for (const auto& item : buckets)
+        for (const auto& entry : item.second.entries)
+            if (entry.guide->id == guideId)
+                return entry.guide.get();
     return nullptr;
 }

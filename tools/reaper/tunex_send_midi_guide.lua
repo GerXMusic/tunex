@@ -160,13 +160,19 @@ local function main()
     end
 
     local label = trim(trackName .. " " .. takeName)
+    -- V2/D-401: `track_name` is the ORIGIN track name (the one the notes come
+    -- from). It is additive: OLD readers ignore it, and this file still writes
+    -- the same source_id / kind / track_id / take. It is not the owner of the
+    -- guide: the owner is the track whose TuneX sidecar receives it.
     local json = string.format(
         '{\n  "schema": 1,\n  "source_id": "%s",\n  "label": "%s",\n' ..
+        '  "track_name": "%s",\n' ..
         '  "track_id": "%s",\n  "take": "%s",\n' ..
         '  "kind": "reascript",\n  "host": "REAPER",\n' ..
         '  "created_utc": "%s",\n  "notes": [%s]\n}\n',
         jsonEscape(sourceId),
         jsonEscape(label),
+        jsonEscape(trackName),
         jsonEscape(trackGuid),
         jsonEscape(takeKey),
         os.date("!%Y-%m-%dT%H:%M:%SZ"),

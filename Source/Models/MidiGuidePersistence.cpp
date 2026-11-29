@@ -31,6 +31,12 @@ juce::String guideJson(const GuideSource &guide)
     out << "      \"kind\": " << quoted(juce::String(guide.kind)) << ",\n";
     out << "      \"importedAt\": " << quoted(juce::String(guide.importedAt))
         << ",\n";
+    // V2/D-401: additive entry fields. Old files have neither, and the reader
+    // defaults to "" (role from the label) and visible=true.
+    out << "      \"trackName\": " << quoted(juce::String(guide.trackName))
+        << ",\n";
+    out << "      \"visible\": " << (guide.visible ? "true" : "false")
+        << ",\n";
     out << "      \"notes\": [";
     for (std::size_t i = 0; i < guide.notes.size(); ++i)
     {
@@ -147,6 +153,11 @@ ParsedGuideFile parseGuideFile(const juce::File &file)
         guide.kind = guideObj->getProperty("kind").toString().toStdString();
         guide.importedAt =
             guideObj->getProperty("importedAt").toString().toStdString();
+        // V2/D-401: additive; absent in older sidecars (visible defaults true).
+        guide.trackName =
+            guideObj->getProperty("trackName").toString().toStdString();
+        const auto visibleVar = guideObj->getProperty("visible");
+        guide.visible = visibleVar.isVoid() ? true : static_cast<bool>(visibleVar);
         if (guide.id.empty())
         {
             parsed.why = "guide without id";

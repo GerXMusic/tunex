@@ -418,6 +418,15 @@ MidiGuideController::applyMidiGuideWithScope(const juce::String &requestedScope)
   }
   if (guide->notes.empty())
     return report;
+  // V2/D-401 §7: only the guide of the HOST track may be applied. Another
+  // track's guide is a read-only ghost; this is the only writer, so the guard
+  // lives here and not in the button (V3 disables it too).
+  if (!owner.midiGuideStore->canApplyAt(owner.selectedMidiGuide))
+  {
+    reportObject->setProperty("read_only", true);
+    owner.midiGuidePanel.setStatusText("guide of another track (read-only)");
+    return report;
+  }
 
   const HostTempoMap fallback = HostTempoMap::constant(
       owner.cachedHostTempoBpm, owner.cachedHostBeatNumerator, owner.cachedHostBeatDenominator);

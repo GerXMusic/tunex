@@ -7,6 +7,7 @@
 #include "Project.h"
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -28,15 +29,14 @@ class MidiGuidePersistence;
  * holds (identity, not equality). The store is the owner and the only writer;
  * nothing here knows about the active item.
  *
- * The per-modification copy (Project::getMidiGuides, JSON "midiGuides") stays
- * only as a compatibility cache: it is what older builds and the host archive
- * read, and it is the one-time migration source. It is written from here and
- * never read by the UI (SourceGuard_midi-guides enforces it). Persisting the
- * guide as state of the document is R7 (D-360): the store also writes a sidecar
- * through MidiGuidePersistence while the host archive stays unfixed (D-346).
- * R11f (D-370) pins one sidecar per track name: the document view no longer
- * names the file, so a view change adopts the track's guide instead of looking
- * for a second file. Identity/sync is R10.
+ * MULTI-TRACK (V2, D-401/D-402). The store keeps one bucket per OWNER track
+ * (the key of its sidecar, Models/TrackIdentity.h) and publishes the union of
+ * all of them. The bound track is the HOST: only its guides may be applied,
+ * and importing/removing writes only its bucket. Guides of other tracks are
+ * read-only ghosts. The per-modification copy (Project::getMidiGuides, JSON
+ * "midiGuides") stays only as a compatibility cache: it is what older builds
+ * and the host archive read, and it is the one-time migration source. It is
+ * written from here and never read by the UI (SourceGuard_midi-guides).
  *
  * Axes: the guide is in quarter notes (MidiGuide.h); it becomes host seconds
  * through HostTempoMap, and the canvas turns host into project seconds with the
@@ -50,18 +50,31 @@ struct DocumentMidiGuideRef
     juce::String id;
     juce::String label;
     int notes = 0;
-    juce::String origin; // "live" | "file" | "legacy"
+    juce::String origin; // "live" | "file" | "legacy" | "document"
+
+    // D-401 §2: additive per-source state. `trackKey` is the OWNER (the sidecar
+    // bucket), `trackName` the origin track; `order` is the stable draw order.
+    juce::String trackKey;
+    juce::String trackName;
+    juce::String role;   // lead | harmony | double | adlib | otra
+    juce::String colour; // "#RRGGBB" (ARA colour may override it in the view)
+    bool visible = true;
+    int order = 0;
+    bool host = false; // owner is the bound track: this ref may be applied
 };
 
 struct DocumentMidiGuides
 {
-    juce::String trackKey; // the document this snapshot belongs to
+    juce::String trackKey; // host track key of this snapshot (compatibility)
     std::vector<DocumentMidiGuideRef> guides;
+    // Unique refs only: the same source_id in two buckets is one guide.
     int totalNotes = 0;
     int guideCount() const { return static_cast<int>(guides.size()); }
     bool empty() const { return guides.empty(); }
     int indexOf(const std::string& guideId) const;
     const GuideSource* guideAt(int index) const;
+    // D-401 §7: only the host's guide is writable; the rest are read-only.
+    bool canApplyAt(int index) const;
 };
 
 using DocumentMidiGuidesPtr = std::shared_ptr<const DocumentMidiGuides>;
@@ -79,15 +92,14 @@ using DocumentMidiGuidesPtr = std::shared_ptr<const DocumentMidiGuides>;
  *  - observeProjects() tells the store which Projects the document has (the
  *    plug-in publishes them with the note index). A Project that dies is
  *    released with releaseProject(); when the LAST observed Project dies the
- *    document is gone and the store empties, so nothing refers to a dead
+ *    document is gone and every bucket empties, so nothing refers to a dead
  *    Project. Item changes release nothing, which is exactly the R5 fix.
- *  - bindTrack() scopes the store to one ARA track. The key is STABLE (see
- *    Models/TrackIdentity.h): the same track keeps the same key when the host
- *    recreates its region sequence, so the store is not emptied. An unknown
- *    key adopts the guides the document's Project caches still carry, instead
- *    of leaving the list empty; an empty result is only valid when there is no
- *    guide anywhere.
- *  - importFromProject() adopts a Project's legacy "midiGuides" once.
+ *  - bindTrack() makes a track the HOST. The key is STABLE (TrackIdentity.h):
+ *    the same track keeps the same key when the host recreates its region
+ *    sequence. Another key is another OWNER, not another document: its bucket
+ *    is created/loaded and the previous buckets are KEPT (D-401 §2).
+ *  - importFromProject() adopts a Project's legacy "midiGuides" once, into the
+ *    host bucket (or the "" bucket when no track is bound yet).
  */
 class DocumentMidiGuideStore
 {
@@ -98,13 +110,12 @@ public:
     DocumentMidiGuideStore(const DocumentMidiGuideStore&) = delete;
     DocumentMidiGuideStore& operator=(const DocumentMidiGuideStore&) = delete;
 
-    // True when the track key changed (another track/document was bound).
-    // An empty key means "no document published" and keeps what is there (clip
-    // mode must not wipe the track's guides). The same key is a no-op, so a
-    // recreated RegionSequence with a stable key does not lose the guides. An
-    // unknown key does not keep the previous track's list, but it does import
-    // whatever the document's Project caches carry: the store is only empty
-    // when there is no guide anywhere (R5d, D-358).
+    // True when there was a previous host (the bound track changed). An empty
+    // key means "no document published" and keeps every bucket (clip mode must
+    // not wipe the track's guides). The same key is a no-op, so a recreated
+    // RegionSequence with a stable key does not lose the guides. Another key
+    // loads its own sidecar and adopts the Project caches only on the FIRST
+    // bind; nothing is deleted (D-401 §2).
     bool bindTrack(const juce::String& trackKey);
 
     // The Projects of the current document, deduplicated. Empty is ignored: a
@@ -112,58 +123,59 @@ public:
     void observeProjects(std::vector<const Project*> projects);
 
     // Drops the Project from the document. When it was the last one observed,
-    // the document is gone: the guides are released and the snapshot rebuilt
-    // empty. Returns true when the store was emptied.
+    // the document is gone: every bucket is released and the snapshot rebuilt
+    // empty. Returns true when the store had guides to release.
     bool releaseProject(const Project* project);
 
-    // One-time migration of the per-modification "midiGuides" copy. A guide
-    // already known by id is not duplicated (the store is the truth); the new
-    // ones keep their own id. A Project is imported at most once, so removing a
-    // guide does not resurrect it from the stale cache. Returns true if it
-    // adopted at least one guide.
+    // One-time migration of the per-modification "midiGuides" copy, into the
+    // host bucket (or "" when no track is bound). A guide already known by id
+    // is not duplicated (the store is the truth). A Project is imported at most
+    // once, so removing a guide does not resurrect it from the stale cache.
     bool importFromProject(const Project& project);
 
     // Live-file merge (syncLiveMidiGuides, R10/D-363): same id replaces when
-    // the CONTENT HASH differs (never the note count), a new id is appended.
-    // V3/D-374: only the ids the LAST AUTHORITATIVE scan contributed
-    // (`lastLiveIds`) can be removed, and only when the new authoritative scan
-    // no longer brings them. A scan with no folder (authoritative == false)
-    // keeps everything and updates no list; an authoritative scan that has
-    // never contributed an id (first scan, or the folder was missing until
-    // now) removes nothing, so the guide a sidecar loaded survives the panel
-    // opening before the ReaScript runs. Never touches the UI.
+    // the CONTENT HASH differs (never the note count), a new id is appended to
+    // the HOST bucket (or "" when no track is bound). Only the ids the LAST
+    // AUTHORITATIVE scan contributed to that bucket can be removed, and only
+    // when the new authoritative scan no longer brings them: a scan of the host
+    // can never retire another track's guides (D-401 §2). Never touches the UI.
     bool syncLive(const std::vector<GuideSource>& liveGuides,
                   bool authoritative = false);
 
-    // A file import: replaces the guide with that id or appends it. Returns its
-    // index, -1 if the guide is empty and had nothing to add.
+    // A file import into the HOST bucket: replaces the guide with that id or
+    // appends it. Returns its published index, -1 if it had nothing to add.
     int upsert(GuideSource guide, const juce::String& origin = "file");
 
+    // Removes from the HOST bucket only; a ref owned by another track returns
+    // false (read-only, D-401 §7). An index that is valid today.
     bool removeAt(int index);
     void clear();
 
+    // Per-source visibility (D-401 §6): view state, settable on any row, so it
+    // is written to every bucket that carries the guide. Returns true when a
+    // value changed.
+    bool setGuideVisible(const std::string& guideId, bool visible);
+
     // --- Disk persistence (R7 D-360, R11f D-370) --------------------------
-    // One sidecar per TRACK KEY, and nothing else names the file (D-370). The
-    // store owns the guides, so it is also the only writer: every user mutation
-    // persists, and no path outside this class writes the file.
-    //
-    // A document fingerprint may arrive after bindTrack (sources are created
-    // later than the editor in some hosts), which is why setDocumentKey()
-    // retries the load itself; it is recorded in the file but is NOT part of
-    // its path. A new fingerprint is a new VIEW of the same document, so
-    // setDocumentKey ADOPTS the track's file instead of clearing the list: the
-    // in-memory guides stay and the file's guides replace by id. An empty key
-    // means "no document published", and then nothing is read or written (clip
-    // mode must not invent a file).
+    // One sidecar per TRACK KEY (owner), and nothing else names the file. The
+    // store owns the guides, so it is also the only writer. A document
+    // fingerprint may arrive after bindTrack (sources are created later than
+    // the editor in some hosts), which is why setDocumentKey() retries the load
+    // of every bucket; it is recorded in the files but is NOT part of a path.
+    // A new fingerprint is a new VIEW of the same document, so setDocumentKey
+    // ADOPTS the tracks' files instead of clearing: the in-memory guides stay
+    // and the files' guides replace by id. An empty key means "no document
+    // published", and then nothing is read or written (clip mode must not
+    // invent a file).
     void setPersistence(MidiGuidePersistence* persistenceIn) {
         persistence = persistenceIn;
     }
     void setDocumentKey(const juce::String& projectKey);
     const juce::String& getDocumentKey() const { return documentKey; }
 
-    // Writes the guides now. Called on host save so a save is also a flush.
-    // Returns false when there is nothing writable (no document key, no track
-    // key) or the write failed.
+    // Writes every bucket with a non-empty track key now (host included).
+    // Called on host save so a save is also a flush. Returns true when at least
+    // one file was written.
     bool flushPersistence();
 
     // Rejected or unwritable sidecar: the UI consumes this once and shows it.
@@ -173,36 +185,35 @@ public:
     const juce::String& peekPersistenceWarning() const {
         return persistenceWarning;
     }
-    bool isFromDisk() const { return guidesFromDisk; }
-    // The sidecar for (documentKey, trackKey) answered, so it is the truth
-    // (an empty list included). Read-only view for guide_debug (V3/D-374).
-    bool isDiskAuthoritative() const { return diskAuthoritative; }
-    const std::vector<std::string>& getLastLiveIds() const {
-        return lastLiveIds;
-    }
+    // Host bucket only: the sidecar answered, so it is the truth.
+    bool isFromDisk() const;
+    bool isDiskAuthoritative() const;
+    // Host bucket (or ""): ids contributed by its last authoritative scan.
+    const std::vector<std::string>& getLastLiveIds() const;
 
-    // Compatibility cache: writes the document's guides into one live Project
-    // so the existing archive/JSON keeps carrying them (R7 owns real
-    // persistence). Only called from here, never the read path.
+    // Compatibility cache: writes the HOST bucket's guides into one live
+    // Project so the existing archive/JSON keeps carrying them. Only called
+    // from here, never the read path (D-401 §2: not the union).
     bool writeCompatCache(Project& project) const;
     bool writeCompatCache(std::vector<Project*>& projects) const;
 
     // Rebuilds the immutable snapshot when something changed; otherwise returns
-    // the same publication. The reference is stable until the next mutation.
-    // V3/D-374: every rebuild bumps generation(), so a view (or guide_debug)
-    // can tell "the store has nothing" from "the view has not refreshed yet"
-    // without comparing pointers or note counts.
+    // the same publication. Every rebuild bumps generation(), so a view can
+    // tell "the store has nothing" from "the view has not refreshed yet".
     const DocumentMidiGuidesPtr& publish();
     const DocumentMidiGuidesPtr& snapshot() const { return published; }
     std::uint64_t generation() const { return publishedGeneration; }
 
-    int size() const { return static_cast<int>(entries.size()); }
-    bool empty() const { return entries.empty(); }
+    // The published UNION: one entry per source_id, in stable order.
+    int size() const;
+    bool empty() const { return size() == 0; }
     const GuideSource* at(int index) const;
     const GuideSource* findById(const std::string& guideId) const;
+    bool canApplyAt(int index) const;
     int countObservedProjects() const {
         return static_cast<int>(observedProjects.size());
     }
+    // The HOST track key (compatibility; D-401 §2).
     const juce::String& getTrackKey() const { return trackKey; }
 
 private:
@@ -212,37 +223,48 @@ private:
         juce::String origin;
     };
 
-    // Appends or replaces by id; returns the index and whether it changed.
-    std::pair<int, bool> addOrReplace(GuideSource guide, const juce::String& origin);
+    // One owner track: its sidecar state and its live-scan history (D-401).
+    struct Bucket
+    {
+        std::vector<Entry> entries;
+        std::vector<std::string> lastLiveIds;
+        bool guidesFromDisk = false;
+        bool diskAuthoritative = false;
+    };
+
+    struct UnionEntry
+    {
+        const Entry* entry = nullptr;
+        const juce::String* trackKey = nullptr;
+        bool host = false;
+    };
+
+    // The bucket of the bound track, or the "" bucket when no track is bound.
+    Bucket& hostBucket();
+    const Bucket& hostBucketConst() const;
+    std::vector<UnionEntry> unionEntries() const;
+
+    // Appends or replaces by id inside one bucket; returns index and change.
+    std::pair<int, bool> addOrReplace(Bucket& bucket, GuideSource guide,
+                                      const juce::String& origin);
     void markDirty() { dirty = true; }
 
-    // Disk helpers (R7): validate/adopt the sidecar, then migrate the legacy
-    // Project cache only when there is no usable sidecar. persistIfPossible()
-    // never creates an empty file out of nothing, so a headless project save
-    // cannot shadow a cache that was never adopted.
-    bool loadFromDisk();
+    // Disk helpers: validate/adopt the bucket's sidecar, then migrate the
+    // legacy Project cache only when there is no usable sidecar.
+    bool loadBucketFromDisk(Bucket& bucket, const juce::String& key);
+    bool persistBucket(Bucket& bucket, const juce::String& key);
     bool importFromObservedProjects();
-    bool persistIfPossible();
 
-    std::vector<Entry> entries;
+    std::map<juce::String, Bucket> buckets;
     std::vector<const Project*> observedProjects;
     std::vector<const Project*> importedProjects;
-    juce::String trackKey;
+    juce::String trackKey; // host; "" = no track bound yet
     DocumentMidiGuidesPtr published;
     std::uint64_t publishedGeneration = 0;
     bool dirty = true;
-    // V3/D-374: ids contributed by the last AUTHORITATIVE live scan. Only these
-    // may be removed when they stop appearing; a scan that never ran (or ran
-    // without its folder) cannot retire a guide the sidecar loaded.
-    std::vector<std::string> lastLiveIds;
+    int anonymousIds = 0;
 
     MidiGuidePersistence* persistence = nullptr;
     juce::String documentKey;
-    // The current entries came from the sidecar, so legacy migration must not
-    // resurrect a guide the user removed there.
-    bool guidesFromDisk = false;
-    // A sidecar exists for (documentKey, trackKey): removing the last guide
-    // must be written as an empty file, not skipped.
-    bool diskAuthoritative = false;
     juce::String persistenceWarning;
 };

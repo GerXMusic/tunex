@@ -1,0 +1,149 @@
+// TuneX - Copyright (C) 2026 Keinoaza
+// Part of TuneX, a modified version of PitchNet. Licensed under the GNU
+// Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
+#include "MidiGuideSourceStyle.h"
+
+#include <cstdint>
+#include <vector>
+
+namespace midiGuideSource
+{
+namespace
+{
+// D-401 §5: eight fixed colours, in index order.
+const char *const kPalette[] = {"#4E9BD6", "#E0A33A", "#7BC47F", "#C77DD8",
+                                "#E06C75", "#56C2C9", "#B8B45A", "#9A9A9A"};
+constexpr int kPaletteSize = 8;
+
+// Lowercase tokens split on everything that is not [a-z0-9].
+std::vector<juce::String> tokensOf(const juce::String &text)
+{
+    const auto lower = text.toLowerCase();
+    std::vector<juce::String> tokens;
+    juce::String current;
+    for (int i = 0; i < lower.length(); ++i)
+    {
+        const auto c = lower[i];
+        const bool alnum = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+        if (alnum)
+        {
+            current << c;
+            continue;
+        }
+        if (current.isNotEmpty())
+            tokens.push_back(current);
+        current.clear();
+    }
+    if (current.isNotEmpty())
+        tokens.push_back(current);
+    return tokens;
+}
+
+bool isHarmonyToken(const juce::String &token)
+{
+    if (token == "harm" || token == "harmony")
+        return true;
+    // harm1 .. harmN (D-401 §4).
+    if (!token.startsWith("harm") || token.length() <= 4)
+        return false;
+    for (int i = 4; i < token.length(); ++i)
+        if (token[i] < '0' || token[i] > '9')
+            return false;
+    return true;
+}
+
+bool hasToken(const std::vector<juce::String> &tokens,
+              std::initializer_list<const char *> names)
+{
+    for (const auto &token : tokens)
+        for (const auto *name : names)
+            if (token == name)
+                return true;
+    return false;
+}
+
+juce::uint32 fnv1a32(const juce::String &text)
+{
+    juce::uint32 hash = 2166136261u;
+    const auto utf8 = text.toUTF8();
+    if (const char *p = utf8.getAddress())
+        for (; *p != '\0'; ++p)
+        {
+            hash ^= static_cast<juce::uint32>(
+                static_cast<unsigned char>(*p));
+            hash *= 16777619u;
+        }
+    return hash;
+}
+
+// `reaper:<trackGUID>` when the id has the R10 shape; empty otherwise.
+juce::String trackIdentityOfSourceId(const juce::String &sourceId)
+{
+    if (!sourceId.startsWith("reaper:"))
+        return {};
+    const int second = sourceId.indexOfChar(7, ':'); // after "reaper:"
+    if (second <= 7)
+        return {};
+    return sourceId.substring(0, second);
+}
+} // namespace
+
+juce::StringArray palette()
+{
+    juce::StringArray colours;
+    for (int i = 0; i < kPaletteSize; ++i)
+        colours.add(kPalette[i]);
+    return colours;
+}
+
+juce::String roleForName(const juce::String &sourceName)
+{
+    const auto tokens = tokensOf(sourceName);
+    if (tokens.empty())
+        return "otra";
+
+    // Precedence (D-401 §4): lead > harmony > double > adlib > otra.
+    if (hasToken(tokens, {"lead"}))
+        return "lead";
+    for (const auto &token : tokens)
+        if (isHarmonyToken(token))
+            return "harmony";
+    if (hasToken(tokens, {"double", "dbl", "doubler"}))
+        return "double";
+    for (const auto &token : tokens)
+        if (token == "adlib")
+            return "adlib";
+    // "ad-lib" splits into "ad" + "lib"; the compact form is adlib (D-401).
+    const auto compact = sourceName.toLowerCase().retainCharacters(
+        "abcdefghijklmnopqrstuvwxyz0123456789");
+    if (compact.contains("adlib"))
+        return "adlib";
+    return "otra";
+}
+
+juce::String roleFor(const GuideSource &guide)
+{
+    const juce::String trackName(guide.trackName);
+    return roleForName(trackName.isNotEmpty() ? trackName
+                                              : juce::String(guide.label));
+}
+
+juce::String trackKeyFor(const GuideSource &guide)
+{
+    const juce::String trackName(guide.trackName);
+    if (trackName.isEmpty())
+        return {};
+    return "name:" + trackName;
+}
+
+juce::String colourForSourceId(const juce::String &sourceId,
+                               const juce::String &fallbackName)
+{
+    auto identity = trackIdentityOfSourceId(sourceId);
+    if (identity.isEmpty())
+        identity = fallbackName.isNotEmpty() ? fallbackName : sourceId;
+    const auto index = static_cast<int>(fnv1a32(identity) %
+                                        static_cast<juce::uint32>(kPaletteSize));
+    return kPalette[index];
+}
+} // namespace midiGuideSource

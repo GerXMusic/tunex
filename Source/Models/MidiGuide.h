@@ -40,6 +40,15 @@ struct GuideSource
     std::string kind;       // "file" | "reascript" | "companion"
     std::string importedAt; // free-form UTC string, informational
 
+    // V2 (D-401/D-402): additive, never identity. The name of the track the
+    // notes were imported FROM (the ReaScript's "track_name"), not the owner
+    // whose sidecar carries the guide. Empty in old live JSON and old files;
+    // the role then falls back to the label (D-401 §3).
+    std::string trackName;
+    // Per-source visibility (D-401 §6). Persisted in the sidecar entry; the
+    // editor's global tick stays the master and is not modelled here.
+    bool visible = true;
+
     std::vector<GuideNote> notes;
 
     bool isEmpty() const { return notes.empty(); }
