@@ -270,6 +270,18 @@ void PitchNetAudioProcessor::forgetAraModification(
 
   releaseAraModificationCanvas(modification);
 
+  // V2 (D-402): retirar el render por modificacion ANTES de que el host libere
+  // el objeto. `retire` sube la generacion y marca el handle muerto, de modo
+  // que un cierre encolado no puede volver a tocar la modificacion; el
+  // controlador sale del registro y se destruye aqui, cortando su render y
+  // uniendo sus workers. El flag `pending` vive en el handle y la cadena lo
+  // retiene compartido: borrar la entrada no deja referencias colgadas.
+  if (auto retired = modificationRenders.retire(
+          pitchnetModificationKey(*modification).toStdString())) {
+    retired->requestShutdown();
+    retired.reset();
+  }
+
   // Invalidate pending analysis BEFORE erasing. analyzeAraRegionForCanvas()
   // captures a raw PitchNetAudioModification* in its completion, so a callback
   // landing after this point would otherwise refile state under a dead key or

@@ -1,4 +1,7 @@
 #include "IncrementalSynthesizer.h"
+#include "IncrementalApplyJob.h"
+#include "IncrementalApplyTypes.h"
+#include "DeletedNoteSilence.h"
 #include "../../Models/EngineBlocks.h"
 #include "FormantShifter.h"
 #include "OriginalWaveformRestore.h"
@@ -12,333 +15,14 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <mutex>
+#include <utility>
 
 namespace {
 // D-291: instrumento de medida (ver IncrementalSynthesizer::getFallbackCommitCount).
 std::atomic<int> gFallbackCommits{0};
 constexpr int kAdjacentFrameTolerance = 1;
 constexpr int kTimingClearFadeSamples = 128;
-
-/**
- * D-299 + D-302: apaga de verdad los tramos de las notas eliminadas.
- *
- * Se llama al final del pase, despues del commit, del reset neutral y del
- * exact restore. Es deliberadamente el ultimo paso: cualquiera de esos caminos
- * puede copiar el original sobre el tramo de una lapida, y el silencio de una
- * nota eliminada tiene que ganar siempre. Se aplica a todos los canales y con
- * un fade corto en los bordes para no cortar en seco.
- *
- * D-302: los dos bordes los decide la energia sobre el waveform original en
- * coordenadas de destino.
- *   - Izquierdo: el ataque de la nota eliminada (la consonante) vive fuera de
- *     su [start, end), casi siempre dentro del tramo de la nota anterior,
- *     porque la expansion por VAD no lo alcanzo.
- *   - Derecho: el ataque de la nota SIGUIENTE puede empezar antes de su start,
- *     es decir, dentro del ultimo tramo de la eliminada.
- * Se trabaja con un perfil de nivel de 5 ms / 1 ms (criterio de D-129) pasado
- * por una mediana temporal de ~25 ms: un parpadeo de pocos ms por encima del
- * umbral no mueve el borde, y el suelo de estas tomas (a -45 dBFS) se mide de
- * verdad. Todo se calcula en muestras.
- */
-
-/// D-302: "esto ya no es la nota" es 15 dB por debajo de su nivel de cuerpo.
-/// En las tomas medidas el suelo de ruido esta 20-25 dB por debajo del cuerpo,
-/// asi que un umbral absoluto (-55 dBFS de D-129) nunca lo detecta.
-constexpr float kAttackBodyDropDb = 15.0f;
-
-/// D-302: mediana temporal del perfil. Mata parpadeos de hasta ~12 ms (el
-/// perfil de 5 ms oscila +/-2 dB sobre el umbral) sin borrar una consonante,
-/// que en estas tomas dura 50-150 ms.
-constexpr double kBoundaryMedianMs = 25.0;
-
-/// D-302: cuanto puede adelantarse el ataque de la nota siguiente a su start.
-/// Es la cabeza maxima de la expansion por VAD (14 frames) mas un margen.
-constexpr int kNextAttackLookFrames = 16;
-
-/**
- * Perfil de nivel en dBFS con la ventana y el hop de D-129 (5 ms / 1 ms),
- * muestreado sobre @p source entre dos muestras absolutas. Devuelve un valor
- * por frame de hop; el hop usado sale por @p hopOut.
- */
-std::vector<float> levelProfileDbfs(const juce::AudioBuffer<float> &source,
-                                    int sampleRate, int fromSample,
-                                    int toSample, int &hopOut) {
-  std::vector<float> levels;
-  hopOut = 1;
-  if (source.getNumChannels() <= 0 || sampleRate <= 0 ||
-      source.getNumSamples() <= 0)
-    return levels;
-  const int totalSamples = source.getNumSamples();
-  fromSample = std::clamp(fromSample, 0, totalSamples);
-  toSample = std::clamp(toSample, fromSample, totalSamples);
-  const int window =
-      std::max(1, static_cast<int>(std::lround(
-                      sampleRate * engineBlocks::kSilenceWindowMs / 1000.0)));
-  const int hop =
-      std::max(1, static_cast<int>(std::lround(
-                      sampleRate * engineBlocks::kSilenceHopMs / 1000.0)));
-  hopOut = hop;
-  if (toSample - fromSample < window)
-    return levels;
-
-  const float *data = source.getReadPointer(0);
-  const double floorLinear =
-      std::pow(10.0, engineBlocks::kSilenceFloorDbfs / 20.0);
-  for (int start = fromSample; start + window <= toSample; start += hop) {
-    double energy = 0.0;
-    for (int i = 0; i < window; ++i)
-      energy += static_cast<double>(data[start + i]) *
-                static_cast<double>(data[start + i]);
-    const double rms = std::sqrt(energy / window);
-    levels.push_back(
-        static_cast<float>(20.0 * std::log10(std::max(rms, floorLinear))));
-  }
-  return levels;
-}
-
-/// Mediana movil de @p kernel muestras; en los extremos usa la ventana que
-/// existe (no rellena).
-std::vector<float> medianFiltered(const std::vector<float> &profile,
-                                  int kernel) {
-  if (kernel <= 1 || profile.empty())
-    return profile;
-  std::vector<float> out(profile.size());
-  const int half = kernel / 2;
-  std::vector<float> window;
-  for (int i = 0; i < static_cast<int>(profile.size()); ++i) {
-    const int first = std::max(0, i - half);
-    const int last =
-        std::min(static_cast<int>(profile.size()) - 1, i + half);
-    window.assign(profile.begin() + first, profile.begin() + last + 1);
-    auto middle = window.begin() + static_cast<std::ptrdiff_t>(window.size() / 2);
-    std::nth_element(window.begin(), middle, window.end());
-    out[static_cast<size_t>(i)] = *middle;
-  }
-  return out;
-}
-
-/**
- * D-302: nivel de cuerpo de una nota en dBFS: la mediana de las ventanas de
- * 5 ms sobre su tramo. La mediana ignora la cola y el ataque, que en estas
- * tomas ocupan media nota.
- */
-float bodyLevelDbfs(const juce::AudioBuffer<float> &source, int sampleRate,
-                    int fromSample, int toSample) {
-  int hop = 1;
-  auto levels = levelProfileDbfs(source, sampleRate, fromSample, toSample, hop);
-  if (levels.empty())
-    return engineBlocks::kSilenceFloorDbfs;
-  auto middle = levels.begin() + static_cast<std::ptrdiff_t>(levels.size() / 2);
-  std::nth_element(levels.begin(), middle, levels.end());
-  return *middle;
-}
-
-/// D-302: borde IZQUIERDO. Devuelve la muestra (absoluta, en el buffer de
-/// medida) donde empieza el silencio. @p fallbackSample si no hay evidencia.
-int attackLeftBoundary(const juce::AudioBuffer<float> &source, int sampleRate,
-                       int searchFrom, int noteStart, float thresholdDb,
-                       int fadeSamples, int guardSamples, int floorSample,
-                       int fallbackSample) {
-  int hop = 1;
-  auto profile = levelProfileDbfs(source, sampleRate, searchFrom, noteStart, hop);
-  if (profile.empty())
-    return fallbackSample;
-  const int kernel = std::max(
-      1, static_cast<int>(std::lround(kBoundaryMedianMs /
-                                      engineBlocks::kSilenceHopMs)));
-  profile = medianFiltered(profile, kernel);
-  const int minQuietFrames = std::max(
-      1, static_cast<int>(std::ceil(engineBlocks::kSilenceMinMs /
-                                    engineBlocks::kSilenceHopMs)));
-
-  int lastLoud = -1;
-  for (int i = 0; i < static_cast<int>(profile.size()); ++i)
-    if (profile[i] >= thresholdDb)
-      lastLoud = i;
-  if (lastLoud < 0)
-    return fallbackSample; // todo el rango esta por debajo: no se extiende
-
-  const int quietAfter = static_cast<int>(profile.size()) - 1 - lastLoud;
-  int boundary = 0;
-  if (quietAfter >= minQuietFrames) {
-    // La nota de referencia ya dejo de sonar antes del onset: se apaga desde
-    // la caida y el fade cae sobre el suelo.
-    boundary = searchFrom + (lastLoud + 1) * hop;
-  } else {
-    // La region sonora llega al onset: es el ataque de la nota eliminada. Se
-    // apaga desde su inicio, con el fade sobre el silencio anterior.
-    int loudStart = lastLoud;
-    while (loudStart > 0 && profile[static_cast<size_t>(loudStart - 1)] >= thresholdDb)
-      --loudStart;
-    if (loudStart == 0)
-      return fallbackSample; // legato continuo: no hay caida medible
-    boundary = searchFrom + loudStart * hop - fadeSamples - guardSamples;
-  }
-  return std::clamp(boundary, floorSample, noteStart);
-}
-
-/// D-302: borde DERECHO. Si el ataque de la nota siguiente empieza dentro del
-/// ultimo tramo de la eliminada (una region sonora que llega al final del
-/// tramo y esta precedida de silencio), el silencio termina donde empieza ese
-/// ataque. Si no hay evidencia, el tramo acaba en @p noteEnd.
-int nextAttackRightBoundary(const juce::AudioBuffer<float> &source,
-                            int sampleRate, int noteStart, int noteEnd,
-                            float bodyDb, int hopSize) {
-  const int lookFrom =
-      std::max(noteStart, noteEnd - kNextAttackLookFrames * hopSize);
-  int hop = 1;
-  auto profile = levelProfileDbfs(source, sampleRate, lookFrom, noteEnd, hop);
-  if (profile.empty())
-    return noteEnd;
-  const int kernel = std::max(
-      1, static_cast<int>(std::lround(kBoundaryMedianMs /
-                                      engineBlocks::kSilenceHopMs)));
-  profile = medianFiltered(profile, kernel);
-  const int minQuietFrames = std::max(
-      1, static_cast<int>(std::ceil(engineBlocks::kSilenceMinMs /
-                                    engineBlocks::kSilenceHopMs)));
-  const float thresholdDb =
-      std::max(engineBlocks::kSilenceThresholdDbfs, bodyDb - kAttackBodyDropDb);
-
-  int lastLoud = -1;
-  for (int i = 0; i < static_cast<int>(profile.size()); ++i)
-    if (profile[i] >= thresholdDb)
-      lastLoud = i;
-  if (lastLoud < 0)
-    return noteEnd; // el tramo ya acaba en silencio
-
-  const int quietAfter = static_cast<int>(profile.size()) - 1 - lastLoud;
-  if (quietAfter >= minQuietFrames)
-    return noteEnd; // la nota murio antes del final: nada que conservar
-
-  int loudStart = lastLoud;
-  while (loudStart > 0 && profile[static_cast<size_t>(loudStart - 1)] >= thresholdDb)
-    --loudStart;
-  if (loudStart < minQuietFrames)
-    return noteEnd; // no hay silencio antes: es la cola de la eliminada
-  return lookFrom + loudStart * hop;
-}
-
-void silenceDeletedNoteSpans(juce::AudioBuffer<float> &waveform,
-                             const juce::AudioBuffer<float> &silenceSource,
-                             const Project &project, int startSample,
-                             int samplesToWrite, int hopSize, int sampleRate) {
-  const auto &notes = project.getNotes();
-  // D-302: todo el calculo va en MUESTRAS. El HOP son 11,6 ms a 44,1 kHz y el
-  // fade 5,8 ms; redondear a frame deja la consonante a medias.
-  const int fadeSamples = std::max(1, hopSize / 2);
-  const int guardSamples = std::max(1, fadeSamples / 2);
-
-  std::vector<std::pair<int, int>> spans; // relativos al bloque, en muestras
-  for (size_t index = 0; index < notes.size(); ++index) {
-    const Note &note = notes[index];
-    if (!note.isDeleted())
-      continue;
-
-    const int noteStart = note.getStartFrame() * hopSize;
-    const int noteEnd = note.getEndFrame() * hopSize;
-
-    // Nota anterior: la que termina mas tarde sin pasarse del inicio.
-    const Note *previous = nullptr;
-    for (size_t other = 0; other < notes.size(); ++other) {
-      if (other == index)
-        continue;
-      const Note &candidate = notes[other];
-      if (candidate.getEndFrame() > note.getStartFrame())
-        continue;
-      if (previous == nullptr ||
-          candidate.getEndFrame() > previous->getEndFrame())
-        previous = &candidate;
-    }
-    const int prevEnd = previous ? previous->getEndFrame() * hopSize : 0;
-
-    // Con notas contiguas (prevEnd == noteStart: lo normal, porque la
-    // expansion por VAD las pega) el ataque de la nota eliminada cae dentro de
-    // la nota anterior y la busqueda entra en su tramo. Sin nota anterior el
-    // suelo es 0, que deja la primera nota del proyecto en left = 0.
-    const int searchFrom =
-        prevEnd < noteStart
-            ? prevEnd
-            : (previous ? previous->getStartFrame() * hopSize : 0);
-    const Note &reference = previous ? *previous : note;
-
-    // D-302: con retime el ataque vive en coordenadas de FUENTE y el hueco
-    // audible en coordenadas de DESTINO. Mezclarlas mide otro audio, asi que
-    // no se extiende: queda [start, end) como en 0.1.6.
-    const bool retimed =
-        note.getSrcStartFrame() != note.getStartFrame() ||
-        note.getSrcEndFrame() != note.getEndFrame() ||
-        (previous &&
-         (previous->getSrcStartFrame() != previous->getStartFrame() ||
-          previous->getSrcEndFrame() != previous->getEndFrame()));
-
-    int left = noteStart;
-    int right = noteEnd;
-    if (!retimed) {
-      // Sin evidencia se apaga el hueco entero hasta la nota anterior (D-299);
-      // es lo que fija el caso C. Con retime, no: queda [start, end).
-      left = std::min(prevEnd, noteStart);
-      const float bodyDb =
-          bodyLevelDbfs(silenceSource, sampleRate,
-                        reference.getStartFrame() * hopSize,
-                        reference.getEndFrame() * hopSize);
-      const float thresholdDb = std::max(engineBlocks::kSilenceThresholdDbfs,
-                                         bodyDb - kAttackBodyDropDb);
-      left = attackLeftBoundary(silenceSource, sampleRate, searchFrom, noteStart,
-                                thresholdDb, fadeSamples, guardSamples,
-                                searchFrom, left);
-      const float deletedBodyDb =
-          bodyLevelDbfs(silenceSource, sampleRate, noteStart, noteEnd);
-      right = nextAttackRightBoundary(silenceSource, sampleRate, noteStart,
-                                      noteEnd, deletedBodyDb, hopSize);
-    }
-
-    const int first = std::max(0, left - startSample);
-    const int last = std::min(samplesToWrite, right - startSample);
-    if (last > first)
-      spans.emplace_back(first, last);
-  }
-  if (spans.empty())
-    return;
-
-  std::sort(spans.begin(), spans.end());
-  std::vector<std::pair<int, int>> merged;
-  for (const auto &span : spans) {
-    if (!merged.empty() && span.first <= merged.back().second)
-      merged.back().second = std::max(merged.back().second, span.second);
-    else
-      merged.push_back(span);
-  }
-
-  const int totalSamples = waveform.getNumSamples();
-  if (totalSamples <= 0)
-    return;
-  const int fadeLimit = fadeSamples;
-  for (const auto &span : merged) {
-    const int absFirst = std::clamp(startSample + span.first, 0, totalSamples);
-    const int absLast = std::clamp(startSample + span.second, 0, totalSamples);
-    const int count = absLast - absFirst;
-    if (count <= 0)
-      continue;
-    const int fade = std::min(fadeLimit, std::max(1, count / 4));
-
-    for (int channel = 0; channel < waveform.getNumChannels(); ++channel) {
-      float *destination = waveform.getWritePointer(channel, absFirst);
-      for (int i = 0; i < count; ++i) {
-        float gain = 0.0f;
-        if (i < fade) {
-          const float t = static_cast<float>(i) / static_cast<float>(fade);
-          gain = 1.0f - (t * t * (3.0f - 2.0f * t));
-        } else if (i >= count - fade) {
-          const float t = static_cast<float>(count - 1 - i) /
-                          static_cast<float>(fade);
-          gain = 1.0f - (t * t * (3.0f - 2.0f * t));
-        }
-        destination[i] *= gain;
-      }
-    }
-  }
-}
 
 /**
  * Multi-block render (M2 paso 2, D-125 + D-129).
@@ -435,19 +119,10 @@ struct PreservedTimingSpan {
   bool leading = false;
 };
 
-struct AudioMovePatch {
-  int destinationStartSample = 0;
-  std::vector<float> samples;
-  int clearStartSample = -1;
-  int clearEndSample = -1;
-  bool releaseBeforeClear = false;
-  bool attackAfterClear = false;
-};
-
-struct CommitFrameRange {
-  int start = 0;
-  int end = 0;
-};
+// V2 (D-402): los tipos del pase viven en IncrementalApplyTypes.h para que la
+// tuberia asincrona pueda definirse fuera de este fichero.
+using synthesisApply::AudioMovePatch;
+using synthesisApply::CommitFrameRange;
 
 bool hasTimingEdit(const Note &note) {
   return note.getStartFrame() != note.getSrcStartFrame() ||
@@ -966,12 +641,43 @@ selectConnectedEditedNotes(const Project &project, bool hasDirtyNoteAnchors,
 }
 } // namespace
 
-IncrementalSynthesizer::IncrementalSynthesizer() = default;
+IncrementalSynthesizer::IncrementalSynthesizer()
+    : asyncEngine(std::make_shared<AsyncEngine>()) {
+  asyncEngine->owner = this;
+}
 
-IncrementalSynthesizer::~IncrementalSynthesizer() { cancel(); }
+IncrementalSynthesizer::~IncrementalSynthesizer() {
+  cancel();
+  if (asyncEngine) {
+    // Lo encolado en los motores globales es de este dueno y ya no va a
+    // entregarse: se retira antes de que el objeto desaparezca.
+    PsolaSynthesizer::withdrawQueued(asyncEngine->token);
+    PitchcoreSynthesizer::withdrawQueued(asyncEngine->token);
+    asyncEngine->stop();
+  }
+}
 
-void IncrementalSynthesizer::cancel() {  if (cancelFlag)
+void IncrementalSynthesizer::cancel() {
+  if (cancelFlag)
     cancelFlag->store(true);
+  ++jobId;
+}
+
+void IncrementalSynthesizer::cancelAndDrain() {
+  cancel();
+  if (asyncEngine) {
+    PsolaSynthesizer::withdrawQueued(asyncEngine->token);
+    PitchcoreSynthesizer::withdrawQueued(asyncEngine->token);
+    asyncEngine->worker.waitIdle();
+    // El Project se suelta aqui: este objeto ya no esta sintetizando nada,
+    // aunque el motor siga terminando un render que no va a commitear.
+    asyncEngine->busy.store(false, std::memory_order_release);
+  }
+  project = nullptr;
+}
+
+bool IncrementalSynthesizer::isSynthesizing() const {
+  return asyncEngine && asyncEngine->busy.load(std::memory_order_acquire);
 }
 
 // ---------------------------------------------------------------------------
@@ -1179,6 +885,712 @@ int IncrementalSynthesizer::getFallbackCommitCount() {
 
 void IncrementalSynthesizer::resetFallbackCommitCount() {
   gFallbackCommits.store(0, std::memory_order_relaxed);
+}
+
+// ---------------------------------------------------------------------------
+// V2 (D-402) fase 1: resultado inmutable. Corre en el worker del apply y no
+// escribe nada: lee el Project y deja en `job` todo lo que el commit necesita.
+// ---------------------------------------------------------------------------
+bool IncrementalSynthesizer::buildApplyPlan(ApplyJob &job) {
+  auto *capturedProject = job.project;
+  if (capturedProject == nullptr)
+    return false;
+  if (job.cancelFlag != nullptr && job.cancelFlag->load())
+    return false;
+  if (job.synthesizedAudio.empty())
+    return false;
+
+  auto &audioData = capturedProject->getAudioData();
+  if (capturedProject->getNotes().size() != job.noteCount)
+    return false;
+
+  const int totalSamples = job.totalSamples;
+  const int startSample = job.startSample;
+  const int expectedSamples = (job.endFrame - job.startFrame) * job.hopSize;
+  if (expectedSamples <= 0)
+    return false;
+  if (totalSamples <= 0)
+    return false;
+
+  auto &synthesizedAudio = job.synthesizedAudio;
+  const auto &originalSegment = job.originalSegment;
+  const auto &blendMask = job.blendMask;
+  const int hopSize = job.hopSize;
+
+  // Back a short render with the original, never with silence.
+  //
+  // A render that returns fewer samples than the frame count asks for used
+  // to be zero-filled to length. Those samples land where the blend mask
+  // reads 1.0 - fully synthesized - so the hole is committed with no fade on
+  // either side and reads as a dropout. Continuing with the original samples
+  // degrades to leaving that stretch unedited, which is what the blend
+  // already does for every unvoiced frame. The short fade keeps the handover
+  // from being a step in its own right.
+  //
+  // Whether this ever fires is unknown, hence the log line: if the model is
+  // truncating, that is worth finding out from a user's debug log rather than
+  // by inference.
+  {
+    const size_t target = static_cast<size_t>(expectedSamples);
+    const size_t rendered = std::min(synthesizedAudio.size(), target);
+    if (rendered < target) {
+      LOG("IncrementalSynthesizer: short render, " +
+          juce::String(static_cast<int>(rendered)) + " of " +
+          juce::String(expectedSamples) + " samples; padding from original");
+    }
+    synthesizedAudio.resize(target, 0.0f);
+    for (size_t i = rendered; i < target; ++i)
+      synthesizedAudio[i] =
+          i < originalSegment.size() ? originalSegment[i] : 0.0f;
+
+    const size_t fade = std::min<size_t>(128, rendered);
+    if (rendered < target && fade > 0) {
+      for (size_t i = rendered - fade; i < rendered; ++i) {
+        if (i >= originalSegment.size())
+          break;
+        const float t = static_cast<float>(i - (rendered - fade)) /
+                        static_cast<float>(fade);
+        synthesizedAudio[i] += t * (originalSegment[i] - synthesizedAudio[i]);
+      }
+    }
+  }
+
+  if (!formant::process(synthesizedAudio, job.formantShifts, job.formantF0,
+                        hopSize, job.formantSampleRate,
+                        job.cancelFlag.get())) {
+    return false;
+  }
+
+  int samplesToWrite = std::min(expectedSamples, totalSamples - startSample);
+  if (samplesToWrite <= 0)
+    return false;
+  job.samplesToWrite = samplesToWrite;
+
+  // Build blended target from model/original.
+  job.targetSegment.assign(static_cast<size_t>(samplesToWrite), 0.0f);
+  auto &targetSegment = job.targetSegment;
+  for (int i = 0; i < samplesToWrite; ++i) {
+    const float b =
+        (i < static_cast<int>(blendMask.size())) ? blendMask[i] : 0.0f;
+    const float synth = synthesizedAudio[static_cast<size_t>(i)];
+    const float orig = originalSegment[static_cast<size_t>(i)];
+    targetSegment[static_cast<size_t>(i)] = b * synth + (1.0f - b) * orig;
+  }
+
+  // Use the same gain envelope as direct amplitude edits.
+  // D-245: una nota silenciada usa el mismo camino con ganancia 0, asi
+  // que el fade de NoteGainCurve evita el clic del corte.
+  std::vector<NoteGainCurve::Region> gainRegions;
+  for (const auto &note : capturedProject->getNotes())
+    if (!note.isRest())
+      gainRegions.push_back({note.getStartFrame() * hopSize,
+                             note.getEndFrame() * hopSize,
+                             note.isMuted() ? NoteGainCurve::kMuteDb
+                                            : note.getVolumeDb()});
+  const auto sampleGain = NoteGainCurve::build(
+      gainRegions, startSample, samplesToWrite,
+      audioData.waveform.getNumSamples(), hopSize);
+
+  for (int i = 0; i < samplesToWrite; ++i) {
+    targetSegment[static_cast<size_t>(i)] *=
+        sampleGain[static_cast<size_t>(i)];
+  }
+
+  // A neutral dirty note is an explicit reset: its body must be the
+  // pristine source, not a vocoder round-trip at neutral pitch.
+  //
+  // Consecutive neutral notes form one contiguous reset span. Fading
+  // at every internal note boundary crossfaded the synthesized pass
+  // against the original, and those two match in energy but not in
+  // phase, so the blend cancels instead of smoothing - no fade length
+  // avoids that. Inside a span there is nothing to smooth between,
+  // since both sides are the same source audio, so the span is copied
+  // wholesale. Only its outer edges, where it meets genuinely edited
+  // audio, need a transition, and those are placed where the two
+  // signals agree best rather than on the note boundary.
+  constexpr int kResetFadeHalfSamples = 256;
+  constexpr int kResetSpliceSearchRadiusSamples = 128;
+
+  struct ResetSpan {
+    int startSample;
+    int endSample;
+  };
+  std::vector<ResetSpan> resetSpans;
+  if (!job.hasGlobalFormant) {
+    // Notes are not guaranteed to be in frame order, so collect and
+    // sort before looking for contiguity.
+    std::vector<std::pair<int, int>> neutralFrameRanges;
+    // Tarea B (2026-11-22): la cola que sigue a una nota neutral
+    // tambien es fuente. El detector suele terminar la nota antes de
+    // que acabe el material (decaimiento) y esa cola se re-sintetizaba:
+    // restablecer dejaba la cola distinta de la fuente (medido
+    // 0,048508478 en REAPER; 0,272575378 en el fixture). El tramo
+    // neutral se extiende hasta la siguiente nota (o el final del pase):
+    // el guardia `editedAudioNear` sigue recortando contra notas
+    // editadas.
+    const auto &allNotes = capturedProject->getNotes();
+    for (const auto &note : allNotes) {
+      if (!capturedProject->shouldResetNeutralNoteToOriginal(note))
+        continue;
+      int neutralEnd = note.getEndFrame();
+      int nextNoteStart = job.startFrame + samplesToWrite / hopSize;
+      for (const auto &other : allNotes) {
+        if (other.isRest() || &other == &note)
+          continue;
+        if (other.getStartFrame() >= note.getEndFrame())
+          nextNoteStart = std::min(nextNoteStart, other.getStartFrame());
+      }
+      neutralEnd = std::max(neutralEnd, nextNoteStart);
+      neutralFrameRanges.emplace_back(note.getStartFrame(), neutralEnd);
+    }
+    std::sort(neutralFrameRanges.begin(), neutralFrameRanges.end());
+
+    int spanStartFrame = -1;
+    int spanEndFrame = -1;
+    auto flushSpan = [&]() {
+      if (spanStartFrame < 0)
+        return;
+      const int first =
+          std::max(0, (spanStartFrame - job.startFrame) * hopSize);
+      const int last =
+          std::min(samplesToWrite, (spanEndFrame - job.startFrame) * hopSize);
+      if (last > first)
+        resetSpans.push_back({first, last});
+      spanStartFrame = -1;
+      spanEndFrame = -1;
+    };
+    for (const auto &range : neutralFrameRanges) {
+      // Only exactly contiguous notes join a span. Any gap - a rest,
+      // or an edited note between two neutral ones - ends it, so the
+      // restore is never silently widened past what it covered before.
+      if (spanStartFrame >= 0 && range.first == spanEndFrame) {
+        spanEndFrame = std::max(spanEndFrame, range.second);
+      } else {
+        flushSpan();
+        spanStartFrame = range.first;
+        spanEndFrame = range.second;
+      }
+    }
+    flushSpan();
+  }
+
+  auto resetSmoothstep = [](float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+  };
+
+  for (size_t spanIndex = 0; spanIndex < resetSpans.size(); ++spanIndex) {
+    const auto &span = resetSpans[spanIndex];
+    const int bodySamples = span.endSample - span.startSample;
+    if (bodySamples <= 0)
+      continue;
+
+    const int fadeHalf =
+        std::min(kResetFadeHalfSamples, std::max(1, bodySamples / 4));
+    const int searchRadius =
+        std::min(kResetSpliceSearchRadiusSamples,
+                 std::max(0, bodySamples / 2 - fadeHalf));
+    const bool fadeLeft = span.startSample > 0;
+    const bool fadeRight = span.endSample < samplesToWrite;
+
+    const int leftCenter =
+        fadeLeft ? findBestCommitSpliceCenter(
+                       originalSegment.data(), targetSegment,
+                       span.startSample, searchRadius, fadeHalf)
+                 : span.startSample;
+    const int rightCenter =
+        fadeRight ? findBestCommitSpliceCenter(
+                        originalSegment.data(), targetSegment,
+                        span.endSample, searchRadius, fadeHalf)
+                  : span.endSample;
+
+    // A fade needs room outside the span, so keep it from reaching
+    // into a neighbouring span and blending the same samples twice.
+    const int previousEnd =
+        spanIndex > 0 ? resetSpans[spanIndex - 1].endSample : 0;
+    const int nextStart = spanIndex + 1 < resetSpans.size()
+                              ? resetSpans[spanIndex + 1].startSample
+                              : samplesToWrite;
+    const int firstSample = std::max(
+        {0, previousEnd,
+         fadeLeft ? leftCenter - fadeHalf : span.startSample});
+    const int lastSample = std::min(
+        {samplesToWrite, nextStart,
+         fadeRight ? rightCenter + fadeHalf : span.endSample});
+
+    for (int sample = firstSample; sample < lastSample; ++sample) {
+      float leftBlend = 1.0f;
+      if (fadeLeft && sample < leftCenter + fadeHalf)
+        leftBlend = resetSmoothstep(
+            static_cast<float>(sample - (leftCenter - fadeHalf)) /
+            static_cast<float>(2 * fadeHalf));
+
+      float rightBlend = 1.0f;
+      if (fadeRight && sample >= rightCenter - fadeHalf)
+        rightBlend = resetSmoothstep(
+            static_cast<float>((rightCenter + fadeHalf) - sample) /
+            static_cast<float>(2 * fadeHalf));
+
+      const float blend = std::min(leftBlend, rightBlend);
+      const auto index = static_cast<size_t>(sample);
+      targetSegment[index] +=
+          blend * (originalSegment[index] - targetSegment[index]);
+    }
+  }
+
+  // Commit only the block. The fade sits at the block edges, which are
+  // silences (D-129) or the render padding. 384 samples half (≈8 ms at
+  // 48 kHz) keeps the whole 16 ms fade inside the smallest silence the
+  // block rule accepts (20 ms), so it never reaches sounding material.
+  constexpr int kCommitFadeHalfSamples = 384;
+  constexpr int kSpliceSearchRadiusSamples = 128;
+  auto &commitMask = job.commitMask;
+  commitMask.assign(static_cast<size_t>(samplesToWrite), 0.0f);
+  const float *existingSamples =
+      audioData.waveform.getReadPointer(0, startSample);
+  auto smoothstep = [](float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+  };
+  for (const auto &range : job.commitFrameRanges) {
+    const int bodyStart = (range.start - job.startFrame) * hopSize;
+    const int bodyEnd = (range.end - job.startFrame) * hopSize;
+    const int bodySamples = bodyEnd - bodyStart;
+    if (bodySamples <= 0)
+      continue;
+
+    // Quarter of the body rather than a half: the fade is centred on
+    // a searched point, not on the boundary, so it needs room to be
+    // displaced into without colliding with the fade at the far end.
+    const int fadeHalf =
+        std::min(kCommitFadeHalfSamples, std::max(1, bodySamples / 4));
+    const bool fadeLeft = range.start > 0;
+    const bool fadeRight = range.end * hopSize < totalSamples;
+    const int nonOverlappingSearchRadius =
+        std::max(0, bodySamples / 2 - fadeHalf);
+    const int searchRadius =
+        std::min(kSpliceSearchRadiusSamples, nonOverlappingSearchRadius);
+    const int leftCenter = fadeLeft
+                               ? findBestCommitSpliceCenter(
+                                     existingSamples, targetSegment,
+                                     bodyStart, searchRadius, fadeHalf)
+                               : bodyStart;
+    const int rightCenter = fadeRight
+                                ? findBestCommitSpliceCenter(
+                                      existingSamples, targetSegment,
+                                      bodyEnd, searchRadius, fadeHalf)
+                                : bodyEnd;
+    const int leftFadeStart = leftCenter - fadeHalf;
+    const int leftFadeEnd = leftCenter + fadeHalf;
+    const int rightFadeStart = rightCenter - fadeHalf;
+    const int rightFadeEnd = rightCenter + fadeHalf;
+    const int firstSample =
+        std::max(0, fadeLeft ? leftFadeStart : bodyStart);
+    const int lastSample = std::min(
+        samplesToWrite, fadeRight ? rightFadeEnd : bodyEnd);
+
+    for (int sample = firstSample; sample < lastSample; ++sample) {
+      float leftBlend = 1.0f;
+      if (fadeLeft && sample < leftFadeEnd)
+        leftBlend = smoothstep(
+            static_cast<float>(sample - leftFadeStart) /
+            static_cast<float>(2 * fadeHalf));
+
+      float rightBlend = 1.0f;
+      if (fadeRight && sample >= rightFadeStart)
+        rightBlend = smoothstep(
+            static_cast<float>(rightFadeEnd - sample) /
+            static_cast<float>(2 * fadeHalf));
+
+      const float blend = std::min(leftBlend, rightBlend);
+      auto &mask = commitMask[static_cast<size_t>(sample)];
+      mask = std::max(mask, blend);
+    }
+  }
+
+  // Exact restore next to unedited audio.
+  //
+  // Reverting a note (undo or Restore) copies the original into its
+  // body, but the splices above still crossfade each edge between the
+  // original, this pass's render and whatever the composite already
+  // held - which includes the reverted edit's own earlier crossfade.
+  // So a revert never gave back the original around the edges, and
+  // every edit/revert cycle left slightly different audio there (up to
+  // -21 dBFS in an A/B of two identical edit/undo exports).
+  //
+  // Where no edited audio is nearby, the composite around the note
+  // should simply be the original, so copy it sample for sample over
+  // the note and past each such edge far enough to cover any earlier
+  // splice. A straight copy, not a blend: blending with weight 1.0 is
+  // not bit-exact in float. Edges next to edited audio keep their
+  // crossfade; there the body is still copied up to where it starts.
+  //
+  // Timing patches protect only their own samples (including fades).
+  // A global formant shift still means no note is neutral.
+  {
+    // Covers the widest splice any version has written past a note
+    // edge: commit fade (512 before, 384 now) + 128 search, and the
+    // reset fade 256 + 128 search.
+    constexpr int kExactRestoreReachSamples = 2 * 512;
+    static_assert(kExactRestoreReachSamples >=
+                      kCommitFadeHalfSamples + kSpliceSearchRadiusSamples,
+                  "exact restore must cover the commit splice");
+    static_assert(kExactRestoreReachSamples >=
+                      kResetFadeHalfSamples +
+                          kResetSpliceSearchRadiusSamples,
+                  "exact restore must cover the reset splice");
+
+    const auto &original = audioData.originalWaveform;
+    const int originalSamples = original.getNumSamples();
+    if (!job.hasGlobalFormant && !resetSpans.empty() && originalSamples > 0 &&
+        original.getNumChannels() > 0) {
+      for (const auto &patch : job.audioMovePatches) {
+        // Timing clear fades extend 128 samples outside the gap.
+        if (patch.clearStartSample >= 0 &&
+            patch.clearEndSample > patch.clearStartSample)
+          job.timingProtectedRanges.push_back(
+              {patch.clearStartSample - kTimingClearFadeSamples,
+               patch.clearEndSample + kTimingClearFadeSamples});
+        if (!patch.samples.empty())
+          job.timingProtectedRanges.push_back(
+              {patch.destinationStartSample,
+               patch.destinationStartSample +
+                   static_cast<int>(patch.samples.size())});
+      }
+      const auto &allNotes = capturedProject->getNotes();
+
+      // True if audio of an edited note (current edit, or rendered
+      // audio still in the composite) can reach [absStart, absEnd).
+      // Notes being reverted in this pass are excluded: their
+      // renderedEdit flag is only cleared after this block.
+      auto editedAudioNear = [&](int absStart, int absEnd) {
+        for (const auto &note : allNotes) {
+          if (note.isRest())
+            continue;
+          const bool neutral = note.isNeutralForOriginalWaveform();
+          if (note.isDirty() && neutral)
+            continue;
+          if (neutral && !note.hasRenderedEdit())
+            continue;
+          const int first = std::min(
+              {note.getStartFrame(), note.getSrcStartFrame(),
+               note.getRenderedStartFrame()});
+          const int last = std::max(
+              {note.getEndFrame(), note.getSrcEndFrame(),
+               note.getRenderedEndFrame()});
+          const int footprintStart =
+              first * hopSize - kExactRestoreReachSamples;
+          const int footprintEnd = last * hopSize + kExactRestoreReachSamples;
+          if (footprintStart < absEnd && footprintEnd > absStart)
+            return true;
+        }
+        return false;
+      };
+
+      const int writeLimit =
+          std::min(samplesToWrite, originalSamples - startSample);
+      for (const auto &span : resetSpans) {
+        const int absStart = startSample + span.startSample;
+        const int absEnd = startSample + span.endSample;
+        const bool leftExact = !editedAudioNear(
+            absStart - kExactRestoreReachSamples, absStart);
+        const bool rightExact =
+            !editedAudioNear(absEnd, absEnd + kExactRestoreReachSamples);
+
+        const int copyStart = std::max(
+            0, leftExact ? span.startSample - kExactRestoreReachSamples
+                         : span.startSample + kExactRestoreReachSamples);
+        const int copyEnd = std::min(
+            writeLimit, rightExact
+                            ? span.endSample + kExactRestoreReachSamples
+                            : span.endSample - kExactRestoreReachSamples);
+        if (copyEnd <= copyStart)
+          continue;
+        job.restoreCopies.push_back({copyStart, copyEnd});
+      }
+    }
+  }
+
+  // Apply fixed-length audio attached to timing-region boundaries.
+  // These joins happen after the synthesized commit, so they need
+  // their own smoothing instead of hard clear/copy operations.
+  constexpr int kTimingPatchBoundaryMarginSamples = 512;
+  constexpr int kTimingPatchFadeHalfSamples = 128;
+  constexpr int kTimingPatchAnalysisHalfSamples = 128;
+
+  // Vacated timing gaps are fully silent. Their click prevention is
+  // applied as a release/attack inside the adjacent regions below.
+  for (const auto &patch : job.audioMovePatches) {
+    if (patch.clearStartSample < 0 ||
+        patch.clearEndSample <= patch.clearStartSample)
+      continue;
+    const int clearStart =
+        std::clamp(patch.clearStartSample, 0, totalSamples);
+    const int clearEnd =
+        std::clamp(patch.clearEndSample, clearStart, totalSamples);
+    if (clearEnd <= clearStart)
+      continue;
+    job.clearRanges.emplace_back(clearStart, clearEnd);
+  }
+
+  // Adaptively crossfade each moved patch at both ends. The shorter
+  // fades stay inside the patch while the search remains bounded by
+  // the same 512-sample timing margin.
+  for (const auto &patch : job.audioMovePatches) {
+    const int copyStart = std::clamp(
+        patch.destinationStartSample, 0, totalSamples);
+    const int sourceOffset = copyStart - patch.destinationStartSample;
+    const int copyCount = std::min(
+        static_cast<int>(patch.samples.size()) - sourceOffset,
+        totalSamples - copyStart);
+    if (copyCount <= 0)
+      continue;
+
+    ApplyJob::MovedPatch moved;
+    moved.copyStart = copyStart;
+    moved.copyCount = copyCount;
+    moved.samples.assign(patch.samples.begin() + sourceOffset,
+                         patch.samples.begin() + sourceOffset + copyCount);
+    const int fadeHalf =
+        std::min(kTimingPatchFadeHalfSamples, std::max(1, copyCount / 4));
+    const int searchRadius = std::min(
+        std::max(0, kTimingPatchBoundaryMarginSamples - 2 * fadeHalf),
+        std::max(0, copyCount / 2 - 2 * fadeHalf));
+    const int analysisHalf =
+        std::min(kTimingPatchAnalysisHalfSamples, fadeHalf);
+    const float *existing =
+        audioData.waveform.getReadPointer(0, copyStart);
+    const int leftCenter = findBestSpliceCenter(
+        existing, moved.samples, fadeHalf, searchRadius, analysisHalf);
+    const int rightCenter = findBestSpliceCenter(
+        existing, moved.samples, copyCount - fadeHalf, searchRadius,
+        analysisHalf);
+    const int leftFadeStart = leftCenter - fadeHalf;
+    const int leftFadeEnd = leftCenter + fadeHalf;
+    const int rightFadeStart = rightCenter - fadeHalf;
+    const int rightFadeEnd = rightCenter + fadeHalf;
+
+    moved.mask.assign(static_cast<size_t>(copyCount), 0.0f);
+    for (int sample = std::max(0, leftFadeStart);
+         sample < std::min(copyCount, rightFadeEnd); ++sample) {
+      float leftBlend = 1.0f;
+      if (sample < leftFadeEnd)
+        leftBlend = smoothstep(
+            static_cast<float>(sample - leftFadeStart) /
+            static_cast<float>(2 * fadeHalf));
+
+      float rightBlend = 1.0f;
+      if (sample >= rightFadeStart)
+        rightBlend = smoothstep(
+            static_cast<float>(rightFadeEnd - sample) /
+            static_cast<float>(2 * fadeHalf));
+
+      moved.mask[static_cast<size_t>(sample)] =
+          std::min(leftBlend, rightBlend);
+    }
+    job.movedPatches.push_back(std::move(moved));
+  }
+
+  // Shape audio on the occupied sides of each gap. Keeping these
+  // envelopes outside the cleared samples guarantees that the gap
+  // remains visually and audibly silent.
+  for (const auto &patch : job.audioMovePatches) {
+    if (patch.clearStartSample < 0 ||
+        patch.clearEndSample <= patch.clearStartSample)
+      continue;
+    const int clearStart =
+        std::clamp(patch.clearStartSample, 0, totalSamples);
+    const int clearEnd =
+        std::clamp(patch.clearEndSample, clearStart, totalSamples);
+    ApplyJob::GapFade fade;
+    fade.clearStart = clearStart;
+    fade.clearEnd = clearEnd;
+    fade.releaseBeforeClear = patch.releaseBeforeClear;
+    fade.attackAfterClear = patch.attackAfterClear;
+    job.gapFades.push_back(fade);
+  }
+
+  job.planReady = true;
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// V2 (D-402) fase 2: commit. Hilo de mensajes. Es el unico sitio que escribe
+// waveform y notas, en el mismo orden que el apply de antes.
+// ---------------------------------------------------------------------------
+void IncrementalSynthesizer::commitApplyPlan(ApplyJob &job) {
+  auto *capturedProject = job.project;
+  if (capturedProject == nullptr || !job.planReady)
+    return;
+
+  auto &audioData = capturedProject->getAudioData();
+  const int totalSamples = job.totalSamples;
+  const int startSample = job.startSample;
+  const int samplesToWrite = job.samplesToWrite;
+  const int hopSize = job.hopSize;
+  auto &targetSegment = job.targetSegment;
+  const auto &commitMask = job.commitMask;
+
+  for (int channel = 0; channel < audioData.waveform.getNumChannels();
+       ++channel) {
+    auto *destination = audioData.waveform.getWritePointer(channel, startSample);
+    for (int sample = 0; sample < samplesToWrite; ++sample) {
+      const float blend = commitMask[static_cast<size_t>(sample)];
+      if (blend <= 0.0f)
+        continue;
+      const float current = destination[sample];
+      const float rendered = targetSegment[static_cast<size_t>(sample)];
+      destination[sample] = current + blend * (rendered - current);
+    }
+  }
+
+  // Exact restore next to unedited audio (copies computed in the plan).
+  {
+    const auto &original = audioData.originalWaveform;
+    if (!job.restoreCopies.empty() && original.getNumSamples() > 0 &&
+        original.getNumChannels() > 0) {
+      for (const auto &copy : job.restoreCopies) {
+        for (int channel = 0;
+             channel < audioData.waveform.getNumChannels(); ++channel) {
+          const int sourceChannel =
+              std::min(channel, original.getNumChannels() - 1);
+          OriginalWaveformRestore::copy(
+              audioData.waveform.getWritePointer(channel),
+              original.getReadPointer(sourceChannel),
+              startSample + copy.copyStart, startSample + copy.copyEnd,
+              job.timingProtectedRanges);
+        }
+      }
+    }
+  }
+
+  // Vacated timing gaps.
+  if (!job.clearRanges.empty()) {
+    for (int channel = 0; channel < audioData.waveform.getNumChannels();
+         ++channel) {
+      auto *destination = audioData.waveform.getWritePointer(channel);
+      for (const auto &range : job.clearRanges)
+        std::fill(destination + range.first, destination + range.second, 0.0f);
+    }
+  }
+
+  // Moved timing patches.
+  constexpr int kTimingClearFadeSamplesLocal = kTimingClearFadeSamples;
+  for (const auto &moved : job.movedPatches) {
+    for (int channel = 0; channel < audioData.waveform.getNumChannels();
+         ++channel) {
+      auto *destination = audioData.waveform.getWritePointer(channel,
+                                                             moved.copyStart);
+      for (int sample = 0; sample < moved.copyCount; ++sample) {
+        const float blend = moved.mask[static_cast<size_t>(sample)];
+        if (blend <= 0.0f)
+          continue;
+        destination[sample] +=
+            blend * (moved.samples[static_cast<size_t>(sample)] -
+                     destination[sample]);
+      }
+    }
+  }
+
+  // Gap envelopes on the occupied sides.
+  if (!job.gapFades.empty()) {
+    auto smoothstep = [](float t) {
+      t = std::clamp(t, 0.0f, 1.0f);
+      return t * t * (3.0f - 2.0f * t);
+    };
+    for (int channel = 0; channel < audioData.waveform.getNumChannels();
+         ++channel) {
+      auto *destination = audioData.waveform.getWritePointer(channel);
+      for (const auto &fade : job.gapFades) {
+        if (fade.releaseBeforeClear && fade.clearStart > 0) {
+          const int fadeCount =
+              std::min(kTimingClearFadeSamplesLocal, fade.clearStart);
+          const int fadeStart = fade.clearStart - fadeCount;
+          const float denominator =
+              static_cast<float>(std::max(1, fadeCount - 1));
+          for (int sample = 0; sample < fadeCount; ++sample) {
+            const float gain = smoothstep(
+                static_cast<float>(fadeCount - 1 - sample) / denominator);
+            destination[fadeStart + sample] *= gain;
+          }
+        }
+        if (fade.attackAfterClear && fade.clearEnd < totalSamples) {
+          const int fadeCount = std::min(kTimingClearFadeSamplesLocal,
+                                         totalSamples - fade.clearEnd);
+          const float denominator =
+              static_cast<float>(std::max(1, fadeCount - 1));
+          for (int sample = 0; sample < fadeCount; ++sample) {
+            const float gain =
+                smoothstep(static_cast<float>(sample) / denominator);
+            destination[fade.clearEnd + sample] *= gain;
+          }
+        }
+      }
+    }
+  }
+
+  // D-299: el silencio de una nota eliminada se aplica al final, cuando
+  // ya no queda ningun camino (commit, reset neutral, exact restore,
+  // parches de timing) que pueda escribir encima. D-302: se mide sobre
+  // el waveform original en coordenadas de destino para decidir el
+  // borde izquierdo por energia.
+  const auto &silenceSource =
+      audioData.originalWaveform.getNumSamples() > 0
+          ? audioData.originalWaveform
+          : audioData.waveform;
+  deletedNoteSilence::apply(audioData.waveform, silenceSource,
+                          *capturedProject, startSample, samplesToWrite,
+                          hopSize, audioData.sampleRate);
+
+  // Persist only semantic render state. Previously this loop stored a
+  // copy of the rendered samples on every note; the composite waveform
+  // is now authoritative, while this flag keeps adjacency selection and
+  // project edit detection independent of audio caches.
+  //
+  // V2: esto corria en el hilo del apply. Ahora corre en el de mensajes,
+  // que es el que edita las notas (y el unico que puede tocarlas).
+  const bool hasF0DirtyRange = job.f0DirtyStart >= 0 && job.f0DirtyEnd >= 0;
+  auto overlapsF0DirtyRange = [&](const Note &note) {
+    return hasF0DirtyRange && note.getStartFrame() < job.f0DirtyEnd &&
+           note.getEndFrame() > job.f0DirtyStart;
+  };
+  auto isCommitAnchor = [&](const Note &note) {
+    if (note.isRest())
+      return false;
+    if (note.isDirty())
+      return true;
+
+    // F0-range edits may not mark a specific note dirty. In that case,
+    // notes overlapping the F0 dirty range are the edited anchors.
+    return !job.hasDirtyNoteAnchors && overlapsF0DirtyRange(note);
+  };
+
+  auto &notes = capturedProject->getNotes();
+  for (auto &note : notes) {
+    if (note.isRest())
+      continue;
+
+    const int noteStart = note.getStartFrame();
+    const int noteEnd = note.getEndFrame();
+    const int overlapStart = std::max(job.startFrame, noteStart);
+    const int overlapEnd = std::min(job.endFrame, noteEnd);
+    if (overlapEnd <= overlapStart)
+      continue;
+
+    const bool isF0Anchor =
+        !job.hasDirtyNoteAnchors && overlapsF0DirtyRange(note);
+    if (!isCommitAnchor(note))
+      continue;
+
+    const bool isNeutralReset =
+        !job.hasGlobalFormant && note.isDirty() &&
+        note.isNeutralForOriginalWaveform() && !isF0Anchor;
+    note.setRenderedEdit(!isNeutralReset);
+    note.setSynthDirty(false);
+  }
+
+  capturedProject->clearDirtyForPass(job.passDirtyNotes, job.f0DirtyStart,
+                                     job.f0DirtyEnd, job.passF0Revision);
 }
 
 void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
@@ -1975,748 +2387,69 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
   if (onProgress)
     onProgress(TR("progress.synthesizing"));
 
-  // Cancel previous job
+  // V2 (D-402): un solo camino asincrono. El trabajo lleva copia de todo lo
+  // que el apply necesita; ningun lambda retiene `this`.
   if (cancelFlag)
     cancelFlag->store(true);
   cancelFlag = std::make_shared<std::atomic<bool>>(false);
-  uint64_t currentJobId = ++jobId;
-  isBusy = true;
+  ++jobId; // generacion: cancelar tambien la sube
+  auto engine = asyncEngine;
+  if (!engine) {
+    if (onComplete)
+      onComplete(false);
+    return;
+  }
+  engine->busy.store(true, std::memory_order_release);
 
-  int capturedStartFrame = startFrame;
-  int capturedEndFrame = endFrame;
-  const size_t capturedNoteCount = project->getNotes().size();
-  auto capturedCancelFlag = cancelFlag;
-  auto capturedProject = project;
-
+  auto job = std::make_shared<ApplyJob>();
+  job->engine = engine;
+  job->cancelFlag = cancelFlag;
+  job->onComplete = std::move(onComplete);
+  job->project = project;
+  job->startFrame = startFrame;
+  job->endFrame = endFrame;
+  job->hopSize = hopSize;
+  job->startSample = startFrame * hopSize;
+  job->totalSamples = project->getAudioData().waveform.getNumSamples();
+  job->noteCount = project->getNotes().size();
+  job->hasGlobalFormant = hasGlobalFormant;
+  job->hasDirtyNoteAnchors = hasDirtyNoteAnchors;
+  job->f0DirtyStart = f0DirtyStart;
+  job->f0DirtyEnd = f0DirtyEnd;
+  job->passF0Revision = passF0Revision;
+  job->passDirtyNotes = std::move(passDirtyNotes);
+  job->blendMask = std::move(blendMask);
+  job->originalSegment = std::move(originalSegment);
+  job->commitFrameRanges = std::move(commitFrameRanges);
+  job->audioMovePatches = std::move(audioMovePatches);
+  job->formantShifts = std::move(formantShifts);
+  job->formantF0 = std::move(formantF0);
+  job->formantSampleRate = formantSampleRate;
 
   // Everything past the render is engine-agnostic: both paths hand back the
-  // same span of samples and share this callback verbatim.
-  auto onRendered =
-      [this, capturedCancelFlag, capturedProject, capturedStartFrame,
-       capturedEndFrame, hopSize, currentJobId, onComplete,
-       formantShifts, formantF0, formantSampleRate, hasGlobalFormant,
-       hasDirtyNoteAnchors, f0DirtyStart, f0DirtyEnd,
-       capturedNoteCount, passDirtyNotes, passF0Revision,
-       commitFrameRanges = std::move(commitFrameRanges),
-       blendMask = std::move(blendMask),
-       originalSegment = std::move(originalSegment),
-       audioMovePatches = std::move(audioMovePatches)](
-          std::vector<float> synthesizedAudio) {
-        if (currentJobId != jobId.load())
-          return;
-        if (capturedCancelFlag->load()) {
-          isBusy = false;
-          if (onComplete)
-            onComplete(false);
-          return;
-        }
-        if (synthesizedAudio.empty()) {
-          isBusy = false;
-          if (onComplete)
-            onComplete(false);
-          return;
-        }
-
-        std::thread([this, capturedCancelFlag, capturedProject,
-                     capturedStartFrame, capturedEndFrame, hopSize,
-                     currentJobId, onComplete, hasDirtyNoteAnchors,
-                     f0DirtyStart, f0DirtyEnd, capturedNoteCount,
-                     passDirtyNotes, passF0Revision,
-                     commitFrameRanges, blendMask, originalSegment,
-                     audioMovePatches, formantShifts, formantF0, formantSampleRate, hasGlobalFormant,
-                     synthesizedAudio = std::move(synthesizedAudio)]() mutable {
-          if (currentJobId != jobId.load())
-            return;
-          if (capturedCancelFlag->load()) {
-            isBusy = false;
-            if (onComplete)
-              juce::MessageManager::callAsync(
-                  [onComplete]() { onComplete(false); });
-            return;
-          }
-
-          auto &audioData = capturedProject->getAudioData();
-          if (capturedProject->getNotes().size() != capturedNoteCount) {
-            isBusy = false;
-            if (onComplete)
-              juce::MessageManager::callAsync(
-                  [onComplete]() { onComplete(false); });
-            return;
-          }
-          int totalSamples = audioData.waveform.getNumSamples();
-          int startSample = capturedStartFrame * hopSize;
-          int expectedSamples =
-              (capturedEndFrame - capturedStartFrame) * hopSize;
-
-          if (expectedSamples <= 0) {
-            isBusy = false;
-            if (onComplete)
-              juce::MessageManager::callAsync(
-                  [onComplete]() { onComplete(false); });
-            return;
-          }
-
-          // Back a short render with the original, never with silence.
-          //
-          // A render that returns fewer samples than the frame count asks for
-          // used to be zero-filled to length. Those samples land where the
-          // blend mask reads 1.0 - fully synthesized - so the hole is
-          // committed with no fade on either side and reads as a dropout.
-          // Continuing with the original samples degrades to leaving that
-          // stretch unedited, which is what the blend already does for every
-          // unvoiced frame. The short fade keeps the handover from being a
-          // step in its own right.
-          //
-          // Whether this ever fires is unknown, hence the log line: if the
-          // model is truncating, that is worth finding out from a user's
-          // debug log rather than by inference.
-          {
-            const size_t target = static_cast<size_t>(expectedSamples);
-            const size_t rendered = std::min(synthesizedAudio.size(), target);
-            if (rendered < target) {
-              LOG("IncrementalSynthesizer: short render, " +
-                  juce::String(static_cast<int>(rendered)) + " of " +
-                  juce::String(expectedSamples) +
-                  " samples; padding from original");
-            }
-            synthesizedAudio.resize(target, 0.0f);
-            for (size_t i = rendered; i < target; ++i)
-              synthesizedAudio[i] =
-                  i < originalSegment.size() ? originalSegment[i] : 0.0f;
-
-            const size_t fade = std::min<size_t>(128, rendered);
-            if (rendered < target && fade > 0) {
-              for (size_t i = rendered - fade; i < rendered; ++i) {
-                if (i >= originalSegment.size())
-                  break;
-                const float t = static_cast<float>(i - (rendered - fade)) /
-                                static_cast<float>(fade);
-                synthesizedAudio[i] +=
-                    t * (originalSegment[i] - synthesizedAudio[i]);
-              }
-            }
-          }
-
-          if (!formant::process(synthesizedAudio, formantShifts, formantF0,
-                                hopSize, formantSampleRate, capturedCancelFlag.get())) {
-            if (currentJobId == jobId.load()) {
-              isBusy = false;
-              if (onComplete)
-                juce::MessageManager::callAsync([onComplete]() { onComplete(false); });
-            }
-            return;
-          }
-
-          int samplesToWrite =
-              std::min(expectedSamples, totalSamples - startSample);
-          if (samplesToWrite <= 0) {
-            isBusy = false;
-            if (onComplete)
-              juce::MessageManager::callAsync(
-                  [onComplete]() { onComplete(false); });
-            return;
-          }
-
-          // Build blended target from model/original.
-          std::vector<float> targetSegment(samplesToWrite, 0.0f);
-          for (int i = 0; i < samplesToWrite; ++i) {
-            const float b =
-                (i < static_cast<int>(blendMask.size())) ? blendMask[i] : 0.0f;
-            const float synth = synthesizedAudio[static_cast<size_t>(i)];
-            const float orig = originalSegment[static_cast<size_t>(i)];
-            targetSegment[static_cast<size_t>(i)] =
-                b * synth + (1.0f - b) * orig;
-          }
-
-          // Use the same gain envelope as direct amplitude edits.
-          // D-245: una nota silenciada usa el mismo camino con ganancia 0, asi
-          // que el fade de NoteGainCurve evita el clic del corte.
-          std::vector<NoteGainCurve::Region> gainRegions;
-          for (const auto& note : capturedProject->getNotes())
-            if (!note.isRest())
-              gainRegions.push_back({note.getStartFrame() * hopSize,
-                                     note.getEndFrame() * hopSize,
-                                     note.isMuted() ? NoteGainCurve::kMuteDb
-                                                    : note.getVolumeDb()});
-          const auto sampleGain = NoteGainCurve::build(
-              gainRegions, startSample, samplesToWrite,
-              audioData.waveform.getNumSamples(), hopSize);
-
-          for (int i = 0; i < samplesToWrite; ++i) {
-            targetSegment[static_cast<size_t>(i)] *=
-                sampleGain[static_cast<size_t>(i)];
-          }
-
-          // A neutral dirty note is an explicit reset: its body must be the
-          // pristine source, not a vocoder round-trip at neutral pitch.
-          //
-          // Consecutive neutral notes form one contiguous reset span. Fading
-          // at every internal note boundary crossfaded the synthesized pass
-          // against the original, and those two match in energy but not in
-          // phase, so the blend cancels instead of smoothing - no fade length
-          // avoids that. Inside a span there is nothing to smooth between,
-          // since both sides are the same source audio, so the span is copied
-          // wholesale. Only its outer edges, where it meets genuinely edited
-          // audio, need a transition, and those are placed where the two
-          // signals agree best rather than on the note boundary.
-          constexpr int kResetFadeHalfSamples = 256;
-          constexpr int kResetSpliceSearchRadiusSamples = 128;
-
-          struct ResetSpan {
-            int startSample;
-            int endSample;
-          };
-          std::vector<ResetSpan> resetSpans;
-          if (!hasGlobalFormant) {
-            // Notes are not guaranteed to be in frame order, so collect and
-            // sort before looking for contiguity.
-            std::vector<std::pair<int, int>> neutralFrameRanges;
-            // Tarea B (2026-11-22): la cola que sigue a una nota neutral
-            // tambien es fuente. El detector suele terminar la nota antes de
-            // que acabe el material (decaimiento) y esa cola se re-sintetizaba:
-            // restablecer dejaba la cola distinta de la fuente (medido
-            // 0,048508478 en REAPER; 0,272575378 en el fixture). El tramo
-            // neutral se extiende hasta la siguiente nota (o el final del pase):
-            // el guardia `editedAudioNear` sigue recortando contra notas
-            // editadas.
-            const auto &allNotes = capturedProject->getNotes();
-            for (const auto &note : allNotes) {
-              if (!capturedProject->shouldResetNeutralNoteToOriginal(note))
-                continue;
-              int neutralEnd = note.getEndFrame();
-              int nextNoteStart = capturedStartFrame + samplesToWrite / hopSize;
-              for (const auto &other : allNotes) {
-                if (other.isRest() || &other == &note)
-                  continue;
-                if (other.getStartFrame() >= note.getEndFrame())
-                  nextNoteStart = std::min(nextNoteStart,
-                                            other.getStartFrame());
-              }
-              neutralEnd = std::max(neutralEnd, nextNoteStart);
-              neutralFrameRanges.emplace_back(note.getStartFrame(), neutralEnd);
-            }
-            std::sort(neutralFrameRanges.begin(), neutralFrameRanges.end());
-
-            int spanStartFrame = -1;
-            int spanEndFrame = -1;
-            auto flushSpan = [&]() {
-              if (spanStartFrame < 0)
-                return;
-              const int first =
-                  std::max(0, (spanStartFrame - capturedStartFrame) * hopSize);
-              const int last =
-                  std::min(samplesToWrite,
-                           (spanEndFrame - capturedStartFrame) * hopSize);
-              if (last > first)
-                resetSpans.push_back({first, last});
-              spanStartFrame = -1;
-              spanEndFrame = -1;
-            };
-            for (const auto &range : neutralFrameRanges) {
-              // Only exactly contiguous notes join a span. Any gap - a rest,
-              // or an edited note between two neutral ones - ends it, so the
-              // restore is never silently widened past what it covered before.
-              if (spanStartFrame >= 0 && range.first == spanEndFrame) {
-                spanEndFrame = std::max(spanEndFrame, range.second);
-              } else {
-                flushSpan();
-                spanStartFrame = range.first;
-                spanEndFrame = range.second;
-              }
-            }
-            flushSpan();
-          }
-
-          auto resetSmoothstep = [](float t) {
-            t = std::clamp(t, 0.0f, 1.0f);
-            return t * t * (3.0f - 2.0f * t);
-          };
-
-          for (size_t spanIndex = 0; spanIndex < resetSpans.size();
-               ++spanIndex) {
-            const auto &span = resetSpans[spanIndex];
-            const int bodySamples = span.endSample - span.startSample;
-            if (bodySamples <= 0)
-              continue;
-
-            const int fadeHalf =
-                std::min(kResetFadeHalfSamples, std::max(1, bodySamples / 4));
-            const int searchRadius =
-                std::min(kResetSpliceSearchRadiusSamples,
-                         std::max(0, bodySamples / 2 - fadeHalf));
-            const bool fadeLeft = span.startSample > 0;
-            const bool fadeRight = span.endSample < samplesToWrite;
-
-            const int leftCenter =
-                fadeLeft ? findBestCommitSpliceCenter(
-                               originalSegment.data(), targetSegment,
-                               span.startSample, searchRadius, fadeHalf)
-                         : span.startSample;
-            const int rightCenter =
-                fadeRight ? findBestCommitSpliceCenter(
-                                originalSegment.data(), targetSegment,
-                                span.endSample, searchRadius, fadeHalf)
-                          : span.endSample;
-
-            // A fade needs room outside the span, so keep it from reaching
-            // into a neighbouring span and blending the same samples twice.
-            const int previousEnd =
-                spanIndex > 0 ? resetSpans[spanIndex - 1].endSample : 0;
-            const int nextStart = spanIndex + 1 < resetSpans.size()
-                                      ? resetSpans[spanIndex + 1].startSample
-                                      : samplesToWrite;
-            const int firstSample = std::max(
-                {0, previousEnd,
-                 fadeLeft ? leftCenter - fadeHalf : span.startSample});
-            const int lastSample = std::min(
-                {samplesToWrite, nextStart,
-                 fadeRight ? rightCenter + fadeHalf : span.endSample});
-
-            for (int sample = firstSample; sample < lastSample; ++sample) {
-              float leftBlend = 1.0f;
-              if (fadeLeft && sample < leftCenter + fadeHalf)
-                leftBlend = resetSmoothstep(
-                    static_cast<float>(sample - (leftCenter - fadeHalf)) /
-                    static_cast<float>(2 * fadeHalf));
-
-              float rightBlend = 1.0f;
-              if (fadeRight && sample >= rightCenter - fadeHalf)
-                rightBlend = resetSmoothstep(
-                    static_cast<float>((rightCenter + fadeHalf) - sample) /
-                    static_cast<float>(2 * fadeHalf));
-
-              const float blend = std::min(leftBlend, rightBlend);
-              const auto index = static_cast<size_t>(sample);
-              targetSegment[index] +=
-                  blend * (originalSegment[index] - targetSegment[index]);
-            }
-          }
-
-          // Commit only the block. The fade sits at the block edges, which are
-          // silences (D-129) or the render padding. 384 samples half (≈8 ms at
-          // 48 kHz) keeps the whole 16 ms fade inside the smallest silence the
-          // block rule accepts (20 ms), so it never reaches sounding material.
-          constexpr int kCommitFadeHalfSamples = 384;
-          constexpr int kSpliceSearchRadiusSamples = 128;
-          std::vector<float> commitMask(static_cast<size_t>(samplesToWrite),
-                                        0.0f);
-          const float *existingSamples =
-              audioData.waveform.getReadPointer(0, startSample);
-          auto smoothstep = [](float t) {
-            t = std::clamp(t, 0.0f, 1.0f);
-            return t * t * (3.0f - 2.0f * t);
-          };
-          for (const auto &range : commitFrameRanges) {
-            const int bodyStart =
-                (range.start - capturedStartFrame) * hopSize;
-            const int bodyEnd = (range.end - capturedStartFrame) * hopSize;
-            const int bodySamples = bodyEnd - bodyStart;
-            if (bodySamples <= 0)
-              continue;
-
-            // Quarter of the body rather than a half: the fade is centred on
-            // a searched point, not on the boundary, so it needs room to be
-            // displaced into without colliding with the fade at the far end.
-            const int fadeHalf =
-                std::min(kCommitFadeHalfSamples,
-                         std::max(1, bodySamples / 4));
-            const bool fadeLeft = range.start > 0;
-            const bool fadeRight = range.end * hopSize < totalSamples;
-            const int nonOverlappingSearchRadius =
-                std::max(0, bodySamples / 2 - fadeHalf);
-            const int searchRadius =
-                std::min(kSpliceSearchRadiusSamples, nonOverlappingSearchRadius);
-            const int leftCenter = fadeLeft
-                                       ? findBestCommitSpliceCenter(
-                                             existingSamples, targetSegment,
-                                             bodyStart, searchRadius, fadeHalf)
-                                       : bodyStart;
-            const int rightCenter = fadeRight
-                                        ? findBestCommitSpliceCenter(
-                                              existingSamples, targetSegment,
-                                              bodyEnd, searchRadius, fadeHalf)
-                                        : bodyEnd;
-            const int leftFadeStart = leftCenter - fadeHalf;
-            const int leftFadeEnd = leftCenter + fadeHalf;
-            const int rightFadeStart = rightCenter - fadeHalf;
-            const int rightFadeEnd = rightCenter + fadeHalf;
-            const int firstSample =
-                std::max(0, fadeLeft ? leftFadeStart : bodyStart);
-            const int lastSample = std::min(
-                samplesToWrite, fadeRight ? rightFadeEnd : bodyEnd);
-
-            for (int sample = firstSample; sample < lastSample; ++sample) {
-              float leftBlend = 1.0f;
-              if (fadeLeft && sample < leftFadeEnd)
-                leftBlend = smoothstep(
-                    static_cast<float>(sample - leftFadeStart) /
-                    static_cast<float>(2 * fadeHalf));
-
-              float rightBlend = 1.0f;
-              if (fadeRight && sample >= rightFadeStart)
-                rightBlend = smoothstep(
-                    static_cast<float>(rightFadeEnd - sample) /
-                    static_cast<float>(2 * fadeHalf));
-
-              const float blend = std::min(leftBlend, rightBlend);
-              auto &mask = commitMask[static_cast<size_t>(sample)];
-              mask = std::max(mask, blend);
-            }
-          }
-
-          for (int channel = 0; channel < audioData.waveform.getNumChannels();
-               ++channel) {
-            auto *destination =
-                audioData.waveform.getWritePointer(channel, startSample);
-            for (int sample = 0; sample < samplesToWrite; ++sample) {
-              const float blend = commitMask[static_cast<size_t>(sample)];
-              if (blend <= 0.0f)
-                continue;
-              const float current = destination[sample];
-              const float rendered = targetSegment[static_cast<size_t>(sample)];
-              destination[sample] = current + blend * (rendered - current);
-            }
-          }
-
-          // Exact restore next to unedited audio.
-          //
-          // Reverting a note (undo or Restore) copies the original into its
-          // body, but the splices above still crossfade each edge between the
-          // original, this pass's render and whatever the composite already
-          // held - which includes the reverted edit's own earlier crossfade.
-          // So a revert never gave back the original around the edges, and
-          // every edit/revert cycle left slightly different audio there (up to
-          // -21 dBFS in an A/B of two identical edit/undo exports).
-          //
-          // Where no edited audio is nearby, the composite around the note
-          // should simply be the original, so copy it sample for sample over
-          // the note and past each such edge far enough to cover any earlier
-          // splice. A straight copy, not a blend: blending with weight 1.0 is
-          // not bit-exact in float. Edges next to edited audio keep their
-          // crossfade; there the body is still copied up to where it starts.
-          //
-          // Timing patches protect only their own samples (including fades).
-          // A global formant shift still means no note is neutral.
-          {
-            // Covers the widest splice any version has written past a note
-            // edge: commit fade (512 before, 384 now) + 128 search, and the
-            // reset fade 256 + 128 search.
-            constexpr int kExactRestoreReachSamples = 2 * 512;
-            static_assert(kExactRestoreReachSamples >=
-                              kCommitFadeHalfSamples + kSpliceSearchRadiusSamples,
-                          "exact restore must cover the commit splice");
-            static_assert(kExactRestoreReachSamples >=
-                              kResetFadeHalfSamples +
-                                  kResetSpliceSearchRadiusSamples,
-                          "exact restore must cover the reset splice");
-
-            const auto &original = audioData.originalWaveform;
-            const int originalSamples = original.getNumSamples();
-            if (!hasGlobalFormant && !resetSpans.empty() && originalSamples > 0 &&
-                original.getNumChannels() > 0) {
-              std::vector<OriginalWaveformRestore::Range> timingProtectedRanges;
-              for (const auto &patch : audioMovePatches) {
-                // Timing clear fades extend 128 samples outside the gap.
-                if (patch.clearStartSample >= 0 &&
-                    patch.clearEndSample > patch.clearStartSample)
-                  timingProtectedRanges.push_back({
-                      patch.clearStartSample - kTimingClearFadeSamples,
-                      patch.clearEndSample + kTimingClearFadeSamples});
-                if (!patch.samples.empty())
-                  timingProtectedRanges.push_back({
-                      patch.destinationStartSample,
-                      patch.destinationStartSample +
-                          static_cast<int>(patch.samples.size())});
-              }
-              const auto &allNotes = capturedProject->getNotes();
-
-              // True if audio of an edited note (current edit, or rendered
-              // audio still in the composite) can reach [absStart, absEnd).
-              // Notes being reverted in this pass are excluded: their
-              // renderedEdit flag is only cleared after this block.
-              auto editedAudioNear = [&](int absStart, int absEnd) {
-                for (const auto &note : allNotes) {
-                  if (note.isRest())
-                    continue;
-                  const bool neutral = note.isNeutralForOriginalWaveform();
-                  if (note.isDirty() && neutral)
-                    continue;
-                  if (neutral && !note.hasRenderedEdit())
-                    continue;
-                  const int first = std::min(
-                      {note.getStartFrame(), note.getSrcStartFrame(),
-                       note.getRenderedStartFrame()});
-                  const int last = std::max(
-                      {note.getEndFrame(), note.getSrcEndFrame(),
-                       note.getRenderedEndFrame()});
-                  const int footprintStart =
-                      first * hopSize - kExactRestoreReachSamples;
-                  const int footprintEnd =
-                      last * hopSize + kExactRestoreReachSamples;
-                  if (footprintStart < absEnd && footprintEnd > absStart)
-                    return true;
-                }
-                return false;
-              };
-
-              const int writeLimit =
-                  std::min(samplesToWrite, originalSamples - startSample);
-              for (const auto &span : resetSpans) {
-                const int absStart = startSample + span.startSample;
-                const int absEnd = startSample + span.endSample;
-                const bool leftExact = !editedAudioNear(
-                    absStart - kExactRestoreReachSamples, absStart);
-                const bool rightExact = !editedAudioNear(
-                    absEnd, absEnd + kExactRestoreReachSamples);
-
-                const int copyStart = std::max(
-                    0, leftExact ? span.startSample - kExactRestoreReachSamples
-                                 : span.startSample + kExactRestoreReachSamples);
-                const int copyEnd = std::min(
-                    writeLimit, rightExact
-                                    ? span.endSample + kExactRestoreReachSamples
-                                    : span.endSample - kExactRestoreReachSamples);
-                if (copyEnd <= copyStart)
-                  continue;
-
-                for (int channel = 0;
-                     channel < audioData.waveform.getNumChannels(); ++channel) {
-                  const int sourceChannel =
-                      std::min(channel, original.getNumChannels() - 1);
-                  OriginalWaveformRestore::copy(
-                      audioData.waveform.getWritePointer(channel),
-                      original.getReadPointer(sourceChannel),
-                      startSample + copyStart, startSample + copyEnd,
-                      timingProtectedRanges);
-                }
-              }
-            }
-          }
-
-          // Apply fixed-length audio attached to timing-region boundaries.
-          // These joins happen after the synthesized commit, so they need
-          // their own smoothing instead of hard clear/copy operations.
-          constexpr int kTimingPatchBoundaryMarginSamples = 512;
-          constexpr int kTimingPatchFadeHalfSamples = 128;
-          constexpr int kTimingPatchAnalysisHalfSamples = 128;
-
-          // Vacated timing gaps are fully silent. Their click prevention is
-          // applied as a release/attack inside the adjacent regions below.
-          for (int channel = 0; channel < audioData.waveform.getNumChannels();
-               ++channel) {
-            auto *destination = audioData.waveform.getWritePointer(channel);
-            for (const auto &patch : audioMovePatches) {
-              if (patch.clearStartSample < 0 ||
-                  patch.clearEndSample <= patch.clearStartSample)
-                continue;
-
-              const int clearStart =
-                  std::clamp(patch.clearStartSample, 0, totalSamples);
-              const int clearEnd =
-                  std::clamp(patch.clearEndSample, clearStart, totalSamples);
-              const int clearCount = clearEnd - clearStart;
-              if (clearCount <= 0)
-                continue;
-              std::fill(destination + clearStart, destination + clearEnd,
-                        0.0f);
-            }
-          }
-
-          // Adaptively crossfade each moved patch at both ends. The shorter
-          // fades stay inside the patch while the search remains bounded by
-          // the same 512-sample timing margin.
-          for (const auto &patch : audioMovePatches) {
-            const int copyStart = std::clamp(
-                patch.destinationStartSample, 0, totalSamples);
-            const int sourceOffset = copyStart - patch.destinationStartSample;
-            const int copyCount = std::min(
-                static_cast<int>(patch.samples.size()) - sourceOffset,
-                totalSamples - copyStart);
-            if (copyCount <= 0)
-              continue;
-
-            std::vector<float> movedSamples(
-                patch.samples.begin() + sourceOffset,
-                patch.samples.begin() + sourceOffset + copyCount);
-            const int fadeHalf =
-                std::min(kTimingPatchFadeHalfSamples,
-                         std::max(1, copyCount / 4));
-            const int searchRadius = std::min(
-                std::max(0, kTimingPatchBoundaryMarginSamples - 2 * fadeHalf),
-                std::max(0, copyCount / 2 - 2 * fadeHalf));
-            const int analysisHalf =
-                std::min(kTimingPatchAnalysisHalfSamples, fadeHalf);
-            const float *existing =
-                audioData.waveform.getReadPointer(0, copyStart);
-            const int leftCenter = findBestSpliceCenter(
-                existing, movedSamples, fadeHalf, searchRadius, analysisHalf);
-            const int rightCenter = findBestSpliceCenter(
-                existing, movedSamples, copyCount - fadeHalf, searchRadius,
-                analysisHalf);
-            const int leftFadeStart = leftCenter - fadeHalf;
-            const int leftFadeEnd = leftCenter + fadeHalf;
-            const int rightFadeStart = rightCenter - fadeHalf;
-            const int rightFadeEnd = rightCenter + fadeHalf;
-
-            std::vector<float> patchMask(static_cast<size_t>(copyCount), 0.0f);
-            for (int sample = std::max(0, leftFadeStart);
-                 sample < std::min(copyCount, rightFadeEnd); ++sample) {
-              float leftBlend = 1.0f;
-              if (sample < leftFadeEnd)
-                leftBlend = smoothstep(
-                    static_cast<float>(sample - leftFadeStart) /
-                    static_cast<float>(2 * fadeHalf));
-
-              float rightBlend = 1.0f;
-              if (sample >= rightFadeStart)
-                rightBlend = smoothstep(
-                    static_cast<float>(rightFadeEnd - sample) /
-                    static_cast<float>(2 * fadeHalf));
-
-              patchMask[static_cast<size_t>(sample)] =
-                  std::min(leftBlend, rightBlend);
-            }
-
-            for (int channel = 0;
-                 channel < audioData.waveform.getNumChannels(); ++channel) {
-              auto *destination =
-                  audioData.waveform.getWritePointer(channel, copyStart);
-              for (int sample = 0; sample < copyCount; ++sample) {
-                const float blend = patchMask[static_cast<size_t>(sample)];
-                if (blend <= 0.0f)
-                  continue;
-                destination[sample] +=
-                    blend * (movedSamples[static_cast<size_t>(sample)] -
-                             destination[sample]);
-              }
-            }
-          }
-
-          // Shape audio on the occupied sides of each gap. Keeping these
-          // envelopes outside the cleared samples guarantees that the gap
-          // remains visually and audibly silent.
-          for (int channel = 0; channel < audioData.waveform.getNumChannels();
-               ++channel) {
-            auto *destination = audioData.waveform.getWritePointer(channel);
-            for (const auto &patch : audioMovePatches) {
-              if (patch.clearStartSample < 0 ||
-                  patch.clearEndSample <= patch.clearStartSample)
-                continue;
-
-              const int clearStart =
-                  std::clamp(patch.clearStartSample, 0, totalSamples);
-              const int clearEnd =
-                  std::clamp(patch.clearEndSample, clearStart, totalSamples);
-              if (patch.releaseBeforeClear && clearStart > 0) {
-                const int fadeCount =
-                    std::min(kTimingClearFadeSamples, clearStart);
-                const int fadeStart = clearStart - fadeCount;
-                const float denominator =
-                    static_cast<float>(std::max(1, fadeCount - 1));
-                for (int sample = 0; sample < fadeCount; ++sample) {
-                  const float gain = smoothstep(
-                      static_cast<float>(fadeCount - 1 - sample) /
-                      denominator);
-                  destination[fadeStart + sample] *= gain;
-                }
-              }
-              if (patch.attackAfterClear && clearEnd < totalSamples) {
-                const int fadeCount = std::min(kTimingClearFadeSamples,
-                                               totalSamples - clearEnd);
-                const float denominator =
-                    static_cast<float>(std::max(1, fadeCount - 1));
-                for (int sample = 0; sample < fadeCount; ++sample) {
-                  const float gain = smoothstep(
-                      static_cast<float>(sample) / denominator);
-                  destination[clearEnd + sample] *= gain;
-                }
-              }
-            }
-          }
-
-          // D-299: el silencio de una nota eliminada se aplica al final, cuando
-          // ya no queda ningun camino (commit, reset neutral, exact restore,
-          // parches de timing) que pueda escribir encima. D-302: se mide sobre
-          // el waveform original en coordenadas de destino para decidir el
-          // borde izquierdo por energia.
-          const auto &silenceSource =
-              audioData.originalWaveform.getNumSamples() > 0
-                  ? audioData.originalWaveform
-                  : audioData.waveform;
-          silenceDeletedNoteSpans(audioData.waveform, silenceSource,
-                                  *capturedProject, startSample, samplesToWrite,
-                                  hopSize, audioData.sampleRate);
-
-          // Persist only semantic render state. Previously this loop stored a
-          // copy of the rendered samples on every note; the composite waveform
-          // is now authoritative, while this flag keeps adjacency selection and
-          // project edit detection independent of audio caches.
-          const bool hasF0DirtyRange = f0DirtyStart >= 0 && f0DirtyEnd >= 0;
-          auto overlapsF0DirtyRange = [&](const Note &note) {
-            return hasF0DirtyRange && note.getStartFrame() < f0DirtyEnd &&
-                   note.getEndFrame() > f0DirtyStart;
-          };
-          auto isCommitAnchor = [&](const Note &note) {
-            if (note.isRest())
-              return false;
-            if (note.isDirty())
-              return true;
-
-            // F0-range edits may not mark a specific note dirty. In that case,
-            // notes overlapping the F0 dirty range are the edited anchors.
-            return !hasDirtyNoteAnchors && overlapsF0DirtyRange(note);
-          };
-
-          auto &notes = capturedProject->getNotes();
-          for (auto &note : notes) {
-            if (note.isRest())
-              continue;
-
-            const int noteStart = note.getStartFrame();
-            const int noteEnd = note.getEndFrame();
-            const int overlapStart = std::max(capturedStartFrame, noteStart);
-            const int overlapEnd = std::min(capturedEndFrame, noteEnd);
-            if (overlapEnd <= overlapStart)
-              continue;
-
-            const bool isF0Anchor =
-                !hasDirtyNoteAnchors && overlapsF0DirtyRange(note);
-            if (!isCommitAnchor(note))
-              continue;
-
-            const bool isNeutralReset =
-                !hasGlobalFormant && note.isDirty() && note.isNeutralForOriginalWaveform() &&
-                !isF0Anchor;
-            note.setRenderedEdit(!isNeutralReset);
-            note.setSynthDirty(false);
-          }
-
-          isBusy = false;
-          juce::MessageManager::callAsync(
-              [capturedProject, onComplete, passDirtyNotes, f0DirtyStart,
-               f0DirtyEnd, passF0Revision]() {
-                capturedProject->clearDirtyForPass(
-                    passDirtyNotes, f0DirtyStart, f0DirtyEnd, passF0Revision);
-                if (onComplete) onComplete(true);
-              });
-        }).detach();
-      };
+  // same span of samples and share this callback verbatim. The callback keeps
+  // no `this`: entrega el resultado al worker propietario del apply.
+  auto onRendered = [job](std::vector<float> synthesizedAudio) {
+    job->synthesizedAudio = std::move(synthesizedAudio);
+    if (job->engine)
+      job->engine->submit(job);
+  };
 
   // One block is the existing path, untouched: same engine, same request,
   // same callback. This is what keeps a project with one engine rendering bit
   // for bit what it rendered before the per-note field existed (D-125 b).
   if (enginePlan.size() <= 1) {
-    const auto engine =
+    const auto blockEngine =
         enginePlan.empty() ? synthesisEngine : enginePlan.front().engine;
-    if (engine == SynthesisEngineType::Pitchcore) {
+    if (blockEngine == SynthesisEngineType::Pitchcore) {
       pitchcore.renderAsync(std::move(dspRequest), std::move(onRendered),
-                            capturedCancelFlag);
-    } else if (engine == SynthesisEngineType::Psola) {
+                            cancelFlag, engine->token);
+    } else if (blockEngine == SynthesisEngineType::Psola) {
       psola.renderAsync(std::move(dspRequest), std::move(onRendered),
-                        capturedCancelFlag);
+                        cancelFlag, engine->token);
     } else {
       vocoder->inferAsync(std::move(melRange), std::move(adjustedF0Range),
-                          std::move(onRendered), capturedCancelFlag);
+                          std::move(onRendered), cancelFlag);
     }
     return;
   }
@@ -2728,11 +2461,14 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
   chain->psola = &psola;
   chain->pitchcore = &pitchcore;
   chain->vocoder = vocoder;
-  chain->cancelFlag = capturedCancelFlag;
+  chain->cancelFlag = cancelFlag;
   chain->combined = std::move(multiBlockCombined);
   chain->finalize = std::move(onRendered);
-  chain->isCancelled = [this, capturedCancelFlag, currentJobId]() {
-    return currentJobId != jobId.load() || capturedCancelFlag->load();
+  // V2: la cadena no retiene `this`. Si el dueno muere, `step()` se corta en
+  // la primera comprobacion y nunca vuelve a tocar `psola`/`pitchcore`.
+  chain->isCancelled = [engine, job]() {
+    return !engine->alive.load(std::memory_order_acquire) ||
+           job->cancelFlag->load();
   };
   chain->blocks.reserve(enginePlan.size());
   for (const auto &block : enginePlan) {

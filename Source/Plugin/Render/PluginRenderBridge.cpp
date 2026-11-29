@@ -58,16 +58,24 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
   auto *controller = renderActiveAraRegion ? regionCanvasController.get()
                                            : araAnalysisController.get();
   juce::String targetKey;
+  // V2 (D-402): identidad del render por modificacion. El cierre comprueba el
+  // handle antes de cualquier dereferencia a la modificacion; retirar la
+  // entrada (forgetAraModification) lo invalida.
+  std::shared_ptr<renderMods::Handle> targetHandle;
 #if JucePlugin_Enable_ARA
   if (target != nullptr) {
     targetKey = pitchnetModificationKey(*target);
-    auto& state = modificationRenders[targetKey];
-    if (!state.controller) state.controller = makeRenderController();
-    controller = state.controller.get();
+    auto lease =
+        modificationRenders.acquire(targetKey.toStdString(), makeRenderController());
+    controller = lease.resource;
+    targetHandle = lease.handle;
   }
 #endif
   if (controller == nullptr)
     return;
+  const std::uint64_t targetGeneration =
+      targetHandle ? targetHandle->generation.load(std::memory_order_acquire)
+                   : 0;
 
   // P1b: si este render viene del flush de Play, se marca el backend como
   // ocupado (estado de reposo, D-266). D-285: ya no es una puerta de audio.
@@ -91,6 +99,10 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
   }
   else if (backendProject != &projectToRender)
   {
+    // V2 (D-402): la copia entera reescribe buffers que el apply del pase
+    // anterior puede estar leyendo. Se corta y se espera al apply antes de
+    // tocar los datos (no cambia el puntero, asi que no pasa por setProject).
+    controller->invalidatePendingRenders();
     *backendProject = projectToRender;
   }
 
@@ -107,9 +119,18 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
       ? projectToRender.getAudioData().waveform.getNumSamples() /
           double(std::max(1, projectToRender.getAudioData().sampleRate))
       : activeRegionEndSeconds;
-  auto &pendingRerun =
-      target != nullptr ? modificationRenders[targetKey].pending
-      : renderActiveAraRegion ? regionCanvasRenderPendingRerun : araRenderPendingRerun;
+  // V2 (D-402): el flag viaja compartido. En un render por modificacion vive
+  // en el handle, de modo que borrar la entrada del registro no deja ninguna
+  // referencia colgada en la cadena.
+  std::shared_ptr<std::atomic<bool>> pendingRerun;
+  if (targetHandle) {
+    pendingRerun = targetHandle->pending;
+  } else {
+    pendingRerun = std::shared_ptr<std::atomic<bool>>(
+        std::shared_ptr<void>(), renderActiveAraRegion
+                                     ? &regionCanvasRenderPendingRerun
+                                     : &araRenderPendingRerun);
+  }
 
   controller->resynthesizeIncrementalAsync(
       *backendProject,
@@ -123,16 +144,24 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
           }
         });
       },
-      [this, controller, renderActiveAraRegion, renderRegionKey, renderRegionRevision,
-       renderModification, renderStartSampleInModification,
-       renderRegionStartSeconds, renderRegionEndSeconds,
-       target, clearFlushGate](bool success) {
+      [this, controller, renderActiveAraRegion, renderRegionKey,
+       renderRegionRevision, renderModification,
+       renderStartSampleInModification, renderRegionStartSeconds,
+       renderRegionEndSeconds, target, targetHandle, targetGeneration,
+       pendingRerun, clearFlushGate](bool success) {
+        // V2 (D-402): la modificacion (y su entrada de render) pudo retirarse
+        // mientras el render estaba en vuelo. Primera comprobacion, antes de
+        // tocar `renderModification` o el registro.
+        if (targetHandle &&
+            !renderMods::isUsable(targetHandle, targetGeneration)) {
+          clearFlushGate();
+          return;
+        }
         if (renderActiveAraRegion) {
           const auto current = araRegions.find(renderRegionKey);
           if (current == araRegions.end() ||
               current->second.revision != renderRegionRevision) {
-            if (target != nullptr) modificationRenders[renderRegionKey].pending.store(false);
-            else regionCanvasRenderPendingRerun.store(false);
+            pendingRerun->store(false);
             // D-285: este final tambien tiene que abrir lo que cerro. Antes
             // volvia sin limpiar `renderPending` ni la marca del backend.
             if (renderModification != nullptr)

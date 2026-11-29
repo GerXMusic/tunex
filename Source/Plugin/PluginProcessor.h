@@ -8,6 +8,7 @@
 #include "HostCompatibility.h"
 #include "NonAraCaptureController.h"
 #include "RenderControllers.h"
+#include "Render/ModificationRenderRegistry.h"
 #include <atomic>
 #include <map>
 #include <set>
@@ -467,11 +468,9 @@ private:
   juce::MemoryBlock cachedPluginStateBlock;
   std::uint64_t cachedPluginStateKey = 0;
   std::atomic<bool> araRenderPendingRerun{false};
-  struct ModificationRenderState {
-    std::unique_ptr<EditorController> controller;
-    std::atomic<bool> pending{false};
-  };
-  std::map<juce::String, ModificationRenderState> modificationRenders;
+  // V2 (D-402): handles con generacion por modificacion. `forgetAraModification`
+  // retira la entrada y su controller antes de que el host libere el objeto.
+  renderMods::Registry<EditorController> modificationRenders;
 
   struct AraRegionState {
     std::uint64_t revision = 0;

@@ -718,9 +718,14 @@ PitchNetAudioProcessor::~PitchNetAudioProcessor() {
   araUnregisterProcessor(diagInstanceId);
 #endif
   // Cancel every backend before member destruction starts joining workers.
-  for (auto& entry : modificationRenders)
-    if (entry.second.controller) entry.second.controller->requestShutdown();
-  modificationRenders.clear();
+  // V2 (D-402): retireAll invalida los handles y devuelve los controladores;
+  // cada destructor corta su render y une sus hilos.
+  {
+    auto retired = modificationRenders.retireAll();
+    for (auto& controller : retired)
+      if (controller) controller->requestShutdown();
+    retired.clear();
+  }
   if (araAnalysisController)
     araAnalysisController->requestShutdown();
   if (araIncrementalAnalysisController)
@@ -742,9 +747,12 @@ void PitchNetAudioProcessor::publishPersistentProjectSnapshot(
     const Project &) {}
 
 PitchNetAudioProcessor::~PitchNetAudioProcessor() {
-  for (auto& entry : modificationRenders)
-    if (entry.second.controller) entry.second.controller->requestShutdown();
-  modificationRenders.clear();
+  {
+    auto retired = modificationRenders.retireAll();
+    for (auto& controller : retired)
+      if (controller) controller->requestShutdown();
+    retired.clear();
+  }
   if (araAnalysisController)
     araAnalysisController->requestShutdown();
   if (araIncrementalAnalysisController)

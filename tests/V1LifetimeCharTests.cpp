@@ -13,7 +13,9 @@
 //
 // Este test es la INVARIANTE que V2 tiene que dejar verde:
 //   "Ningun callback del sintetizador corre despues de su destructor."
-// En baseline se espera ROJO. El objeto se construye con placement new en
+// En baseline V1 quedaba ROJO; desde V2 (D-402) esta verde y se conserva como
+// la prueba de no regresion de la vida asincrona. El objeto se construye con
+// placement new en
 // almacenamiento que sigue vivo (no se libera la memoria) para que la
 // reproduccion sea determinista y no dependa de que el asignador reutilice el
 // bloque: lo que se mide es el acceso despues de la destruccion, no un fallo de
@@ -119,23 +121,32 @@ int destroyWithQueuedJobs() {
   return afterDestroy.load();
 }
 
-// El worker global de PSOLA es un singleton: el primer render lo crea y no se
-// destruye con el sintetizador. Se mide el delta de hilos del proceso.
-void measureWorkerThreadsOutliveOwner() {
+// El worker global de PSOLA y el del apply son hilos del proceso. En V1 el
+// primero no se iba nunca; V2 exige que el proceso vuelva al numero de hilos
+// inicial cuando el dueno muere y el motor queda en reposo.
+void workerThreadsReturnToBaseline() {
   auto project = synthetic::makeProject(synthetic::Score::threeNotes());
   synthetic::markWholeRangeDirty(project);
 
   const int before = v1probe::countProcessThreads();
   CHECK(synthetic::renderAndWait(project, SynthesisEngineType::Psola, nullptr,
                                  "lifetime-thread-probe"));
-  const int after = v1probe::countProcessThreads();
+
+  // El worker global sale solo tras un margen de reposo (100 ms). Se espera
+  // hasta 3 s y se exige igualdad: ni el apply ni el motor sobreviven.
+  const double deadline =
+      juce::Time::getMillisecondCounterHiRes() + 3000.0;
+  int after = v1probe::countProcessThreads();
+  while (after != before &&
+         juce::Time::getMillisecondCounterHiRes() < deadline) {
+    juce::Thread::sleep(20);
+    after = v1probe::countProcessThreads();
+  }
   std::printf("hilos del proceso: antes=%d despues=%d delta=%+d\n", before,
               after, after - before);
 
-  // Instrumento, no umbral: el delta demuestra que hay un worker que no
-  // pertenece al sintetizador destruido (el de `RenderWorker::get()`).
   if (before >= 0 && after >= 0)
-    CHECK(after - before >= 0);
+    CHECK(after == before);
 }
 
 // Un render normal (sin destruccion) debe seguir commiteando el Project: el
@@ -161,7 +172,7 @@ void successfulRenderCommitsProject() {
 int main() {
   // Primero, antes de que ningun render haya creado el worker global: el delta
   // de hilos es "los que aparecen con el primer render y no se van".
-  measureWorkerThreadsOutliveOwner();
+  workerThreadsReturnToBaseline();
   successfulRenderCommitsProject();
 
   const auto single = destroyDuringApply();

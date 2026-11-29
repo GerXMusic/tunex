@@ -80,6 +80,8 @@ void EditorController::requestShutdown()
   shuttingDown.store(true);
   cancelLoadingFlag.store(true);
   hostAnalysisJobId.fetch_add(1);
+  // V2 (D-402): ninguna cadena en vuelo sigue creyendo que `project` es el suyo.
+  bumpRenderChainEpoch();
   if (incrementalSynth)
     incrementalSynth->cancel();
   if (vocoder)
@@ -95,11 +97,9 @@ EditorController::~EditorController()
     loaderThread.join();
   if (loaderJoinerThread.joinable())
     loaderJoinerThread.join();
-}
-
-void EditorController::setProject(std::unique_ptr<Project> newProject)
-{
-  project = std::move(newProject);
+  // Suelta el Project cuando el apply ya no puede tocarlo.
+  if (incrementalSynth)
+    incrementalSynth->cancelAndDrain();
 }
 
 GPUProvider EditorController::getProviderFromDevice(

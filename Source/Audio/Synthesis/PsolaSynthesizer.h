@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../JuceHeader.h"
+#include "AsyncRenderWorker.h"
 #include "DspSynthesisRequest.h"
 #include <atomic>
 #include <functional>
@@ -42,10 +43,19 @@ public:
   /**
    * Render on a worker thread and deliver the result to @p callback.
    * The callback receives an empty vector on failure or cancellation.
+   *
+   * V2 (D-402): @p owner identifica al dueno del trabajo. Su token permite
+   * retirar del worker global lo que quedo encolado antes de que el dueno
+   * muera (`withdrawQueued`); el callback debe comprobar el suyo antes de
+   * tocar nada.
    */
   void renderAsync(Request request,
                    std::function<void(std::vector<float>)> callback,
-                   std::shared_ptr<std::atomic<bool>> cancelFlag = nullptr);
+                   std::shared_ptr<std::atomic<bool>> cancelFlag = nullptr,
+                   synthesisAsync::OwnerToken owner = nullptr);
+
+  /// V2: retira las tareas encoladas de @p owner. Devuelve cuantas salieron.
+  static int withdrawQueued(const synthesisAsync::OwnerToken &owner);
 
   /// Synchronous render. Returns empty on invalid input or cancellation.
   static std::vector<float> render(const Request &request,

@@ -498,6 +498,22 @@ target_link_libraries(V1RenderEdgeCharTests PRIVATE pitchnet_core)
 target_compile_features(V1RenderEdgeCharTests PRIVATE cxx_std_17)
 add_test(NAME V1_renderedge COMMAND V1RenderEdgeCharTests)
 
+# V2 (D-402): invariantes de vida del pase asincrono: cancelar entrega un solo
+# cierre y no escribe, drenar deja el Project intacto, destruir congela el
+# resultado, los hilos vuelven al nivel inicial y cancelar no atasca el objeto.
+add_executable(V2AsyncLifetimeTests V2AsyncLifetimeTests.cpp)
+target_link_libraries(V2AsyncLifetimeTests PRIVATE pitchnet_core)
+target_compile_features(V2AsyncLifetimeTests PRIVATE cxx_std_17)
+add_test(NAME V2_async_lifetime COMMAND V2AsyncLifetimeTests)
+
+# V2 (D-402): handle/generacion por modificacion ARA. Retirar la entrada
+# invalida cualquier cierre tardio y el flag de re-lanzamiento sobrevive
+# compartido.
+add_executable(V2RenderModificationTests V2RenderModificationTests.cpp)
+target_link_libraries(V2RenderModificationTests PRIVATE pitchnet_core)
+target_compile_features(V2RenderModificationTests PRIVATE cxx_std_17)
+add_test(NAME V2_render_modification COMMAND V2RenderModificationTests)
+
 # V1: assert() vacuo en Release y deteccion de NaN/Inf con los flags reales de
 # los tests (sin fast-math en esta TU a proposito).
 add_executable(V1ReleaseFlagsCharTests V1ReleaseFlagsCharTests.cpp)

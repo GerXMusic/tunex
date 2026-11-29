@@ -99,67 +99,13 @@ juce::String dumpRequest(const DspSynthesisRequest &request)
 }
 #endif
 
-class RenderWorker
+/// V2 (D-402): hilo creado bajo demanda, retirada por dueno y salida en reposo
+/// (AsyncRenderWorker.h). El hilo ya no sobrevive al sintetizador que lo uso.
+synthesisAsync::RenderWorker &renderWorker()
 {
-public:
-    static RenderWorker &get()
-    {
-        static RenderWorker instance;
-        return instance;
-    }
-
-    void post(AsyncTask task)
-    {
-        {
-            std::lock_guard<std::mutex> lock(mutex);
-            queue.push_back(std::move(task));
-        }
-        condition.notify_one();
-    }
-
-private:
-    RenderWorker() { thread = std::thread([this]() { run(); }); }
-
-    ~RenderWorker()
-    {
-        {
-            std::lock_guard<std::mutex> lock(mutex);
-            shuttingDown = true;
-        }
-        condition.notify_all();
-        if (thread.joinable())
-            thread.join();
-    }
-
-    void run()
-    {
-        for (;;)
-        {
-            AsyncTask task;
-            {
-                std::unique_lock<std::mutex> lock(mutex);
-                condition.wait(lock, [this]() { return shuttingDown || !queue.empty(); });
-                if (shuttingDown)
-                    return;
-                task = std::move(queue.front());
-                queue.pop_front();
-            }
-
-            std::vector<float> result;
-            if (!isCancelled(task.cancelFlag))
-                result = PitchcoreSynthesizer::render(task.request, task.cancelFlag);
-
-            if (task.callback)
-                task.callback(std::move(result));
-        }
-    }
-
-    std::mutex mutex;
-    std::condition_variable condition;
-    std::deque<AsyncTask> queue;
-    bool shuttingDown = false;
-    std::thread thread;
-};
+    return synthesisAsync::RenderWorker::forEngine(
+        synthesisAsync::RenderWorker::Engine::Pitchcore);
+}
 
 } // namespace
 
@@ -168,10 +114,30 @@ PitchcoreSynthesizer::~PitchcoreSynthesizer() = default;
 
 void PitchcoreSynthesizer::renderAsync(
     Request request, std::function<void(std::vector<float>)> callback,
-    std::shared_ptr<std::atomic<bool>> cancelFlag)
+    std::shared_ptr<std::atomic<bool>> cancelFlag,
+    synthesisAsync::OwnerToken owner)
 {
-    RenderWorker::get().post(
-        AsyncTask{std::move(request), std::move(callback), std::move(cancelFlag)});
+    synthesisAsync::RenderJob job;
+    job.owner = std::move(owner);
+    job.run = [task = AsyncTask{std::move(request), std::move(callback),
+                                std::move(cancelFlag)}]() mutable
+    {
+        std::vector<float> result;
+        if (!isCancelled(task.cancelFlag))
+            result = PitchcoreSynthesizer::render(task.request, task.cancelFlag);
+
+        if (task.callback)
+            task.callback(std::move(result));
+    };
+    renderWorker().post(std::move(job));
+}
+
+int PitchcoreSynthesizer::withdrawQueued(
+    const synthesisAsync::OwnerToken &owner)
+{
+    if (!owner)
+        return 0;
+    return renderWorker().withdraw(owner);
 }
 
 pitchcore::RenderRequest PitchcoreSynthesizer::toCoreRequest(const Request &request)

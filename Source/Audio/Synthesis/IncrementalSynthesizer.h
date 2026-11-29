@@ -5,12 +5,12 @@
 #include "../../Models/RenderPlan.h"
 #include "../../Models/SynthesisEngineType.h"
 #include "../Vocoder.h"
+#include "AsyncRenderWorker.h"
 #include "PsolaSynthesizer.h"
 #include "PitchcoreSynthesizer.h"
 #include <atomic>
 #include <functional>
 #include <memory>
-#include <thread>
 #include <vector>
 
 /**
@@ -69,9 +69,31 @@ public:
                         CompleteCallback onComplete);
 
   void cancel();
-  bool isSynthesizing() const { return isBusy.load(); }
+  bool isSynthesizing() const;
+
+  /**
+   * V2 (D-402): corta el trabajo en vuelo, retira de los workers globales lo
+   * encolado por este objeto y espera a que el worker del apply salga. Deja de
+   * apuntar al Project. Lo llama el dueno ANTES de cambiar o liberar el
+   * Project; no es un camino RT (bloquea como mucho lo que dure el apply, no
+   * el render del motor).
+   */
+  void cancelAndDrain();
 
 private:
+  // V2: estado compartido por los callbacks. Ningun lambda retiene `this`: se
+  // retiene este estado, que guarda el puntero al dueno bajo mutex y lo anula
+  // en la destruccion.
+  struct AsyncEngine;
+  // Un trabajo del apply: el resultado inmutable del render (fase background)
+  // y el plan de commit que se aplica al Project vivo en el hilo de mensajes.
+  struct ApplyJob;
+  bool buildApplyPlan(ApplyJob &job);
+  void commitApplyPlan(ApplyJob &job);
+
+  // The background apply worker (owned, joined on destruction).
+  std::shared_ptr<AsyncEngine> asyncEngine;
+
   /// Compute synthesis range: find voiced segments overlapping dirty range,
   /// expand to include complete segments + padding frames.
   std::pair<int, int> computeSynthesisRange(int dirtyStart, int dirtyEnd);
@@ -100,9 +122,6 @@ private:
 
   std::shared_ptr<std::atomic<bool>> cancelFlag;
   std::atomic<uint64_t> jobId{0};
-  std::atomic<bool> isBusy{false};
-
-  std::thread applyThread;
 
   bool hasRenderRangeOverride = false;
   int renderRangeOverrideStart = 0;

@@ -581,71 +581,14 @@ PsolaSynthesizer::render(const Request &request,
 
 namespace {
 
-struct AsyncTask {
-  PsolaSynthesizer::Request request;
-  std::function<void(std::vector<float>)> callback;
-  std::shared_ptr<std::atomic<bool>> cancelFlag;
-};
-
-/// One shared worker for every PSOLA render, matching the phase vocoder's
-/// arrangement: renders are already serialised by IncrementalSynthesizer
-/// cancelling the previous job, so a single long-lived thread avoids spawning
-/// one per keystroke.
-class RenderWorker {
-public:
-  static RenderWorker &get() {
-    static RenderWorker instance;
-    return instance;
-  }
-
-  void post(AsyncTask task) {
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      queue.push_back(std::move(task));
-    }
-    condition.notify_one();
-  }
-
-private:
-  RenderWorker() { thread = std::thread([this]() { run(); }); }
-
-  ~RenderWorker() {
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      shuttingDown = true;
-    }
-    condition.notify_all();
-    if (thread.joinable())
-      thread.join();
-  }
-
-  void run() {
-    for (;;) {
-      AsyncTask task;
-      {
-        std::unique_lock<std::mutex> lock(mutex);
-        condition.wait(lock, [this]() { return shuttingDown || !queue.empty(); });
-        if (shuttingDown)
-          return;
-        task = std::move(queue.front());
-        queue.pop_front();
-      }
-
-      std::vector<float> result;
-      if (!isCancelled(task.cancelFlag))
-        result = PsolaSynthesizer::render(task.request, task.cancelFlag);
-
-      if (task.callback)
-        task.callback(std::move(result));
-    }
-  }
-
-  std::mutex mutex;
-  std::condition_variable condition;
-  std::deque<AsyncTask> queue;
-  bool shuttingDown = false;
-  std::thread thread;
-};
+/// V2 (D-402): un solo worker para todos los renders PSOLA, con hilo creado
+/// bajo demanda, retirada por dueno y salida en reposo (ver
+/// AsyncRenderWorker.h). Antes el hilo se declaraba en el constructor y no se
+/// iba nunca: sobrevivia al IncrementalSynthesizer que lanzo el render.
+synthesisAsync::RenderWorker &renderWorker() {
+  return synthesisAsync::RenderWorker::forEngine(
+      synthesisAsync::RenderWorker::Engine::Psola);
+}
 
 } // namespace
 
@@ -654,7 +597,25 @@ PsolaSynthesizer::~PsolaSynthesizer() = default;
 
 void PsolaSynthesizer::renderAsync(
     Request request, std::function<void(std::vector<float>)> callback,
-    std::shared_ptr<std::atomic<bool>> cancelFlag) {
-  RenderWorker::get().post(
-      AsyncTask{std::move(request), std::move(callback), std::move(cancelFlag)});
+    std::shared_ptr<std::atomic<bool>> cancelFlag,
+    synthesisAsync::OwnerToken owner) {
+  synthesisAsync::RenderJob job;
+  job.owner = std::move(owner);
+  job.run = [request = std::move(request),
+             callback = std::move(callback),
+             cancelFlag = std::move(cancelFlag)]() mutable {
+    std::vector<float> result;
+    if (!isCancelled(cancelFlag))
+      result = PsolaSynthesizer::render(request, cancelFlag);
+
+    if (callback)
+      callback(std::move(result));
+  };
+  renderWorker().post(std::move(job));
+}
+
+int PsolaSynthesizer::withdrawQueued(const synthesisAsync::OwnerToken &owner) {
+  if (!owner)
+    return 0;
+  return renderWorker().withdraw(owner);
 }

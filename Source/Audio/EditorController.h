@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <cstdint>
 #include <memory>
 #include <thread>
 
@@ -30,8 +31,16 @@ public:
   void requestShutdown();
 
   Project *getProject() const { return project.get(); }
-  std::unique_ptr<Project> takeProject() { return std::move(project); }
+  // V2 (D-402): entregar o cambiar el Project invalida cualquier cadena de
+  // render en vuelo: sube la epoca y espera al apply antes de soltar el viejo.
+  std::unique_ptr<Project> takeProject();
   void setProject(std::unique_ptr<Project> newProject);
+  // V2: el dueno va a REESCRIBIR el Project en sitio (mismo puntero). Corta y
+  // drena lo que este leyendo el apply antes de tocar los buffers.
+  void invalidatePendingRenders();
+  std::uint64_t bumpRenderChainEpoch() {
+    return renderChainEpoch.fetch_add(1) + 1;
+  }
 
   AudioEngine *getAudioEngine() const { return audioEngine.get(); }
   Vocoder *getVocoder() const { return vocoder.get(); }
@@ -94,6 +103,17 @@ public:
       std::atomic<bool> &pendingRerun,
       bool isPluginMode);
 
+  // V2 (D-402): el dueno del flag lo presta compartido. Es la forma que usa el
+  // plugin para un render por modificacion: el flag vive en el handle de la
+  // modificacion y la cadena lo retiene, de modo que retirar la entrada del
+  // mapa no deja una referencia colgada.
+  void resynthesizeIncrementalAsync(
+      Project &project,
+      const std::function<void(const juce::String &)> &onProgress,
+      const std::function<void(bool)> &onComplete,
+      std::shared_ptr<std::atomic<bool>> pendingRerun,
+      bool isPluginMode);
+
   void analyzeAudio(Project &targetProject,
                     const std::function<void(double, const juce::String &)>
                         &onProgress,
@@ -134,8 +154,9 @@ private:
       Project &project,
       const std::function<void(const juce::String &)> &onProgress,
       const std::function<void(bool)> &onComplete,
-      std::atomic<bool> &pendingRerun, bool isPluginMode,
-      std::shared_ptr<const renderPlan::Plan> plan, int blockIndex);
+      std::shared_ptr<std::atomic<bool>> pendingRerun, bool isPluginMode,
+      std::shared_ptr<const renderPlan::Plan> plan, int blockIndex,
+      std::uint64_t chainEpoch);
 
   // V2/D-395: el borde del render. Vive aqui porque este es el unico sitio que
   // llama a `synthesizeRegion` en produccion (VST3 y standalone). Se toca solo
@@ -170,6 +191,10 @@ private:
   int deviceId = 0;
 
   std::atomic<bool> shuttingDown{false};
+  // V2 (D-402): generacion de la cadena de render. Cambiar o entregar el
+  // Project la sube; cada pase y cada cierre comprueba que sigue siendo la
+  // suya antes de tocar `project`.
+  std::atomic<std::uint64_t> renderChainEpoch{0};
   std::atomic<bool> isReloadingModels{false};
   std::thread modelReloadThread;
 
