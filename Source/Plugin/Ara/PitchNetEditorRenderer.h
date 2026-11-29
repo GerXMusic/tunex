@@ -5,6 +5,7 @@
 #pragma once
 
 #include "../../JuceHeader.h"
+#include "AraPreviewPlayer.h"
 
 #include <atomic>
 #include <cstdint>
@@ -45,10 +46,15 @@ public:
   // Any thread. Coalesces; the callback runs later on the message thread.
   void startConfigure() { triggerAsyncUpdate(); }
 
+  // Message thread: run `fn` with the same exclusion the render path try-holds.
+  template <typename Fn> void runExclusively(Fn &&fn) {
+    const juce::SpinLock::ScopedLockType scope(processingFlag);
+    fn();
+  }
+
 private:
   void handleAsyncUpdate() override {
-    const juce::SpinLock::ScopedLockType scope(processingFlag);
-    callback();
+    runExclusively([this] { callback(); });
   }
 
   std::function<void()> callback;
@@ -66,6 +72,12 @@ public:
   // region for preview that the host never assigned to this renderer.
   void requestReaderConfiguration() { asyncConfigCallback.startConfigure(); }
 
+  // Model thread (V4, D-404). Reads the preview the document controller just
+  // requested and publishes the prepared audio for the render callback. Safe to
+  // call repeatedly: it only re-renders when the request generation changed or
+  // the previous attempt could not read the source yet.
+  void preparePreviewNow();
+
   void prepareToPlay(double sampleRateIn, int maxBlockSize, int numChannelsIn,
                      juce::AudioProcessor::ProcessingPrecision,
                      AlwaysNonRealtime alwaysNonRealtime) override;
@@ -75,12 +87,18 @@ public:
       const juce::AudioPlayHead::PositionInfo &positionInfo) noexcept override;
 
 private:
-  void renderPreviewBuffer(juce::ARAPlaybackRegion *region,
-                           double previewStartTime, double previewEndTime);
+  // Model thread, under asyncConfigCallback's lock. Renders the requested
+  // preview into a private buffer and publishes it. Never runs on the render
+  // thread.
+  void preparePreviewLocked();
+  // Renders previewStart..previewEnd of `region` into `out`. Allocates: model
+  // thread only.
+  bool preparePreviewAudio(juce::ARAPlaybackRegion *region,
+                           double previewStartTime, double previewEndTime,
+                           juce::AudioBuffer<float> &out);
   bool readPlaybackRangeIntoBuffer(juce::Range<double> playbackRange,
                                    juce::ARAPlaybackRegion *region,
                                    juce::AudioBuffer<float> &buffer);
-  void writePreviewOnce(juce::AudioBuffer<float> &buffer);
   void writePreviewLoop(juce::AudioBuffer<float> &buffer);
   bool readFromARARegions(juce::AudioBuffer<float> &buffer,
                           juce::int64 timeInSamples, int numSamples);
@@ -123,6 +141,12 @@ private:
   // Offline rendering intentionally starts with no readers and does not run on
   // a realtime thread, so it may still create one on demand mid-render.
   bool mayCreateReadersWhileRendering = false;
+  // Prepared explicit preview (V4). The model thread publishes; the render
+  // callback only adopts and copies.
+  ara_preview::Player previewPlayer;
+  std::uint32_t preparedPreviewGeneration = 0;
+  juce::ARAPlaybackRegion *preparedPreviewRegion = nullptr;
+  // Scratch for the drag audition publication, prepared on the message thread.
   std::shared_ptr<juce::AudioBuffer<float>> previewBuffer;
   std::shared_ptr<juce::AudioBuffer<float>> previousPreviewBuffer;
   juce::Range<juce::int64> previewLoopRange;
@@ -142,8 +166,6 @@ private:
   // so this crosses threads; the cached copy and the outcome flag below are
   // render-thread only.
   std::atomic<std::uint32_t> readerConfigGeneration{0};
-  std::uint32_t lastReaderConfigGeneration = 0;
-  bool lastPreviewRenderProducedAudio = false;
   double lastPreviewStartTime = -1.0;
   double lastPreviewEndTime = -1.0;
   juce::ARAPlaybackRegion *lastPreviewRegion = nullptr;

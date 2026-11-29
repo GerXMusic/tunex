@@ -272,6 +272,9 @@ public:
   std::function<void()>
       onPitchEditFinished; // Called when pitch editing is finished
                            // (Melodyne-style: triggers real-time update)
+  // V4 (D-404): installed by the plug-in editor; the 60 Hz timer calls it to
+  // deliver the state its audio thread published.
+  std::function<void()> hostUiDrain;
   std::function<void(const Project &)> onRequestBackendRender;
   // Everything that sounds besides playback goes through here; it holds the
   // host preview and audition callbacks (see AuditionOutput).
@@ -320,6 +323,11 @@ public:
                            bool enabled, bool hasRange) override;
   void notifyHostStopped() override; // Called when host stops playback
   void triggerResynthesis() override; // Triggered by DAW parameter automation
+  // V4 (D-404): the plug-in's audio thread only publishes atomics; this drain
+  // is called from the 60 Hz timer and is the only place that touches the view.
+  void setHostUiDrain(std::function<void()> drain) override {
+    hostUiDrain = std::move(drain);
+  }
 
   // D-180: measurement only (see plan/m2/d180-criterio.md).
   void noteAraSelectionStarted() override;

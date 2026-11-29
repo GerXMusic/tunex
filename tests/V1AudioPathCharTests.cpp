@@ -10,10 +10,12 @@
 //     modo one-shot que usa el preview.
 //   - Allocations por bloque de la captura live
 //     (`NonAraCaptureController::processBlock()`).
-//   - Espera del hilo de audio: `processBlock()` toma `bufferLock`, e
-//     `invalidate()` copia el waveform entero bajo ese mismo lock. Se mide el
-//     maximo/p99.9 del bloque con y sin invalidaciones concurrentes. El control
-//     es el mismo bucle sin invalidaciones.
+//   - Espera del hilo de audio: en el baseline `processBlock()` tomaba
+//     `bufferLock` e `invalidate()` copiaba el waveform entero bajo ese mismo
+//     lock. Se mide el maximo/p99.9 del bloque con y sin invalidaciones
+//     concurrentes. El control es el mismo bucle sin invalidaciones. Desde V4
+//     (D-404) el cache es una publicacion inmutable y el numero queda como
+//     control de regresion.
 //   - Continuidad del cruce al publicar un nuevo cache (swap fade de 512
 //     muestras) y que el audio previo se conserva hasta el handover.
 //
@@ -268,7 +270,8 @@ LatencyRun measureAudioLatency(Project &project, int invalidations) {
 }
 
 void reportAudioThreadWait() {
-  // 30 s a 44,1 kHz: la copia bajo bufferLock en invalidate() son ~5,3 MB.
+  // 30 s a 44,1 kHz: la copia que hace invalidate() son ~5,3 MB. En el baseline
+  // esa copia ocurria bajo bufferLock; V4 la saca de cualquier lock.
   auto project = makeConstantProject(44100 * 30, 1, 0.1f);
   const auto control = measureAudioLatency(project, 0);
   const auto contended = measureAudioLatency(project, 12);
@@ -282,7 +285,8 @@ void reportAudioThreadWait() {
               contended.audio.p50Ms, contended.audio.p999Ms,
               contended.audio.maxMs, contended.audio.count,
               contended.invalidations);
-  std::printf("copiado por invalidacion: %lld bytes bajo bufferLock\n",
+  std::printf("copiado por invalidacion: %lld bytes (baseline: bajo bufferLock; "
+              "V4 ya no toma lock en processBlock)\n",
               contended.bytesPerInvalidation);
 
   // La espera existe si el maximo crece de forma material por encima del

@@ -292,36 +292,17 @@ bool PitchNetPlaybackRenderer::processBlock(
   syncHostLoopState(docCtrl, posInfo, shouldSyncUi);
 
   auto notifyHostStopped = [&]() {
-    if (shouldSyncUi && docCtrl && docCtrl->getMainComponent()) {
-      auto state = hostUiSyncState;
-      if (!state->stoppedPending.exchange(true)) {
-        juce::Component::SafePointer<juce::Component> safeMain(
-            docCtrl->getMainComponent()->getComponent());
-        juce::MessageManager::callAsync([safeMain, state]() {
-          state->stoppedPending.store(false);
-          if (auto *view = dynamic_cast<IMainView *>(safeMain.getComponent()))
-            view->notifyHostStopped();
-        });
-      }
-    }
+    if (shouldSyncUi)
+      hostUiSyncState->stoppedPending.store(true, std::memory_order_release);
   };
 
   auto notifyHostPlayState = [&](bool playing) {
-    if (shouldSyncUi && docCtrl && docCtrl->getMainComponent()) {
-      auto state = hostUiSyncState;
-      if (state->latestPlaying.exchange(playing) == playing)
-        return;
-
-      if (!state->playStatePending.exchange(true)) {
-        juce::Component::SafePointer<juce::Component> safeMain(
-            docCtrl->getMainComponent()->getComponent());
-        juce::MessageManager::callAsync([safeMain, state]() {
-          state->playStatePending.store(false);
-          if (auto *view = dynamic_cast<IMainView *>(safeMain.getComponent()))
-            view->updateHostPlaybackState(state->latestPlaying.load());
-        });
-      }
-    }
+    if (!shouldSyncUi)
+      return;
+    auto state = hostUiSyncState;
+    if (state->latestPlaying.exchange(playing) == playing)
+      return;
+    state->playStatePending.store(true, std::memory_order_release);
   };
 
   if (!isPlaying) {
@@ -361,7 +342,8 @@ bool PitchNetPlaybackRenderer::processBlock(
 void PitchNetPlaybackRenderer::syncHostLoopState(
     PitchNetDocumentController *docCtrl,
     const juce::AudioPlayHead::PositionInfo &posInfo, bool shouldSyncUi) {
-  if (!shouldSyncUi || !docCtrl || !docCtrl->getMainComponent())
+  juce::ignoreUnused(docCtrl);
+  if (!shouldSyncUi)
     return;
 
   HostLoopState loopState;
@@ -387,21 +369,26 @@ void PitchNetPlaybackRenderer::syncHostLoopState(
   state->latestLoopEndSeconds.store(loopState.endSeconds);
   state->latestLoopEnabled.store(loopState.enabled);
   state->latestLoopHasRange.store(loopState.hasRange);
+  state->loopPending.store(true, std::memory_order_release);
+}
 
-  if (!state->loopPending.exchange(true)) {
-    juce::Component::SafePointer<juce::Component> safeMain(
-        docCtrl->getMainComponent()->getComponent());
-    juce::MessageManager::callAsync([safeMain, state]() {
-      state->loopPending.store(false);
-      if (auto *view = dynamic_cast<IMainView *>(safeMain.getComponent())) {
-        view->updateHostLoopRange(
-            state->latestLoopStartSeconds.load(),
-            state->latestLoopEndSeconds.load(),
-            state->latestLoopEnabled.load(),
-            state->latestLoopHasRange.load());
-      }
-    });
+void PitchNetPlaybackRenderer::drainHostUi(IMainView *view) {
+  if (view == nullptr)
+    return;
+
+  auto state = hostUiSyncState;
+  if (state->loopPending.exchange(false, std::memory_order_acq_rel)) {
+    view->updateHostLoopRange(
+        state->latestLoopStartSeconds.load(std::memory_order_relaxed),
+        state->latestLoopEndSeconds.load(std::memory_order_relaxed),
+        state->latestLoopEnabled.load(std::memory_order_relaxed),
+        state->latestLoopHasRange.load(std::memory_order_relaxed));
   }
+  if (state->playStatePending.exchange(false, std::memory_order_acq_rel))
+    view->updateHostPlaybackState(
+        state->latestPlaying.load(std::memory_order_relaxed));
+  if (state->stoppedPending.exchange(false, std::memory_order_acq_rel))
+    view->notifyHostStopped();
 }
 
 #endif // JucePlugin_Enable_ARA

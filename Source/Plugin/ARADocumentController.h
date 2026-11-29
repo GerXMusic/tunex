@@ -180,6 +180,10 @@ public:
 
   void setMainComponent(IMainView *mc);
   IMainView *getMainComponent() const { return mainComponent; }
+
+  // V4 (D-404): message thread. Delivers the host-sync state the playback
+  // renderers published while rendering (play state, stopped, loop range).
+  void drainRendererUiNotices(IMainView *view);
   // R5d (D-358): the MIDI guides belong to the DOCUMENT, so their store lives
   // here and outlives the editor. The view only borrows it while it is open
   // (setMainComponent publishes/withdraws the pointer).

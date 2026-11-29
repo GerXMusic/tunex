@@ -9,6 +9,7 @@
 #include "../../App/Interfaces/IMainView.h"
 #include "../PitchNetAudioModification.h"
 #include "../../Utils/Diagnostics/AraDiagnostics.h"
+#include "AraPreviewPlayer.h"
 #include "AraRenderHelpers.h"
 
 #include <algorithm>
@@ -46,6 +47,11 @@ void PitchNetEditorRenderer::prepareToPlay(
     AlwaysNonRealtime alwaysNonRealtime) {
   sampleRate = sampleRateIn;
   numChannels = numChannelsIn;
+  // The explicit preview is published from the model thread (V4); this resets
+  // the audio-side adoption state.
+  previewPlayer.reset();
+  preparedPreviewGeneration = 0;
+  preparedPreviewRegion = nullptr;
   previewBuffer = std::make_shared<juce::AudioBuffer<float>>(
       numChannels, static_cast<int>(std::ceil(sampleRate)));
   previewBuffer->clear();
@@ -57,7 +63,6 @@ void PitchNetEditorRenderer::prepareToPlay(
   lastPreviewStartTime = -1.0;
   lastPreviewEndTime = -1.0;
   lastPreviewRegion = nullptr;
-  lastPreviewRenderProducedAudio = false;
   wasPreviewing = false;
   if (auto *docCtrl = getDocController())
     docCtrl->getPreviewState().editorRendererSampleRate.store(sampleRate);
@@ -140,10 +145,15 @@ void PitchNetEditorRenderer::configure() {
   // prepareToPlay() bumps it too, but a preview requested after that point is
   // only rescued from here.
   readerConfigGeneration.fetch_add(1, std::memory_order_release);
+
+  // V4 (D-404): a preview requested before its reader existed is prepared here,
+  // now that the reader is in place. The render callback never renders.
+  preparePreviewLocked();
 }
 
 void PitchNetEditorRenderer::releaseResources() {
   readers.clear();
+  previewPlayer.reset();
   previewBuffer.reset();
 }
 
@@ -221,110 +231,110 @@ bool PitchNetEditorRenderer::readPlaybackRangeIntoBuffer(
   return true;
 }
 
-void PitchNetEditorRenderer::renderPreviewBuffer(
+bool PitchNetEditorRenderer::preparePreviewAudio(
     juce::ARAPlaybackRegion *region, double previewStartTime,
-    double previewEndTime) {
-  if (!previewBuffer) {
-    if (region == nullptr || region->getAudioModification() == nullptr)
-      return;
+    double previewEndTime, juce::AudioBuffer<float> &out) {
+  if (region == nullptr || region->getAudioModification() == nullptr)
+    return false;
 
-    if (auto *source = region->getAudioModification()->getAudioSource()) {
-      if (source->getSampleRate() > 0.0)
-        sampleRate = source->getSampleRate();
-      if (source->getChannelCount() > 0)
-        numChannels = source->getChannelCount();
-    }
-
-    previewBuffer = std::make_shared<juce::AudioBuffer<float>>(
-        std::max(1, numChannels),
-        static_cast<int>(std::ceil(std::max(1.0, sampleRate))));
-    previewLoopRange = {};
-    previewLoopPosition = 0;
+  // The renderer's rate is set by prepareToPlay(); fall back to the source's
+  // only if a preview is asked for before that.
+  double renderRate = sampleRate > 0.0 ? sampleRate : 0.0;
+  int renderChannels = numChannels > 0 ? numChannels : 0;
+  if (auto *source = region->getAudioModification()->getAudioSource()) {
+    if (renderRate <= 0.0 && source->getSampleRate() > 0.0)
+      renderRate = source->getSampleRate();
+    if (renderChannels <= 0 && source->getChannelCount() > 0)
+      renderChannels = source->getChannelCount();
   }
+  if (renderRate <= 0.0 || renderChannels <= 0)
+    return false;
 
   const juce::Range<double> regionRange(region->getStartInPlaybackTime(),
                                         region->getEndInPlaybackTime());
   const auto previewRange =
       regionRange.getIntersectionWith({previewStartTime, previewEndTime});
-  if (previewRange.isEmpty()) {
-    previewLoopRange = {};
-    return;
-  }
+  if (previewRange.isEmpty())
+    return false;
 
-  const auto previewSamples = static_cast<int>(
-      std::max<juce::int64>(1, std::llround(previewRange.getLength() *
-                                            sampleRate)));
-  previewBuffer->setSize(numChannels, previewSamples, false, false, true);
-  previewBuffer->clear();
+  const auto previewSamples = static_cast<int>(std::max<juce::int64>(
+      1, std::llround(previewRange.getLength() * renderRate)));
 
-  juce::AudioBuffer<float> input(numChannels, previewBuffer->getNumSamples());
+  // Model thread: allocating and resampling here is the point of V4.
+  juce::AudioBuffer<float> input(renderChannels, previewSamples);
   input.clear();
 
   bool renderedPreview = false;
   if (auto *modification =
           region->getAudioModification<PitchNetAudioModification>()) {
     // V3 (D-403): the processed audio is an immutable publication; reading it
-    // needs no lock. The preview still prepares its own state off the render
-    // callback (V4 moves the whole preparation), so the helper's legacy slot is
-    // used here.
+    // needs no lock.
     const auto *data = modification->getProcessedDataForAudio();
     if (data != nullptr && data->hasAudio()) {
       auto *source = modification->getAudioSource();
       const double modificationRate =
           source != nullptr ? source->getSampleRate() : 0.0;
       const auto previewStartSample = static_cast<juce::int64>(
-          std::llround(previewRange.getStart() * sampleRate));
+          std::llround(previewRange.getStart() * renderRate));
       renderedPreview = mixProcessedRegionAudio(
           input, *region, data->audio, data->sampleRate,
-          data->startSampleInModification, modificationRate, sampleRate,
+          data->startSampleInModification, modificationRate, renderRate,
           previewStartSample);
     }
   }
 
   if (!renderedPreview &&
-      !readPlaybackRangeIntoBuffer(previewRange, region, input)) {
-    previewLoopRange = {};
-    return;
-  }
+      !readPlaybackRangeIntoBuffer(previewRange, region, input))
+    return false;
 
-  previewBuffer->makeCopyOf(input);
-
-  previewLoopRange = juce::Range<juce::int64>::withStartAndLength(
-      0, previewBuffer->getNumSamples());
-  previewLoopPosition = previewLoopRange.getStart();
+  out.makeCopyOf(input);
+  return out.getNumSamples() > 0;
 }
 
-void PitchNetEditorRenderer::writePreviewOnce(
-    juce::AudioBuffer<float> &buffer) {
-  buffer.clear();
+void PitchNetEditorRenderer::preparePreviewLocked() {
+  auto *docCtrl = getDocController();
+  if (docCtrl == nullptr)
+    return;
 
-  if (!previewBuffer || previewLoopRange.isEmpty()) {
+  auto &previewState = docCtrl->getPreviewState();
+  if (previewState.auditionActive.load(std::memory_order_acquire))
+    return; // the drag-audition publication is prepared by the document
+
+  const auto generation = previewState.previewGeneration.load(
+      std::memory_order_acquire);
+  auto *region = previewState.previewedRegion.load();
+  if (region == nullptr)
+    return;
+
+  // Only the renderer that owns the edited region plays the preview; preparing
+  // in every instance would read the same source several times.
+  if (auto *owner = previewState.previewOwnerRenderer.load();
+      owner != nullptr && owner != this)
+    return;
+
+  if (generation == preparedPreviewGeneration &&
+      preparedPreviewRegion == region)
+    return; // already prepared (or already attempted) for this request
+
+  const double startTime = previewState.previewStartTime.load();
+  const double endTime = previewState.previewEndTime.load();
+
+  juce::AudioBuffer<float> prepared;
+  if (!preparePreviewAudio(region, startTime, endTime, prepared)) {
+    // No reader yet (the host assigned this region after the request). Do not
+    // record the attempt: configure() retries once the reader exists.
     return;
   }
 
-  const int sourceChannels = previewBuffer->getNumChannels();
-  const int channelsToCopy = sourceChannels == 1
-                                 ? buffer.getNumChannels()
-                                 : std::min(buffer.getNumChannels(), sourceChannels);
-  int written = 0;
-  while (written < buffer.getNumSamples()) {
-    const int available =
-        static_cast<int>(previewLoopRange.getEnd() - previewLoopPosition);
-    const int toCopy = std::min(buffer.getNumSamples() - written, available);
-    for (int ch = 0; ch < channelsToCopy; ++ch) {
-      const int sourceChannel = sourceChannels == 1 ? 0 : ch;
-      buffer.copyFrom(ch, written, *previewBuffer, sourceChannel,
-                      static_cast<int>(previewLoopPosition), toCopy);
-    }
-    written += toCopy;
-    previewLoopPosition += toCopy;
-    if (previewLoopPosition >= previewLoopRange.getEnd()) {
-      previewLoopRange = {};
-      break;
-    }
-  }
+  previewPlayer.publish(
+      generation,
+      std::make_shared<const juce::AudioBuffer<float>>(std::move(prepared)));
+  preparedPreviewGeneration = generation;
+  preparedPreviewRegion = region;
+}
 
-  juce::ignoreUnused(written);
+void PitchNetEditorRenderer::preparePreviewNow() {
+  asyncConfigCallback.runExclusively([this] { preparePreviewLocked(); });
 }
 
 void PitchNetEditorRenderer::writePreviewLoop(
@@ -605,40 +615,23 @@ bool PitchNetEditorRenderer::processBlock(
 
     const auto previewGeneration =
         previewState.previewGeneration.load(std::memory_order_acquire);
-    const auto readerConfig =
-        readerConfigGeneration.load(std::memory_order_acquire);
     const double previewStartTime = previewState.previewStartTime.load();
     const double previewEndTime = previewState.previewEndTime.load();
 
-    // Two independent reasons to render, and they must not be merged. An
-    // explicit request always renders, even for the span that just played -
-    // pressing audition again has to make sound. A reader-configuration change
-    // renders only a preview that produced nothing, so readers appearing while
-    // a preview is playing cannot restart it.
-    //
-    // The outcome is recorded from the render itself rather than inferred
-    // later: writePreviewOnce() empties previewLoopRange when playback finishes
-    // normally, which would make a completed preview indistinguishable from a
-    // failed one and retry it on the next reader change.
-    const bool explicitRequest = previewGeneration != lastPreviewGeneration;
-    const bool spanChanged =
-        !juce::approximatelyEqual(previewStartTime, lastPreviewStartTime) ||
-        !juce::approximatelyEqual(previewEndTime, lastPreviewEndTime) ||
-        previewRegion != lastPreviewRegion;
-    const bool retryFailedRender = readerConfig != lastReaderConfigGeneration &&
-                                   !lastPreviewRenderProducedAudio;
-    lastReaderConfigGeneration = readerConfig;
+    // V4 (D-404): the model thread already rendered this request
+    // (preparePreviewNow / configure) and published it. The callback only
+    // adopts the publication for this generation and copies its samples; it
+    // never reads the audio source nor allocates. If the publication is not
+    // there yet the block stays silent (the same outcome as a failed legacy
+    // render) and a later block adopts it as soon as it appears.
+    previewPlayer.tryAdopt(previewGeneration);
 
-    if (explicitRequest || spanChanged || retryFailedRender) {
-      renderPreviewBuffer(previewRegion, previewStartTime, previewEndTime);
-      lastPreviewRenderProducedAudio = !previewLoopRange.isEmpty();
-      lastPreviewGeneration = previewGeneration;
-      lastPreviewStartTime = previewStartTime;
-      lastPreviewEndTime = previewEndTime;
-      lastPreviewRegion = previewRegion;
-    }
+    lastPreviewGeneration = previewGeneration;
+    lastPreviewStartTime = previewStartTime;
+    lastPreviewEndTime = previewEndTime;
+    lastPreviewRegion = previewRegion;
 
-    writePreviewOnce(buffer);
+    previewPlayer.render(buffer);
     if (!std::exchange(wasPreviewing, true))
       buffer.applyGainRamp(0, std::min(50, buffer.getNumSamples()), 0.0f,
                            1.0f);

@@ -13,6 +13,7 @@
 #if JucePlugin_Enable_ARA
 
 class PitchNetDocumentController;
+class IMainView;
 
 class PitchNetPlaybackRenderer : public juce::ARAPlaybackRenderer {
 public:
@@ -30,6 +31,11 @@ public:
   // ARA without an open editor (e.g. loading a saved project with the UI
   // closed).
   PitchNetDocumentController *getDocController() const;
+
+  // V4 (D-404): message thread. Delivers the state processBlock() published
+  // (play state, host stop, loop range). The render thread never posts a
+  // message nor dereferences the editor.
+  void drainHostUi(IMainView *view);
 
   // D-153: per-track bypass is the host's responsibility. The plugin does not
   // read a bypass flag in the playback renderer; disabling the FX in the host

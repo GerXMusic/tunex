@@ -2,7 +2,9 @@
 
 PluginTransportController::PluginTransportController()
 {
-    // Set up internal callbacks from HostSyncService
+    // Set up internal callbacks from HostSyncService. They run from
+    // drainUiNotifications() on the message thread (V4, D-404), so the user
+    // callbacks are invoked directly instead of posting another async hop.
     hostSync.setTransportCallback([this](const HostSyncService::TransportState& state) {
         // Notify play state change
         if (state.isPlaying != previousPlayState)
@@ -11,25 +13,14 @@ PluginTransportController::PluginTransportController()
 
             auto cb = std::atomic_load(&playStateCallback);
             if (cb && *cb)
-            {
-                bool playing = state.isPlaying;
-                juce::MessageManager::callAsync([cb, playing]() {
-                    if (*cb)
-                        (*cb)(playing);
-                });
-            }
+                (*cb)(state.isPlaying);
         }
     });
 
     hostSync.setPositionCallback([this](double timeInSeconds) {
         auto cb = std::atomic_load(&positionCallback);
         if (cb && *cb)
-        {
-            juce::MessageManager::callAsync([cb, timeInSeconds]() {
-                if (*cb)
-                    (*cb)(timeInSeconds);
-            });
-        }
+            (*cb)(timeInSeconds);
     });
 }
 
@@ -115,15 +106,10 @@ void PluginTransportController::processPendingRequests(juce::AudioPlayHead* play
         internalCursorPosition.store(seekPos, std::memory_order_relaxed);
         useInternalCursor.store(true, std::memory_order_relaxed);
 
-        // Notify UI of the seek position
-        auto cb = std::atomic_load(&positionCallback);
-        if (cb && *cb)
-        {
-            juce::MessageManager::callAsync([cb, seekPos]() {
-                if (*cb)
-                    (*cb)(seekPos);
-            });
-        }
+        // Notify UI of the seek position (published; the message-thread drain
+        // delivers it).
+        seekUiPosition.store(seekPos, std::memory_order_relaxed);
+        seekUiPending.store(true, std::memory_order_release);
     }
 
     // Process play request
@@ -203,13 +189,7 @@ void PluginTransportController::setPlayStateCallback(PlayStateCallback callback)
 
             auto cb = std::atomic_load(&playStateCallback);
             if (cb && *cb)
-            {
-                bool playing = state.isPlaying;
-                juce::MessageManager::callAsync([cb, playing]() {
-                    if (*cb)
-                        (*cb)(playing);
-                });
-            }
+                (*cb)(state.isPlaying);
         }
     });
 }
@@ -220,13 +200,20 @@ void PluginTransportController::setPositionCallback(PositionCallback callback)
     hostSync.setPositionCallback([this](double timeInSeconds) {
         auto cb = std::atomic_load(&positionCallback);
         if (cb && *cb)
-        {
-            juce::MessageManager::callAsync([cb, timeInSeconds]() {
-                if (*cb)
-                    (*cb)(timeInSeconds);
-            });
-        }
+            (*cb)(timeInSeconds);
     });
+}
+
+void PluginTransportController::drainUiNotifications()
+{
+    hostSync.drainUiCallbacks();
+
+    if (seekUiPending.exchange(false, std::memory_order_acq_rel))
+    {
+        const double seekPos = seekUiPosition.load(std::memory_order_relaxed);
+        if (auto cb = std::atomic_load(&positionCallback); cb && *cb)
+            (*cb)(seekPos);
+    }
 }
 
 void PluginTransportController::setTransportCallback(TransportCallback callback)

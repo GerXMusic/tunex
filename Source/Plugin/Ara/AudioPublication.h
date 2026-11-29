@@ -5,6 +5,7 @@
 #pragma once
 
 #include "../../JuceHeader.h"
+#include "../../Utils/Core/ImmutableSnapshot.h"
 
 #include <array>
 #include <atomic>
@@ -41,53 +42,10 @@
 // destroys a payload: deallocation always happens on the writer thread.
 namespace ara_publication {
 
+// V4 (D-404): the immutable publication lives in Utils/Core so the non-ARA
+// realtime cache can use the same mechanism without Audio including Plugin.
 template <typename T>
-class SnapshotSlot {
-public:
-  static constexpr size_t kRetainedSnapshots = 3;
-
-  SnapshotSlot() = default;
-  SnapshotSlot(const SnapshotSlot &) = delete;
-  SnapshotSlot &operator=(const SnapshotSlot &) = delete;
-
-  // RT: the only call the render path makes. Lock-free, allocation-free.
-  // Returns nullptr until the first publication.
-  const T *loadForAudio() const noexcept {
-    return published.load(std::memory_order_acquire);
-  }
-
-  // Message thread (render completion, persistence): a strong reference to the
-  // current publication. Taking this never blocks audio.
-  std::shared_ptr<const T> acquire() const {
-    const juce::SpinLock::ScopedLockType lock(ownedLock);
-    return owned;
-  }
-
-  // Message thread: swap in a fully prepared payload. The critical section is
-  // one shared_ptr move plus one atomic store; the old payload is retired
-  // outside it.
-  void publish(std::shared_ptr<const T> next) {
-    const T *rawNext = next.get();
-    {
-      const juce::SpinLock::ScopedLockType lock(ownedLock);
-      retired[retireIndex] = std::move(owned);
-      retireIndex = (retireIndex + 1) % retired.size();
-      owned = std::move(next);
-      published.store(rawNext, std::memory_order_release);
-    }
-  }
-
-  bool hasValue() const noexcept { return loadForAudio() != nullptr; }
-
-private:
-  // Writer-only guard: serialises publish() against acquire() and keeps the
-  // owned pointers consistent. The audio path never takes it.
-  mutable juce::SpinLock ownedLock;
-  std::shared_ptr<const T> owned;
-  std::array<std::shared_ptr<const T>, kRetainedSnapshots> retired;
-  size_t retireIndex = 0;
-  std::atomic<const T *> published{nullptr};
-};
+using SnapshotSlot = snapshot_publication::SnapshotSlot<T>;
 
 // The project archive is message-thread data: the render path never reads it.
 // It used to share the audio lock, which meant every archive serialisation

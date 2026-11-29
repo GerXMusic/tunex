@@ -172,7 +172,25 @@ PitchNetAudioProcessor::getARAClientExtensions() {
 void PitchNetAudioProcessor::prepareToPlay(double sampleRate,
                                             int samplesPerBlock) {
   hostSampleRate = sampleRate;
-  realtimeProcessor.prepareToPlay(sampleRate, samplesPerBlock);
+  realtimeProcessor.prepareToPlay(sampleRate, samplesPerBlock,
+                                  getMainBusNumOutputChannels());
+
+  // V4 (D-404): block-sized scratch for the non-ARA render path, allocated here
+  // because the host has the audio stopped. processBlock() only writes into
+  // them; growing them there is the rare exception (host changed the block size
+  // without a new prepareToPlay()).
+  {
+    const int channels = std::max(1, getMainBusNumOutputChannels());
+    const int samples = std::max(1, samplesPerBlock);
+    nonAraDryScratch.prepare(channels, samples);
+    if (pluginPreviewSilentInput.getNumChannels() < channels ||
+        pluginPreviewSilentInput.getNumSamples() < samples) {
+      pluginPreviewSilentInput.setSize(
+          std::max(channels, pluginPreviewSilentInput.getNumChannels()),
+          std::max(samples, pluginPreviewSilentInput.getNumSamples()));
+      pluginPreviewSilentInput.clear();
+    }
+  }
 #if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
   // D-146: instance identity for the processed-audio lock owner tracker.
   araDiagLockInstance = diagInstanceId;
@@ -529,6 +547,8 @@ void PitchNetAudioProcessor::setMainComponent(IMainView *mc) {
 #endif
     mainComponent->bindUndoManager(nullptr);
     mainComponent->bindBackendController(nullptr);
+    // The editor is going away: stop its timer from draining into `this`.
+    mainComponent->setHostUiDrain({});
   }
 
   // A new (or no) canvas starts without the active region's project loaded.
@@ -536,6 +556,22 @@ void PitchNetAudioProcessor::setMainComponent(IMainView *mc) {
     canvasShowsActiveAraRegion = false;
 
   mainComponent = mc;
+  uiPresent.store(mc != nullptr, std::memory_order_release);
+  if (mc) {
+    uiAnalyzed.store(mc->hasAnalyzedProject(), std::memory_order_release);
+    playbackSnapshotReady.store(
+        araAnalysisReady && araAnalysisProjectSnapshot != nullptr,
+        std::memory_order_release);
+    // V4 (D-404): the editor's 60 Hz timer drains what the audio thread
+    // publishes. The lambda only runs while the view is alive, and the
+    // processor outlives the view, so `this` is safe here.
+    mc->setHostUiDrain([this] { serviceHostUiNotices(); });
+  } else {
+    uiAnalyzed.store(false, std::memory_order_release);
+    playbackSnapshotReady.store(
+        araAnalysisReady && araAnalysisProjectSnapshot != nullptr,
+        std::memory_order_release);
+  }
   if (mc) {
     if (!araAnalysisController)
       araAnalysisController = makeRenderController();

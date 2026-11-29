@@ -44,6 +44,11 @@ void TimerController::tick()
     owner.latencyTrace.layoutScrollGuardActive = false;
 
   owner.pollMcpControl();
+  // V4 (D-404): deliver what the plug-in's audio thread published (host
+  // position, transport, capture chunks, automation). Message thread only;
+  // the audio side no longer posts messages.
+  if (owner.hostUiDrain)
+    owner.hostUiDrain();
   owner.serviceEditRender();
   // V6: la falta de modelos GAME se pinta en el rail, nunca en un dialogo. El
   // estado lo publica EditorController::segmentIntoNotes (posiblemente desde

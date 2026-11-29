@@ -144,6 +144,12 @@ public:
      */
     void clearCallbacks();
 
+    /**
+     * Deliver every UI notification published since the last call. Message
+     * thread only (the editor's timer): the audio thread never posts messages.
+     */
+    void drainUiNotifications();
+
     // ========== Configuration ==========
 
     /**
@@ -178,6 +184,11 @@ private:
     // Internal state for seek tracking
     std::atomic<double> internalCursorPosition{0.0};
     std::atomic<bool> useInternalCursor{false};
+
+    // Seek notification published from the audio thread, delivered by
+    // drainUiNotifications().
+    std::atomic<bool> seekUiPending{false};
+    std::atomic<double> seekUiPosition{0.0};
 
     // Callbacks (stored with atomic operations for thread safety)
     std::shared_ptr<PlayStateCallback> playStateCallback;

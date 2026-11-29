@@ -230,6 +230,13 @@ public:
   virtual void updateHostLoopRange(double startSeconds, double endSeconds,
                                    bool enabled, bool hasRange) = 0;
   virtual void notifyHostStopped() = 0;
+  /**
+   * V4 (D-404): the editor installs the drain that its 60 Hz timer calls. The
+   * audio thread publishes atomic state only (position, transport, capture,
+   * automation); this callback is where that state reaches the view. It runs on
+   * the message thread, so it may touch the editor.
+   */
+  virtual void setHostUiDrain(std::function<void()> /*drain*/) {}
 
   /**
    * Trigger re-synthesis from external parameter changes (e.g. DAW automation).

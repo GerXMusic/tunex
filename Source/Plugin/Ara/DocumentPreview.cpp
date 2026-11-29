@@ -6,6 +6,7 @@
 #include "../ARADocumentController.h"
 #include "../../Models/Project.h"
 #include "../PitchNetAudioModification.h"
+#include "PitchNetPlaybackRenderer.h"
 #include "../../App/Interfaces/IMainView.h"
 #include "../../Utils/Diagnostics/AraDiagnostics.h"
 
@@ -190,6 +191,14 @@ void PitchNetDocumentController::startPreviewRange(
        getDocumentController()->getEditorRenderers<PitchNetEditorRenderer>())
     if (renderer != nullptr)
       renderer->requestReaderConfiguration();
+
+  // V4 (D-404): the preview audio is prepared here, on the model thread, and
+  // published for the render callback. When the reader does not exist yet the
+  // renderer's configure() retries once it does.
+  for (auto *renderer :
+       getDocumentController()->getEditorRenderers<PitchNetEditorRenderer>())
+    if (renderer != nullptr)
+      renderer->preparePreviewNow();
 }
 
 void PitchNetDocumentController::startPreviewAudio(
@@ -237,6 +246,18 @@ void PitchNetDocumentController::stopPreview() {
   previewState.previewedRegion.store(nullptr);
   previewState.previewClaimedRenderer.store(nullptr);
   previewState.previewOwnerRenderer.store(nullptr);
+}
+
+// V4 (D-404): the playback renderers publish their host-sync state; the
+// message thread (editor 60 Hz timer) delivers it here. The audio thread never
+// posts a message nor dereferences the view.
+void PitchNetDocumentController::drainRendererUiNotices(IMainView *view) {
+  if (view == nullptr)
+    return;
+  for (auto *renderer :
+       getDocumentController()->getPlaybackRenderers<PitchNetPlaybackRenderer>())
+    if (renderer != nullptr)
+      renderer->drainHostUi(view);
 }
 
 #endif // JucePlugin_Enable_ARA

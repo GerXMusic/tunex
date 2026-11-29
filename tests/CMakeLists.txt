@@ -529,6 +529,25 @@ target_link_libraries(V1ReleaseFlagsCharTests PRIVATE pitchnet_core)
 target_compile_features(V1ReleaseFlagsCharTests PRIVATE cxx_std_17)
 add_test(NAME V1_releaseflags COMMAND V1ReleaseFlagsCharTests)
 
+# V4 (D-404): camino RT no-ARA sin esperas ni allocations. Publicacion
+# inmutable del cache del host, render en sitio, fin del fade sin liberar,
+# captura con intervalos inmutables y scratch de dry preparado. El controlador
+# de captura se compila aqui para medirlo sin enlazar el plug-in.
+add_executable(V4AudioPathTests V4AudioPathTests.cpp)
+target_link_libraries(V4AudioPathTests PRIVATE pitchnet_core)
+target_compile_features(V4AudioPathTests PRIVATE cxx_std_17)
+target_sources(V4AudioPathTests PRIVATE
+    ../Source/Plugin/NonAraCaptureController.cpp)
+add_test(NAME V4_audiopath COMMAND V4AudioPathTests)
+
+# V4 (D-404): preview ARA preparada en el hilo de modelo y publicada; el
+# callback solo adopta y copia. Cero allocations en el callback y coste del
+# primer bloque equivalente al de una preview en curso.
+add_executable(V4PreviewTests V4PreviewTests.cpp)
+target_link_libraries(V4PreviewTests PRIVATE pitchnet_core)
+target_compile_features(V4PreviewTests PRIVATE cxx_std_17)
+add_test(NAME V4_preview COMMAND V4PreviewTests)
+
 # Calls that must go through one entry point (see SourceGuard.cmake).
 foreach(guard_rule IN ITEMS pitch-writes note-selection region-copies midi-guides audition-output render-controllers)
     add_test(NAME SourceGuard_${guard_rule}

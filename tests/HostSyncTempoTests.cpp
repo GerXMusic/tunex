@@ -13,8 +13,9 @@ int main()
         ++notifications;
         delivered = tempo;
     });
-    const auto drain = [] {
-        juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+    const auto drain = [&sync] {
+        // V4 (D-404): the audio side only publishes; the message thread drains.
+        sync.drainUiCallbacks();
     };
 
     // Even initial default-valued metadata must notify the editor.
@@ -60,5 +61,20 @@ int main()
     sync.updateFromPositionInfo(stopped, 48000.0);
     CHECK(sync.getCurrentState().tempo.bpm == 95.0);
     CHECK(sync.getCurrentState().tempo.timeSigNumerator == 3);
+
+    // V4 (D-404): the audio side only publishes. Running the message loop must
+    // deliver nothing on its own; the explicit drain is what reaches the view.
+    {
+        HostSyncService fresh;
+        int count = 0;
+        fresh.setTempoCallback([&](const auto&) { ++count; });
+        juce::AudioPlayHead::PositionInfo info;
+        info.setBpm(100.0);
+        fresh.updateFromPositionInfo(info, 48000.0);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+        CHECK(count == 0);
+        fresh.drainUiCallbacks();
+        CHECK(count == 1);
+    }
     std::cout << "Host tempo sync regressions passed\n";
 }

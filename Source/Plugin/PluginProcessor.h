@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Audio/Engine/PluginTransportController.h"
+#include "../Audio/NonAraBlockScratch.h"
 #include "../Audio/RealtimePitchProcessor.h"
 #include "../JuceHeader.h"
 #include "../App/Interfaces/IMainView.h"
@@ -86,6 +87,10 @@ public:
 
   // Editor connection
   void setMainComponent(IMainView *mc);
+  /** V4 (D-404): message thread (editor timer). Reads everything the audio
+   *  thread published (position, transport, capture, automation) and is the
+   *  only place it calls into IMainView. Safe to call when no editor is open. */
+  void serviceHostUiNotices();
   IMainView *getMainComponent() const { return mainComponent; }
   juce::Point<int> getLastEditorSize() const noexcept {
     return {lastEditorWidth, lastEditorHeight};
@@ -351,8 +356,9 @@ private:
   void processNonARAMode(juce::AudioBuffer<float> &buffer,
                          const juce::AudioPlayHead::PositionInfo &posInfo,
                          bool isRealtime);
-  void disarmCaptureUi();
-  void dispatchLiveCaptureUpdate();
+  /** Message thread: copies the capture interval the audio thread has already
+   *  published and appends it to the live recording view. */
+  void flushLiveCaptureUpdateToUi();
 
   /** Render the non-ARA edit preview into the buffer. Returns true if preview
    *  is active (and produced output or intentional silence), false to let the
@@ -403,9 +409,9 @@ private:
   std::shared_ptr<MacroParameters> macroParameters =
       std::make_shared<MacroParameters>();
 
-  // Debounced parameter sync: audio thread -> message thread -> project
+  // Debounced parameter sync: audio thread publishes, the message-thread drain
+  // applies it to the project.
   struct ParamSyncState {
-    std::atomic<bool> pending{false};
     std::atomic<float> pitchOffset{0.0f};
     std::atomic<float> formantShift{0.0f};
     std::atomic<bool> needsResynth{false};
@@ -420,6 +426,14 @@ private:
   PitchNetDocumentController *araDocumentController = nullptr;
 #endif
   IMainView *mainComponent = nullptr;
+  // V4 (D-404): the render path never dereferences `mainComponent` (or its
+  // Project). These atomics are what it reads instead; the message thread keeps
+  // them current in setMainComponent() and serviceHostUiNotices().
+  std::atomic<bool> uiPresent{false};
+  std::atomic<bool> uiAnalyzed{false};
+  // araAnalysisReady && araAnalysisProjectSnapshot != nullptr, published for
+  // the audio thread.
+  std::atomic<bool> playbackSnapshotReady{false};
   // Hosts commonly destroy the editor when its window closes while retaining
   // the processor instance. Keep the most recent editor dimensions here so a
   // subsequently created editor can resume at the same size.
@@ -544,6 +558,9 @@ private:
       NonAraCaptureController::State::Idle;
   struct LiveCaptureUiState {
     std::atomic<bool> pending{false};
+    std::atomic<bool> recordingPending{false};
+    // -1 = no pending hold notice.
+    std::atomic<int> holdReason{-1};
     std::atomic<int> latestSamples{0};
     std::atomic<int> sentSamples{0};
     std::atomic<unsigned int> generation{0};
@@ -551,8 +568,16 @@ private:
   };
   std::shared_ptr<LiveCaptureUiState> liveCaptureUiState =
       std::make_shared<LiveCaptureUiState>();
-  double captureTimelineOffsetSeconds = 0.0;
+  std::atomic<double> captureTimelineOffsetSeconds{0.0};
+  // Audio-thread-only transition tracking (written on the message thread in
+  // prepareToPlay, where the host has the audio stopped).
+  NonAraCaptureController::HoldReason lastCaptureHoldReason =
+      NonAraCaptureController::HoldReason::None;
+  bool uiCaptureArmed = false;
   static constexpr int MAX_CAPTURE_SECONDS = 300; // 5 minutes max
+
+  NonAraBlockScratch nonAraDryScratch;
+  juce::AudioBuffer<float> pluginPreviewSilentInput;
 
   // Non-ARA edit preview. Written from the message thread, consumed on the
   // audio thread; pluginPreviewCursor is audio-thread only.

@@ -129,7 +129,9 @@ void testVocoderCancelsBetweenChunks() {
   const std::string call =
       windowAfter(synth, "vocoder->inferAsync(std::move(melRange)", 300);
   CHECK(!call.empty());
-  CHECK(call.find("capturedCancelFlag") != std::string::npos);
+  // V4: la bandera se llama `cancelFlag` desde V2 (D-402); el invariante es el
+  // mismo: el camino de un bloque la pasa al vocoder.
+  CHECK(call.find("cancelFlag") != std::string::npos);
 }
 
 } // namespace

@@ -335,6 +335,11 @@ void PitchNetAudioProcessor::applySharedDocumentEngine(Project &project) {
 void PitchNetAudioProcessor::updateProjectStateFromEditor(
     const Project &project) {
   applyDocumentSynthesisEngine(project);
+  // V4 (D-404): the render path asks this atomic instead of dereferencing the
+  // editor and its Project.
+  uiAnalyzed.store(project.getAudioData().waveform.getNumSamples() > 0 &&
+                       !project.getAudioData().f0.empty(),
+                   std::memory_order_release);
 #if JucePlugin_Enable_ARA
   // P1b: una edicion con bloques sucios deja la region pendiente de render; el
   // pestillo del playback renderer la silencia en el siguiente Play.

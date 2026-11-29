@@ -50,7 +50,7 @@ void PitchNetAudioProcessor::applyOutputProcessing(
 // ============================================================================
 
 void PitchNetAudioProcessor::checkParameterChanges() {
-  if (!mainComponent)
+  if (!uiPresent.load(std::memory_order_relaxed))
     return;
 
   const float pitchOffset = pitchOffsetParamValue->load();
@@ -66,45 +66,11 @@ void PitchNetAudioProcessor::checkParameterChanges() {
   cachedPitchOffset = pitchOffset;
   cachedFormantShift = formantShift;
 
-  // Store latest values and dispatch to message thread (coalesced)
+  // V4 (D-404): publish only. The message-thread drain applies the values to
+  // the project and asks for a re-synthesis; the audio thread no longer posts a
+  // message nor reads the editor.
   auto syncState = paramSyncState;
-  syncState->pitchOffset.store(pitchOffset);
-  syncState->formantShift.store(formantShift);
-  syncState->needsResynth.store(true);
-
-  if (!syncState->pending.exchange(true)) {
-    juce::Component::SafePointer<juce::Component> safeMain(
-        mainComponent->getComponent());
-    juce::MessageManager::callAsync([safeMain, syncState]() {
-      syncState->pending.store(false);
-      if (!syncState->needsResynth.exchange(false))
-        return;
-
-      auto *view = dynamic_cast<IMainView *>(safeMain.getComponent());
-      if (!view)
-        return;
-      auto *project = view->getProject();
-      if (!project)
-        return;
-
-      // Apply parameter values to project
-      const float po = syncState->pitchOffset.load();
-      const float fs = syncState->formantShift.load();
-      bool changed = false;
-
-      if (std::abs(project->getGlobalPitchOffset() - po) > 0.001f) {
-        project->setGlobalPitchOffset(po);
-        changed = true;
-      }
-      if (std::abs(project->getFormantShift() - fs) > 0.001f) {
-        project->setFormantShift(fs);
-        changed = true;
-      }
-
-      // Trigger re-synthesis if values actually changed
-      if (changed) {
-        view->triggerResynthesis();
-      }
-    });
-  }
+  syncState->pitchOffset.store(pitchOffset, std::memory_order_relaxed);
+  syncState->formantShift.store(formantShift, std::memory_order_relaxed);
+  syncState->needsResynth.store(true, std::memory_order_release);
 }

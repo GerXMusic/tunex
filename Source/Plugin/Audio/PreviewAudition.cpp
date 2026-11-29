@@ -218,17 +218,25 @@ bool PitchNetAudioProcessor::processPluginPreview(
   pos.setTimeInSeconds(static_cast<double>(readStart) / sr);
   pos.setIsPlaying(false);
 
-  juce::AudioBuffer<float> silentInput(numChannels, numSamples);
-  silentInput.clear();
-  juce::AudioBuffer<float> rendered(numChannels, numSamples);
-  rendered.clear();
-  if (!realtimeProcessor.processBlock(silentInput, rendered, &pos))
+  // V4 (D-404): the silent input is prepared in prepareToPlay() and the
+  // renderer writes straight into the host buffer. Before this, every preview
+  // block allocated two buffers and copied the result.
+  if (pluginPreviewSilentInput.getNumChannels() < numChannels ||
+      pluginPreviewSilentInput.getNumSamples() < numSamples) {
+    pluginPreviewSilentInput.setSize(
+        std::max(numChannels, pluginPreviewSilentInput.getNumChannels()),
+        std::max(numSamples, pluginPreviewSilentInput.getNumSamples()));
+    pluginPreviewSilentInput.clear();
+  }
+  if (!realtimeProcessor.processBlock(pluginPreviewSilentInput, buffer, &pos))
     return true; // not ready / no data -> silence
 
   const int toCopy = static_cast<int>(
       std::min<juce::int64>(numSamples, total - pluginPreviewCursor));
-  for (int ch = 0; ch < numChannels; ++ch)
-    buffer.copyFrom(ch, 0, rendered, ch, 0, toCopy);
+  if (toCopy < numSamples) {
+    for (int ch = 0; ch < numChannels; ++ch)
+      buffer.clear(ch, toCopy, numSamples - toCopy);
+  }
 
   pluginPreviewCursor += toCopy;
   return true;

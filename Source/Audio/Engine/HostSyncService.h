@@ -181,17 +181,17 @@ public:
     /**
      * Check if host is currently playing.
      */
-    bool isHostPlaying() const { return currentState.transport.isPlaying; }
+    bool isHostPlaying() const { return atomicState->isPlaying.load(); }
 
     /**
      * Get current playback position in seconds.
      */
-    double getPositionSeconds() const { return currentState.position.timeInSeconds; }
+    double getPositionSeconds() const { return atomicState->positionSeconds.load(); }
 
     /**
      * Get current tempo in BPM.
      */
-    double getTempoBpm() const { return currentState.tempo.bpm; }
+    double getTempoBpm() const { return atomicState->bpm.load(); }
 
     // ========== UI Thread Methods ==========
 
@@ -258,22 +258,42 @@ public:
      */
     void processPendingRequests(juce::AudioPlayHead* playHead);
 
+    /**
+     * Deliver every UI notification the audio thread published since the last
+     * call. Message thread only (the editor's timer). Before V4 the audio thread
+     * posted one juce::MessageManager::callAsync() per change.
+     */
+    void drainUiCallbacks();
+
     // ========== Configuration ==========
 
     /**
      * Set minimum interval between position callbacks (in milliseconds).
      * Default is 16ms (~60fps).
      */
-    void setPositionUpdateInterval(int intervalMs) { positionUpdateIntervalMs = intervalMs; }
+    void setPositionUpdateInterval(int intervalMs) { positionUpdateIntervalMs.store(intervalMs); }
 
     /**
      * Enable/disable position callbacks during playback.
      */
-    void setPositionCallbackEnabled(bool enabled) { positionCallbackEnabled = enabled; }
+    void setPositionCallbackEnabled(bool enabled) { positionCallbackEnabled.store(enabled); }
 
 private:
-    // Current sync state (updated on audio thread)
+    // Current sync state (updated on audio thread). Also published as a
+    // seqlock snapshot for message-thread readers.
     SyncState currentState;
+
+    // Lock-free snapshot of `currentState`. The audio thread writes it inside an
+    // odd/even version window; readers retry. `SyncState` is plain data, so
+    // neither side allocates.
+    struct SyncSnapshot
+    {
+        std::atomic<std::uint32_t> version{0};
+        SyncState state;
+    };
+    SyncSnapshot snapshot;
+
+    void publishSnapshot(const SyncState& state);
 
     // Atomic state for lock-free UI updates
     struct AtomicSyncState
@@ -290,6 +310,11 @@ private:
         std::atomic<bool> positionPending{false};
         std::atomic<bool> transportPending{false};
         std::atomic<bool> tempoPending{false};
+        std::atomic<bool> loopPending{false};
+        std::atomic<double> loopStartSeconds{0.0};
+        std::atomic<double> loopEndSeconds{0.0};
+        std::atomic<bool> loopHasPoints{false};
+        std::atomic<bool> loopEnabled{false};
     };
     std::shared_ptr<AtomicSyncState> atomicState;
 
@@ -306,8 +331,8 @@ private:
     std::atomic<bool> pendingStopRequest{false};
 
     // Configuration
-    int positionUpdateIntervalMs = 16;
-    bool positionCallbackEnabled = true;
+    std::atomic<int> positionUpdateIntervalMs{16};
+    std::atomic<bool> positionCallbackEnabled{true};
 
     // Previous state for change detection
     TransportState previousTransport;
