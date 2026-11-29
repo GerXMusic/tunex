@@ -117,7 +117,8 @@ bool PitchNetPlaybackRenderer::renderProcessedRegions(
             data->startSampleInModification, modificationRate, sampleRate,
             timeInSamples,
             &stateFor(processedResamplingStates, region,
-                      fallbackResamplingState));
+                      fallbackResamplingState),
+            offlineRendering);
 #if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
         // D-136: mirror the processed render into the reference buffer with a
         // mirror of the very same resampler state, so the reference holds
@@ -128,7 +129,8 @@ bool PitchNetPlaybackRenderer::renderProcessedRegions(
               data->startSampleInModification, modificationRate, sampleRate,
               timeInSamples,
               &stateFor(diagProcessedResamplingStates, region,
-                        diagFallbackProcessedState));
+                        diagFallbackProcessedState),
+              offlineRendering);
         }
 #endif
       }
@@ -160,7 +162,8 @@ bool PitchNetPlaybackRenderer::renderProcessedRegions(
         if (readPlaybackRegionIntoBlock(
                 region, *it->second, sampleRate, timeInSamples, *tempBuffer,
                 &stateFor(rawResamplingStates, region,
-                          fallbackResamplingState))) {
+                          fallbackResamplingState),
+                offlineRendering)) {
           for (int ch = 0; ch < std::min(buffer.getNumChannels(),
                                          tempBuffer->getNumChannels());
                ++ch)
@@ -177,7 +180,8 @@ bool PitchNetPlaybackRenderer::renderProcessedRegions(
                     region, *it->second, sampleRate, timeInSamples,
                     *diagTempBuffer,
                     &stateFor(diagRawResamplingStates, region,
-                              diagFallbackRawState))) {
+                              diagFallbackRawState),
+                    offlineRendering)) {
               for (int ch = 0; ch < std::min(diagRawBuffer->getNumChannels(),
                                              diagTempBuffer->getNumChannels());
                    ++ch)
@@ -203,7 +207,8 @@ bool PitchNetPlaybackRenderer::renderProcessedRegions(
                 region, *it->second, sampleRate, timeInSamples,
                 *diagTempBuffer,
                 &stateFor(diagRawResamplingStates, region,
-                          diagFallbackRawState))) {
+                          diagFallbackRawState),
+                offlineRendering)) {
           for (int ch = 0; ch < std::min(diagRawBuffer->getNumChannels(),
                                          diagTempBuffer->getNumChannels());
                ++ch)

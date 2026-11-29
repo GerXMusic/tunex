@@ -45,7 +45,8 @@ bool ensureWindowCapacity(AraResamplingState &state, int channels,
 bool readPlaybackRegionIntoBlock(
     juce::ARAPlaybackRegion *region, juce::ARAAudioSourceReader &reader,
     double outputSampleRate, juce::int64 blockStartSample,
-    juce::AudioBuffer<float> &buffer, AraResamplingState *state) {
+    juce::AudioBuffer<float> &buffer, AraResamplingState *state,
+    bool allowGrow) {
   if (!region || !region->getAudioModification() || outputSampleRate <= 0.0)
     return false;
 
@@ -80,7 +81,7 @@ bool readPlaybackRegionIntoBlock(
   AraResamplingState &resampling =
       legacy ? legacyResamplingState() : *state;
   if (!ensureWindowCapacity(resampling, channels, sourceLength, outputLength,
-                            legacy))
+                            legacy || allowGrow))
     return false;
 
   const auto absoluteOutputStart = blockStartSample + outputStart;
@@ -118,7 +119,8 @@ bool mixProcessedRegionAudio(juce::AudioBuffer<float> &buffer,
                                     double modificationSampleRate,
                                     double outputSampleRate,
                                     juce::int64 blockStartSample,
-                                    AraResamplingState *state) {
+                                    AraResamplingState *state,
+                                    bool allowGrow) {
   if (processedRate <= 0.0 || outputSampleRate <= 0.0 ||
       processed.getNumSamples() <= 0)
     return false;
@@ -169,7 +171,7 @@ bool mixProcessedRegionAudio(juce::AudioBuffer<float> &buffer,
   AraResamplingState &resampling =
       legacy ? legacyResamplingState() : *state;
   if (!ensureWindowCapacity(resampling, channels, sourceLength, outputLength,
-                            legacy))
+                            legacy || allowGrow))
     return false;
 
   const auto absoluteOutputStart = blockStartSample + outputStart;

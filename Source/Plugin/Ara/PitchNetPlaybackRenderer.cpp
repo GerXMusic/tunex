@@ -30,6 +30,7 @@ void PitchNetPlaybackRenderer::prepareToPlay(
     AlwaysNonRealtime alwaysNonRealtime) {
   sampleRate = sampleRateIn;
   numChannels = numChannelsIn;
+  offlineRendering = (alwaysNonRealtime == AlwaysNonRealtime::yes);
   preparedBlockSize = std::max(1, maxBlockSize);
   tempBuffer =
       std::make_unique<juce::AudioBuffer<float>>(numChannels, maxBlockSize);

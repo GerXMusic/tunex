@@ -99,6 +99,9 @@ private:
   AraResamplingState fallbackResamplingState;
   std::unique_ptr<juce::AudioBuffer<float>> tempBuffer;
   int preparedBlockSize = 0;
+  // Explicit offline policy: a host bounce (AlwaysNonRealtime::yes) may size
+  // the resampling scratch on demand; the live callback never grows it.
+  bool offlineRendering = false;
 #if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
   // D-136: scratch buffers for the per-block reference renders (raw source and
   // processed audio of the SAME window), used only to measure the block output.

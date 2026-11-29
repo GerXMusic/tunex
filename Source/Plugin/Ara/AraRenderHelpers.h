@@ -22,10 +22,15 @@
 // `state` may be null only for legacy callers that have no per-region slot
 // (today the preview preparation). Those are not the render callback and use a
 // thread-local state: the first call sizes it, later calls reuse it.
+//
+// `allowGrow` is the explicit offline policy: host offline rendering (bounce)
+// may size the state's scratch on demand, because it is not the realtime
+// callback. The live render path always passes false.
 bool readPlaybackRegionIntoBlock(
     juce::ARAPlaybackRegion *region, juce::ARAAudioSourceReader &reader,
     double outputSampleRate, juce::int64 blockStartSample,
-    juce::AudioBuffer<float> &buffer, AraResamplingState *state = nullptr);
+    juce::AudioBuffer<float> &buffer, AraResamplingState *state = nullptr,
+    bool allowGrow = false);
 
 bool mixProcessedRegionAudio(juce::AudioBuffer<float> &buffer,
                              const juce::ARAPlaybackRegion &region,
@@ -35,6 +40,7 @@ bool mixProcessedRegionAudio(juce::AudioBuffer<float> &buffer,
                              double modificationSampleRate,
                              double outputSampleRate,
                              juce::int64 blockStartSample,
-                             AraResamplingState *state = nullptr);
+                             AraResamplingState *state = nullptr,
+                             bool allowGrow = false);
 
 #endif // JucePlugin_Enable_ARA
