@@ -40,7 +40,7 @@ struct MainComponentTestAccess
     }
     int pendingRenderBlocks() const
     {
-        return mc.deferredRenders.dirtyBlockCount();
+        return mc.getRenderUiController().state().deferredRenders.dirtyBlockCount();
     }
     bool ghostsVisible() const { return mc.showMidiGuideGhosts; }
     void setGhostsVisible(bool visible) { mc.showMidiGuideGhosts = visible; }

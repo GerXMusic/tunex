@@ -93,13 +93,18 @@ std::string windowAfter(const std::string &text, const std::string &anchor,
   return text.substr(pos, length);
 }
 
-// Invariante sobre el codigo real: la cola es miembro de MainComponent, se
+// Invariante sobre el codigo real: la cola es del controlador persistente, se
 // alimenta al marcar, y el renderer del blob recibe el barrido.
 void testWiring() {
   const std::string mainHeader =
       readFile(std::string(P1B_SOURCE_DIR) + "/UI/MainComponent.h");
-  CHECK(windowAfter(mainHeader, "void markRenderDirty();", 2400)
-            .find("DeferredRenderQueue deferredRenders;") != std::string::npos);
+  // V7 (D-407): la cola ya no es miembro de la vista; la posee el controlador.
+  CHECK(mainHeader.find("RenderUiController renderUi") != std::string::npos);
+  const std::string renderStateHeader =
+      readFile(std::string(P1B_SOURCE_DIR) + "/UI/Main/RenderUiState.h");
+  CHECK(!renderStateHeader.empty());
+  CHECK(renderStateHeader.find("DeferredRenderQueue deferredRenders;") !=
+        std::string::npos);
 
   const std::string mainSource =
       readFile(std::string(P1B_SOURCE_DIR) + "/UI/Main/RenderUiController.cpp");

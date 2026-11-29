@@ -199,13 +199,9 @@ void MainComponent::constructWireCallbacks() {
   // Setup toolbar callbacks
   toolbar.onPlay = [this]()
   {
-    playAfterFlush = true;
-    flushDirtyBlocks(); // render the dirty blocks first, one per pass
-    if (!renderState.flushChainActive)
-    {
-      playAfterFlush = false;
-      play();
-    }
+    // P1b: vacia los bloques sucios y solo arranca si no quedo cadena viva.
+    // V7 (D-407): la secuencia vive en el controlador del render.
+    renderUi.startPlaybackWithFlush();
   };
   toolbar.onPause = [this]()
   { pause(); };

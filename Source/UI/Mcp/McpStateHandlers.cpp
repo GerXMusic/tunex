@@ -154,8 +154,9 @@ void McpCommandController::handleProbeAudio(MainComponent::McpCommandContext &ct
   response->setProperty("max_diff_publish_original", diffPublishOriginal);
   response->setProperty("dirty_notes", project->hasDirtyNotes());
   response->setProperty("f0_dirty", project->hasF0DirtyRange());
+  // V7 (D-407): el canal lee el estado del render por snapshot.
   response->setProperty("render_generation",
-                        static_cast<int>(owner.renderState.generation));
+                        static_cast<int>(owner.getRenderSnapshot().generation));
   response->setProperty("ok", true);
 }
 
@@ -495,7 +496,8 @@ void McpCommandController::handleUiState(MainComponent::McpCommandContext &ctx)
                         owner.enginePanel.isBlockNoticeVisible());
   response->setProperty("block_notice_text",
                         owner.enginePanel.getBlockNoticeText());
+  // V7 (D-407): la fase sale del snapshot de solo lectura.
   response->setProperty("render_phase",
-                        RenderState::phaseName(owner.renderState.phase()));
+                        RenderState::phaseName(owner.getRenderSnapshot().phase));
   response->setProperty("ok", true);
 }

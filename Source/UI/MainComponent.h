@@ -1,4 +1,3 @@
-#include "Main/DeferredRenderQueue.h"
 #pragma once
 
 #include <unordered_map>
@@ -18,7 +17,8 @@
 #include "Components/AppFont.h"
 #include "Main/AuditionOutput.h"
 #include "Main/MenuHandler.h"
-#include "Main/RenderState.h"
+#include "Main/RenderUiController.h"
+#include "Main/RenderUiState.h"
 #include "../Utils/Settings/SettingsManager.h"
 #include "ParameterPanel.h"
 #include "TrackListPanel.h"
@@ -137,6 +137,13 @@ public:
   // Plugin mode
   bool isPluginMode() const { return !enableAudioDeviceFlag; }
   juce::Component *getComponent() override { return this; }
+  // V7 (D-407): the persistent render controller and the read-only snapshot the
+  // timer, the local channel and the tests consume. The state the controller
+  // owns is RenderUiState; MainComponent only composes it and forwards the
+  // small facades that already existed.
+  RenderUiController &getRenderUiController() { return renderUi; }
+  const RenderUiController &getRenderUiController() const { return renderUi; }
+  RenderUiSnapshot getRenderSnapshot() const { return renderUi.snapshot(); }
   Project *getProject() const override {
     return editorController ? editorController->getProject() : nullptr;
   }
@@ -406,7 +413,6 @@ private:
   // timer lo coalesce y lo lanza pasado el debounce, si el transporte no esta
   // ya esperando un flush.
   void serviceEditRender();
-  double editRenderRequestedAtMs = 0.0;
   // D-285: red por si un cierre se pierde igual. Suelta la cadena, re-arma un
   // intento (uno por revision) y lo registra. Se sirve desde el timer.
   void rescueStalledRender();
@@ -425,71 +431,29 @@ private:
   // editRenderScheduled, editRenderInFlight, mcpRenderPending, flushChainActive
   // y deferredRenderPending con el mismo significado y la misma vida (D-261),
   // y anade la revision/rango/generacion del pase en vuelo.
-  RenderState renderState;
+  // V7 (D-407): el estado, la cola, las revisiones y las instantaneas viven en
+  // RenderUiController (RenderUiState); aqui solo queda la composicion.
   // P1b: renders the dirty blocks, one per pass, and only then starts the
   // transport. The cursor waits for the last block.
   void flushDirtyBlocks();
   // P1b fase 3: borde de arranque del Play del host. Devuelve true si el
   // transporte se retiene para renderizar y se reanuda al terminar la cadena.
   bool flushDirtyBlocksForHostPlay() override;
-  bool isFlushChainActive() const override { return renderState.flushChainActive; }
-  // P1b fase 6: cola de bloques pendientes. El barrido se dibuja desde aqui.
-  DeferredRenderQueue deferredRenders;
+  bool isFlushChainActive() const override {
+    return renderUi.state().render.flushChainActive;
+  }
+  // P1b fase 6: cola de bloques pendientes. El barrido se dibuja desde la cola
+  // del controlador (RenderUiState::deferredRenders).
   void pushSweepState();
-  bool playAfterFlush = false;
   // D-227: an edit made while a render is in flight must not be swallowed by
   // that render's completion. markRenderDirty bumps the revision; the flush
   // records the value it requested and re-renders instead of clearing when it
   // no longer matches (a stale render published and the dirty state wiped is
-  // the "sometimes it does not smooth" report).
-  std::uint64_t dirtyRevision = 0;
-  std::uint64_t flushRenderRevision = 0;
-  // D-287: revision del ultimo pase que cerro con exito y con instantanea: la
-  // que el audio publicado representa. `publishedRevision < dirtyRevision` =
-  // el audio va por detras del modelo (medido en vivo: 44 < 47 con el buffer
-  // aun del motor anterior y el estado diciendo `Published`).
-  std::uint64_t publishedRevision = 0;
-  std::uint64_t lastCatchUpRevision = 0;
-  // D-290: tope de pases por revision en una cadena. Un cierre que vuelve a
-  // pedir pase sin que nada haya avanzado no puede re-lanzarse sin fin: el Play
-  // se queda retenido y el editor parece colgado (medido en vivo: phase
-  // Rendering, generation subiendo, el transporte sin arrancar). Agotado el
-  // tope se suelta la cadena y el transporte suena con el ultimo publicado.
-  int chainPassesForRevision = 0;
-  std::uint64_t chainPassesRevision = 0;
-  static constexpr int kMaxChainPassesPerRevision = 8;
-  // Tope global de la cadena: aunque cada pase suba la revision (por ejemplo
-  // una edicion que se re-marca sola), la cadena no puede durar mas de esto.
-  int chainPassesTotal = 0;
-  static constexpr int kMaxChainPassesTotal = 32;
-  // D-285: presupuesto de reintento tras un cierre fallido, por revision.
-  std::uint64_t lastRetryRevision = 0;
-  // D-285/2: cuantos reintentos lleva esta revision (para no girar sin fin) y
-  // la espera entre ellos. Un cierre fallido no puede dejar el trabajo sin
-  // nadie que lo intente: se agenda y, agotados los intentos, se deja pendiente
-  // hasta la siguiente edicion o Play (que reinician el presupuesto).
-  int retryAttemptsForRevision = 0;
-  static constexpr double kRetryBackoffMs = 1500.0;
-  static constexpr int kMaxRetryAttempts = 3;
-  // D-254: lo que el render en vuelo incluyo, por revision. El cierre limpia
-  // solo eso (Project::clearDirtyForPass); una edicion que llega despues
-  // conserva su dirty y pide su propio pase. Sustituye el barrido global
-  // (clearAllDirty), que borraba tambien lo que el render no habia visto.
-  std::vector<std::pair<int, std::uint64_t>> flushDirtyNoteSnapshot;
-  // D-292: cuantas notas habia al capturar la instantanea. Si la estructura
-  // cambio (split/merge) antes del cierre, el indice ya no identifica la misma
-  // nota y la instantanea se descarta: el trabajo queda sucio y se reconstruye
-  // el plan en la cadena siguiente.
-  int flushSnapshotNoteCount = 0;
-  int flushF0SnapshotStart = -1;
-  int flushF0SnapshotEnd = -1;
-  std::uint64_t flushF0SnapshotRevision = 0;
-  bool flushSnapshotValid = false;
+  // the "sometimes it does not smooth" report). D-287: `publishedRevision`,
+  // D-290: chain counters, D-285/2: retry budget - all in RenderUiState.
+  // D-254/D-292: the per-pass snapshot and its structural identity also live
+  // there; the closing path is still RenderCompletion.cpp.
   double lastHostPlaybackSeconds = 0.0;
-  double flushResumePosition = 0.0;
-  // P1b fase 4: el guardado espera al flush y se reanuda cuando este termina.
-  bool resumeSaveAfterFlush = false;
-  bool saveAsAfterFlush = false;
   // Engine change: the audio was rendered by the previous engine, so every
   // edited note is rendered again by the new one (Project::markEditedNotesDirty).
   void rerenderEditedNotes();
@@ -617,11 +581,15 @@ private:
   void setToolGroupEnabled(bool enabled);
 
   std::unique_ptr<EditorController> ownedEditorController;
+  // V7 (D-407): la composicion del render de la UI, persistente desde que nace
+  // la vista. El estado (fase, cola, revisiones, instantaneas, contadores) lo
+  // posee el controlador; MainComponent solo reenvia las fachadas pequenas.
+  RenderUiController renderUi { *this };
   EditorController *editorController = nullptr;
   juce::String mcpInstanceId { juce::Uuid().toString() };
   juce::uint32 mcpLastPollMs = 0;
   juce::uint32 mcpLastHeartbeatMs = 0;
-  // D-266: la generacion del render vive en renderState.generation.
+  // D-266: la generacion del render vive en RenderUiState::render.generation.
   std::unique_ptr<PitchUndoManager> ownedUndoManager;
   // D-267 (T2): canal de medida. `probe_audio` guarda el tramo medido para que
   // la siguiente llamada pueda diffear contra el (audio viejo vs nuevo).
@@ -722,8 +690,8 @@ private:
   juce::String lastLoadingMessage;
 
   // Async render state (plugin mode) is managed by EditorController
-  // Incremental synthesis coalescing
-  std::atomic<bool> pendingIncrementalResynth{false};
+  // V7 (D-407): el coalescing del render asincrono vive en RenderUiState
+  // (`pendingIncrementalResynth`), propiedad de RenderUiController.
 
   // Cursor update throttling
   std::atomic<double> pendingCursorTime{0.0};

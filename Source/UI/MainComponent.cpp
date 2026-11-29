@@ -1,4 +1,4 @@
-﻿#include "Main/DeferredRenderQueue.h"
+#include "Main/DeferredRenderQueue.h"
 #include "MainComponent.h"
 #include "GpuDeviceList.h"
 #include "AraViewFocusPolicy.h"
@@ -1455,7 +1455,7 @@ void MainComponent::jumpTransport(bool forward)
 
 void MainComponent::resynthesizeIncremental()
 {
-  RenderUiController(*this).resynthesizeIncremental();
+  renderUi.resynthesizeIncremental();
 }
 
 // P1b: an edit, an undo, an engine change, an MCP command or DAW automation
@@ -1463,7 +1463,7 @@ void MainComponent::resynthesizeIncremental()
 
 void MainComponent::markRenderDirty()
 {
-  RenderUiController(*this).markRenderDirty();
+  renderUi.markRenderDirty();
 }
 
 // D-249: un render al soltar la edicion, con debounce y coalescing. Se sirve
@@ -1472,7 +1472,7 @@ void MainComponent::markRenderDirty()
 // finishBackendRender re-renderiza si la revision cambio.
 void MainComponent::serviceEditRender()
 {
-  RenderUiController(*this).serviceEditRender();
+  renderUi.serviceEditRender();
 }
 
 // D-285: red por si un cierre se pierde igual. Si el estado dice que hay un
@@ -1482,7 +1482,7 @@ void MainComponent::serviceEditRender()
 // impide que un cierre perdido vuelva a dejar el editor sin poder renderizar.
 void MainComponent::rescueStalledRender()
 {
-  RenderUiController(*this).rescueStalledRender();
+  renderUi.rescueStalledRender();
 }
 
 // D-287: el audio publicado tiene que ser el de la ultima revision editada.
@@ -1499,7 +1499,7 @@ void MainComponent::rescueStalledRender()
 // notas editadas, UNA vez por revision (mismo criterio que el vigilante).
 void MainComponent::catchUpStaleAudio()
 {
-  RenderUiController(*this).catchUpStaleAudio();
+  renderUi.catchUpStaleAudio();
 }
 
 // P1b fase 6: el barrido se alimenta de la cola, no del proyecto. Solo se
@@ -1507,14 +1507,14 @@ void MainComponent::catchUpStaleAudio()
 // Play no se dibuja nada (el progreso vive en la barra superior).
 void MainComponent::pushSweepState()
 {
-  RenderUiController(*this).pushSweepState();
+  renderUi.pushSweepState();
 }
 
 // P1b: Play from the UI. Renders the dirty blocks first and only then starts
 // the transport; the cursor does not advance until the last block is done.
 void MainComponent::flushDirtyBlocks()
 {
-  RenderUiController(*this).flushDirtyBlocks();
+  renderUi.flushDirtyBlocks();
 }
 
 // P1b fase 3: the host started playback. With dirty blocks the transport is
@@ -1522,12 +1522,12 @@ void MainComponent::flushDirtyBlocks()
 // play edge goes through untouched (no stop/start).
 bool MainComponent::flushDirtyBlocksForHostPlay()
 {
-  return RenderUiController(*this).flushDirtyBlocksForHostPlay();
+  return renderUi.flushDirtyBlocksForHostPlay();
 }
 
 void MainComponent::rerenderEditedNotes()
 {
-  RenderUiController(*this).rerenderEditedNotes();
+  renderUi.rerenderEditedNotes();
 }
 
 void MainComponent::applyCorrectPitchMacro()
@@ -1576,7 +1576,7 @@ void MainComponent::resetSelection(PianoRollComponent::NoteRestoreMode mode)
 
 void MainComponent::showRenderStatus(ParameterPanel::RenderStatus status)
 {
-  RenderUiController(*this).showRenderStatus(status);
+  renderUi.showRenderStatus(status);
 }
 
 void MainComponent::onNoteSelected(Note *note)
@@ -1828,8 +1828,8 @@ void MainComponent::applyBypassProcessing(bool bypassed)
   // El bypass no tiene notas sucias que renderizar: la publicacion la pide
   // onPitchEditFinished. La cola de bloques queda vacia para que el estado
   // derivado no se quede en Dirty (D-266) ni el ARA silencie la region.
-  renderState.deferredRenderPending = false;
-  renderState.editRenderScheduled = false;
+  // V7 (D-407): el estado vive en el controlador; esta es su fachada de bypass.
+  renderUi.clearQueuedRenderMarks();
   notifyProjectDataChanged();
   if (isPluginMode() && onPitchEditFinished)
     onPitchEditFinished();
@@ -2029,7 +2029,7 @@ void MainComponent::hideAnalysisProgress()
 
 void MainComponent::finishBackendRender(bool success)
 {
-  RenderUiController(*this).finishBackendRender(success);
+  renderUi.finishBackendRender(success);
 }
 
 // D-285/2, corregido en D-286: la curva se dibuja y se sintetiza desde base +

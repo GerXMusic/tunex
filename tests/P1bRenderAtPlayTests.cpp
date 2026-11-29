@@ -151,7 +151,7 @@ void testSourceWiring() {
 
   // D-227/D-254: un cierre limpia solo la instantanea del pase (por revision);
   // lo que llego despues conserva su dirty y se renderiza en su propio pase.
-  CHECK(renderUi.find("++owner.dirtyRevision;") != std::string::npos);
+  CHECK(renderUi.find("++pipeline.dirtyRevision;") != std::string::npos);
   const auto finishHook =
       renderCompletion.find("void RenderUiController::finishBackendRender");
   CHECK(finishHook != std::string::npos);
@@ -167,12 +167,19 @@ void testSourceWiring() {
 
   // Phase 2: the UI Play flushes the dirty blocks before starting playback.
   // U3: el cableado del transporte vive en MainComponentWiring.cpp.
+  // V7 (D-407): el cableado delega en el controlador persistente; la secuencia
+  // (vaciar y solo entonces arrancar) vive en su cuerpo, no en la vista.
   const auto playHook = wiring.find("toolbar.onPlay");
   CHECK(playHook != std::string::npos);
-  const std::string playBody = wiring.substr(playHook, 200);
+  const std::string playBody = wiring.substr(playHook, 300);
   std::cout << "onPlay body: " << playBody << "\n";
-  CHECK(playBody.find("flushDirtyBlocks()") != std::string::npos);
-  CHECK(playBody.find("flushDirtyBlocks()") < playBody.find("play();"));
+  CHECK(playBody.find("startPlaybackWithFlush()") != std::string::npos);
+  const auto playbackStart =
+      renderUi.find("RenderUiController::startPlaybackWithFlush");
+  CHECK(playbackStart != std::string::npos);
+  const std::string playback = renderUi.substr(playbackStart, 700);
+  CHECK(playback.find("flushDirtyBlocks()") != std::string::npos);
+  CHECK(playback.find("flushDirtyBlocks()") < playback.find("play();"));
 
   // D-292: la instantánea del cierre se casa por índice, así que un split/merge
   // durante el render la invalida: el cierre tiene que detectar el cambio de

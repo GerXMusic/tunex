@@ -14,10 +14,10 @@ void RenderUiController::finishBackendRender(bool success)
   // D-287: la revision que este pase representa. Se captura antes de nada:
   // el relanzamiento de abajo vuelve a llamar a resynthesizeIncremental y
   // reescribe passRevision.
-  const auto committedRevision = owner.renderState.passRevision;
-  owner.renderState.mcpRenderPending = false;
+  const auto committedRevision = pipeline.render.passRevision;
+  pipeline.render.mcpRenderPending = false;
   // D-285: el reloj del vigilante solo corre entre peticion y cierre.
-  owner.renderState.noteRenderClosed();
+  pipeline.render.noteRenderClosed();
   owner.pushSweepState();
   owner.setToolGroupEnabled(true);
   owner.toolbar.hideProgress();
@@ -29,7 +29,7 @@ void RenderUiController::finishBackendRender(bool success)
   // D-249: el render al soltar la edicion (politica A) usa el mismo cierre,
   // sin tocar el transporte. Asi el estado sucio del editor no puede quedarse
   // puesto (que es lo que deja la region muda por renderPending).
-  owner.renderState.editRenderInFlight = false;
+  pipeline.render.editRenderInFlight = false;
 
   // D-285: la instantanea se consume SIEMPRE. Antes, con `success == false`,
   // este bloque se saltaba entero y los pestillos (`flushChainActive`) se
@@ -44,7 +44,7 @@ void RenderUiController::finishBackendRender(bool success)
   // cierre veia un rango F0 sucio que no habia pedido y se quedaba con
   // `deferred_pending` para siempre (medido en vivo: phase=Dirty, nada en vuelo,
   // play que se paraba a los 100 ms).
-  const bool hadSnapshot = owner.flushSnapshotValid;
+  const bool hadSnapshot = pipeline.flushSnapshotValid;
   // D-292: si la lista de notas cambio (split/merge), los indices de la
   // instantanea ya no identifican las mismas notas. No se limpia nada, no se
   // da la revision por publicada y el cierre pide una cadena nueva con un plan
@@ -52,20 +52,21 @@ void RenderUiController::finishBackendRender(bool success)
   const bool structureChanged =
       hadSnapshot && projectNow != nullptr &&
       static_cast<int>(projectNow->getNotes().size()) !=
-          owner.flushSnapshotNoteCount;
-  if (owner.flushSnapshotValid)
+          pipeline.flushSnapshotNoteCount;
+  if (pipeline.flushSnapshotValid)
   {
     // D-254: se limpia solo lo que este pase renderizo, por revision. Lo que
     // llego despues conserva su dirty (D-227 no borra la edicion nueva) y se
     // pide su propio pase aqui abajo. Un pase fallido no limpia nada.
     if (success && projectNow != nullptr && !structureChanged)
-      projectNow->clearDirtyForPass(owner.flushDirtyNoteSnapshot, owner.flushF0SnapshotStart,
-                                    owner.flushF0SnapshotEnd, owner.flushF0SnapshotRevision);
+      projectNow->clearDirtyForPass(
+          pipeline.flushDirtyNoteSnapshot, pipeline.flushF0SnapshotStart,
+          pipeline.flushF0SnapshotEnd, pipeline.flushF0SnapshotRevision);
     if (structureChanged)
       LOG("D-292: la lista de notas cambio durante el render; se descarta la "
           "instantanea y se reconstruye el plan");
-    owner.flushDirtyNoteSnapshot.clear();
-    owner.flushSnapshotValid = false;
+    pipeline.flushDirtyNoteSnapshot.clear();
+    pipeline.flushSnapshotValid = false;
   }
 
   const bool stillDirty =
@@ -78,10 +79,10 @@ void RenderUiController::finishBackendRender(bool success)
   // pase, `dirtyRevision` ya la supera y el catch-up (o el re-render de abajo)
   // se encarga. Un cierre sin instantanea no dice nada y no toca la marca.
   if (success && hadSnapshot && !structureChanged)
-    owner.publishedRevision = committedRevision;
+    pipeline.publishedRevision = committedRevision;
 
-  LOG("P1b: finishBackendRender rev=" + juce::String(owner.dirtyRevision) +
-      " requestRev=" + juce::String(owner.flushRenderRevision) +
+  LOG("P1b: finishBackendRender rev=" + juce::String(pipeline.dirtyRevision) +
+      " requestRev=" + juce::String(pipeline.flushRenderRevision) +
       " success=" + juce::String(success ? 1 : 0) +
       " snapshot=" + juce::String(hadSnapshot ? 1 : 0) +
       " stillDirty=" + juce::String(stillDirty ? 1 : 0));
@@ -94,29 +95,29 @@ void RenderUiController::finishBackendRender(bool success)
     // limpio suma; al pasar del tope se deja de re-lanzar (suelta la cadena y
     // el transporte vuelve a sonar con el ultimo publicado). Antes esto podia
     // re-lanzarse indefinidamente y el Play no arrancaba nunca.
-    if (owner.chainPassesRevision != owner.dirtyRevision)
+    if (pipeline.chainPassesRevision != pipeline.dirtyRevision)
     {
-      owner.chainPassesRevision = owner.dirtyRevision;
-      owner.chainPassesForRevision = 0;
+      pipeline.chainPassesRevision = pipeline.dirtyRevision;
+      pipeline.chainPassesForRevision = 0;
     }
-    ++owner.chainPassesForRevision;
-    ++owner.chainPassesTotal;
-    if (owner.chainPassesForRevision > owner.kMaxChainPassesPerRevision ||
-        owner.chainPassesTotal > owner.kMaxChainPassesTotal)
+    ++pipeline.chainPassesForRevision;
+    ++pipeline.chainPassesTotal;
+    if (pipeline.chainPassesForRevision > RenderUiState::kMaxChainPassesPerRevision ||
+        pipeline.chainPassesTotal > RenderUiState::kMaxChainPassesTotal)
     {
-      LOG("P1b: rev " + juce::String(owner.dirtyRevision) + " con " +
-          juce::String(owner.chainPassesForRevision) + " pases (" +
-          juce::String(owner.chainPassesTotal) +
+      LOG("P1b: rev " + juce::String(pipeline.dirtyRevision) + " con " +
+          juce::String(pipeline.chainPassesForRevision) + " pases (" +
+          juce::String(pipeline.chainPassesTotal) +
           " en la cadena) sin limpiar; se suelta la cadena (D-290)");
-      owner.renderState.deferredRenderPending = true;
-      owner.renderState.editRenderScheduled = false;
-      owner.chainPassesTotal = 0;
+      pipeline.render.deferredRenderPending = true;
+      pipeline.render.editRenderScheduled = false;
+      pipeline.chainPassesTotal = 0;
       // Cae al desmontaje de abajo en vez de re-lanzar.
     }
     else
     {
-      if (!owner.renderState.flushChainActive)
-        owner.renderState.editRenderInFlight = true;
+      if (!pipeline.render.flushChainActive)
+        pipeline.render.editRenderInFlight = true;
       owner.resynthesizeIncremental();
       return;
     }
@@ -124,8 +125,8 @@ void RenderUiController::finishBackendRender(bool success)
 
   if (!stillDirty)
   {
-    owner.deferredRenders.clear();
-    owner.renderState.deferredRenderPending = false;
+    pipeline.deferredRenders.clear();
+    pipeline.render.deferredRenderPending = false;
     // D-266: ya no queda nada en vuelo ni en cola; el estado derivado pasa a
     // Published aunque haya sido un render de edicion (no de Play).
   }
@@ -134,28 +135,28 @@ void RenderUiController::finishBackendRender(bool success)
   // transporte, vuelve a sonar SIEMPRE: con el audio nuevo si no queda nada
   // pendiente y con el ultimo publicado si queda. Un play que se queda parado
   // es otro mute, solo que del transporte.
-  if (owner.renderState.flushChainActive)
+  if (pipeline.render.flushChainActive)
   {
-    owner.renderState.flushChainActive = false;
+    pipeline.render.flushChainActive = false;
     // D-285/2: pase lo que pase con el trabajo pendiente, el transporte vuelve
     // a sonar (con el audio nuevo si esta listo, con el ultimo publicado si
     // no). Un play que se queda parado es otro mute, solo que del transporte;
     // el reintento sigue en segundo plano.
-    if (owner.playAfterFlush)
+    if (pipeline.playAfterFlush)
     {
-      owner.playAfterFlush = false;
+      pipeline.playAfterFlush = false;
       if (owner.onRequestHostSeek)
-        owner.onRequestHostSeek(owner.flushResumePosition);
+        owner.onRequestHostSeek(pipeline.flushResumePosition);
       owner.play();
     }
   }
 
   // P1b fase 4: el guardado que esperaba al flush se reanuda aqui, con los
   // bloques ya limpios.
-  if (!stillDirty && owner.resumeSaveAfterFlush)
+  if (!stillDirty && pipeline.resumeSaveAfterFlush)
   {
-    owner.resumeSaveAfterFlush = false;
-    owner.saveProject(owner.saveAsAfterFlush);
+    pipeline.resumeSaveAfterFlush = false;
+    owner.saveProject(pipeline.saveAsAfterFlush);
   }
 
   // Fallo con trabajo pendiente: se re-arma un intento, con presupuesto de uno
@@ -169,25 +170,25 @@ void RenderUiController::finishBackendRender(bool success)
     // D-285/2: el presupuesto no puede ser un callejon sin salida. Se agenda
     // con una espera (un fallo transitorio se resuelve; una cancelacion del
     // vocoder deja paso al pase siguiente). Con tope, para no girar sin fin.
-    if (owner.lastRetryRevision == owner.dirtyRevision &&
-        owner.retryAttemptsForRevision >= owner.kMaxRetryAttempts)
+    if (pipeline.lastRetryRevision == pipeline.dirtyRevision &&
+        pipeline.retryAttemptsForRevision >= RenderUiState::kMaxRetryAttempts)
     {
       LOG("P1b: cierre fallido sin mas reintentos (rev " +
-          juce::String(owner.dirtyRevision) + "); queda pendiente hasta la proxima "
+          juce::String(pipeline.dirtyRevision) + "); queda pendiente hasta la proxima "
           "edicion o Play");
-      owner.renderState.deferredRenderPending = true;
+      pipeline.render.deferredRenderPending = true;
       return;
     }
-    if (owner.lastRetryRevision != owner.dirtyRevision)
+    if (pipeline.lastRetryRevision != pipeline.dirtyRevision)
     {
-      owner.lastRetryRevision = owner.dirtyRevision;
-      owner.retryAttemptsForRevision = 0;
+      pipeline.lastRetryRevision = pipeline.dirtyRevision;
+      pipeline.retryAttemptsForRevision = 0;
     }
-    ++owner.retryAttemptsForRevision;
-    owner.renderState.deferredRenderPending = true;
-    owner.renderState.editRenderScheduled = true;
-    owner.editRenderRequestedAtMs =
-        juce::Time::getMillisecondCounterHiRes() + owner.kRetryBackoffMs;
+    ++pipeline.retryAttemptsForRevision;
+    pipeline.render.deferredRenderPending = true;
+    pipeline.render.editRenderScheduled = true;
+    pipeline.editRenderRequestedAtMs =
+        juce::Time::getMillisecondCounterHiRes() + RenderUiState::kRetryBackoffMs;
     return;
   }
 

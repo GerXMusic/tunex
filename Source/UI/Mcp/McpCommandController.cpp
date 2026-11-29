@@ -23,7 +23,10 @@ void McpCommandController::poll()
   owner.mcpLastPollMs = now;
 
   auto *project = owner.getProject();
-  if ((owner.renderState.mcpRenderPending && now - owner.mcpLastHeartbeatMs >= 100) ||
+  // V7 (D-407): el canal lee un snapshot por valor; no toca el estado del
+  // pipeline del render.
+  const auto render = owner.getRenderSnapshot();
+  if ((render.mcpRenderPending && now - owner.mcpLastHeartbeatMs >= 100) ||
       now - owner.mcpLastHeartbeatMs >= 1000)
   {
     owner.mcpLastHeartbeatMs = now;
@@ -33,46 +36,44 @@ void McpCommandController::poll()
     instance->setProperty("project_loaded", project != nullptr);
     instance->setProperty("project_notes", project
         ? static_cast<int>(project->getNotes().size()) : 0);
-    instance->setProperty("render_pending", owner.renderState.mcpRenderPending);
-    instance->setProperty("render_generation", static_cast<int>(owner.renderState.generation));
+    instance->setProperty("render_pending", render.mcpRenderPending);
+    instance->setProperty("render_generation", static_cast<int>(render.generation));
     // D-266 (T6): estado unico derivado y datos del pase en vuelo.
     instance->setProperty("render_phase",
-                          RenderState::phaseName(owner.renderState.phase()));
+                          RenderState::phaseName(render.phase));
     instance->setProperty("pass_revision",
-                          static_cast<juce::int64>(owner.renderState.passRevision));
-    instance->setProperty("pass_start_frame", owner.renderState.passStartFrame);
-    instance->setProperty("pass_end_frame", owner.renderState.passEndFrame);
-    instance->setProperty("edit_scheduled", owner.renderState.editRenderScheduled);
-    instance->setProperty("edit_in_flight", owner.renderState.editRenderInFlight);
-    instance->setProperty("flush_chain_active", owner.renderState.flushChainActive);
-    instance->setProperty("deferred_pending", owner.renderState.deferredRenderPending);
+                          static_cast<juce::int64>(render.passRevision));
+    instance->setProperty("pass_start_frame", render.passStartFrame);
+    instance->setProperty("pass_end_frame", render.passEndFrame);
+    instance->setProperty("edit_scheduled", render.editRenderScheduled);
+    instance->setProperty("edit_in_flight", render.editRenderInFlight);
+    instance->setProperty("flush_chain_active", render.flushChainActive);
+    instance->setProperty("deferred_pending", render.deferredRenderPending);
     // D-285/2: por que sigue sucio. Sin esto, un estado `Dirty` sin nada en
     // vuelo obliga a adivinar cual de las dos marcas queda puesta.
     instance->setProperty("dirty_notes", project ? project->hasDirtyNotes() : false);
     instance->setProperty("f0_dirty", project ? project->hasF0DirtyRange() : false);
-    instance->setProperty("deferred_blocks", owner.deferredRenders.dirtyBlockCount());
+    instance->setProperty("deferred_blocks", render.deferredBlocks);
     instance->setProperty("dirty_revision",
-                          static_cast<juce::int64>(owner.dirtyRevision));
+                          static_cast<juce::int64>(render.dirtyRevision));
     // D-287: revision que representa el audio publicado. Si es menor que
     // `dirty_revision`, el audio va por detras del modelo; el catch-up lo
     // vuelve a pedir y este par lo deja medido en vez de oido.
     instance->setProperty("published_revision",
-                          static_cast<juce::int64>(owner.publishedRevision));
-    instance->setProperty("audio_stale", owner.publishedRevision < owner.dirtyRevision);
+                          static_cast<juce::int64>(render.publishedRevision));
+    instance->setProperty("audio_stale", render.audioStale());
     // D-290: pases de la cadena para esta revision. Si llega al tope, el editor
     // suelta la cadena en vez de re-lanzarse sin fin.
     instance->setProperty("chain_passes",
-                          owner.chainPassesRevision == owner.dirtyRevision
-                              ? owner.chainPassesForRevision
-                              : 0);
+                          static_cast<int>(render.chainPassesForRevision));
     // D-291: pases que tuvieron que escribirse por nota porque el commit por
     // bloque salia vacio (override obsoleto). Si sube, el recorrido D-197 pide
     // un rango que ya no cubre ninguna nota sucia.
     instance->setProperty("fallback_commits",
                           IncrementalSynthesizer::getFallbackCommitCount());
     instance->setProperty("last_retry_revision",
-                          static_cast<juce::int64>(owner.lastRetryRevision));
-    instance->setProperty("retry_attempts", owner.retryAttemptsForRevision);
+                          static_cast<juce::int64>(render.lastRetryRevision));
+    instance->setProperty("retry_attempts", render.retryAttemptsForRevision);
     // D-285/2 y D-286: cuanto se desvia la BASE del centro de cada nota
     // (semitonos). Si no es ~0, la base quedo desfasada y se ve la curva en
     // otro sitio que las notas. La vibracion del delta no cuenta.
@@ -90,9 +91,9 @@ void McpCommandController::poll()
     // verifica por la traza de D-264, no por este canal. Se publica aparte
     // `flush_chain_active`, que es el flush de la UI.
     instance->setProperty("quiescent",
-                          owner.renderState.isQuiescent(project ? project->hasDirtyNotes() : false,
-                                                  project ? project->hasF0DirtyRange() : false,
-                                                  false));
+                          render.isQuiescent(project ? project->hasDirtyNotes() : false,
+                                             project ? project->hasF0DirtyRange() : false,
+                                             false));
     // D-174: read the engine this instance will render with. The document
     // value is what survives save/reopen; "none" means it follows the shared
     // preference (legacy document).

@@ -62,7 +62,7 @@ void testFlushChainResumesTheSave() {
   const auto finish = windowAfter(
       mainComponent, "RenderUiController::finishBackendRender", 9000);
   CHECK(!finish.empty());
-  CHECK(finish.find("saveProject(owner.saveAsAfterFlush)") != std::string::npos);
+  CHECK(finish.find("saveProject(pipeline.saveAsAfterFlush)") != std::string::npos);
   CHECK(mainComponent.find("resumeSaveAfterFlush = false") !=
         std::string::npos);
 }

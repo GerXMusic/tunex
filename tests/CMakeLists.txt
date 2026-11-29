@@ -576,6 +576,16 @@ target_link_libraries(V6BackgroundTests PRIVATE pitchnet_core)
 target_compile_features(V6BackgroundTests PRIVATE cxx_std_17)
 add_test(NAME V6_background COMMAND V6BackgroundTests)
 
+# V7 (D-407): el estado del render es del controlador persistente y la vista
+# solo compone. La prueba maneja el MainComponent real (snapshot, fachadas y
+# cierre del pase), asi que enlaza pitchnet_ui.
+add_executable(V7RenderOwnershipTests V7RenderOwnershipTests.cpp)
+target_link_libraries(V7RenderOwnershipTests PRIVATE pitchnet_ui)
+target_compile_features(V7RenderOwnershipTests PRIVATE cxx_std_17)
+target_compile_definitions(V7RenderOwnershipTests PRIVATE
+    V7_SOURCE_DIR="${CMAKE_SOURCE_DIR}/Source")
+add_test(NAME V7_render_ownership COMMAND V7RenderOwnershipTests)
+
 # Calls that must go through one entry point (see SourceGuard.cmake).
 foreach(guard_rule IN ITEMS pitch-writes note-selection region-copies midi-guides audition-output render-controllers realtime-refresh)
     add_test(NAME SourceGuard_${guard_rule}

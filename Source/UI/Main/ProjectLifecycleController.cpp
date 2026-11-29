@@ -32,20 +32,23 @@ void ProjectLifecycleController::saveProject(bool saveAs)
 
   // P1b fase 4: no se persiste ningun bloque sucio. El flush corre antes de
   // escribir el fichero; si sigue en vuelo, el guardado se reanuda cuando la
-  // cadena de flush termina (resynthesizeIncremental -> owner.resumeSaveAfterFlush).
-  if (!owner.resumeSaveAfterFlush &&
+  // cadena de flush termina (resynthesizeIncremental -> resumeSaveAfterFlush).
+  // V7 (D-407): esa peticion es del pipeline del render; su estado vive en
+  // RenderUiController.
+  auto &render = owner.getRenderUiController().state();
+  if (!render.resumeSaveAfterFlush &&
       (project->hasDirtyNotes() || project->hasF0DirtyRange()))
   {
-    owner.resumeSaveAfterFlush = true;
-    owner.saveAsAfterFlush = saveAs;
-    owner.renderState.deferredRenderPending = true;
-    owner.playAfterFlush = false;
+    render.resumeSaveAfterFlush = true;
+    render.saveAsAfterFlush = saveAs;
+    render.render.deferredRenderPending = true;
+    render.playAfterFlush = false;
     owner.toolbar.showProgress(TR("progress.synthesizing"));
     owner.toolbar.setProgress(-1.0f);
     owner.flushDirtyBlocks();
-    if (owner.renderState.flushChainActive)
+    if (render.render.flushChainActive)
       return; // the save resumes when the last block is clean
-    owner.resumeSaveAfterFlush = false;
+    render.resumeSaveAfterFlush = false;
   }
 
   project->uiWidth = owner.getWidth();

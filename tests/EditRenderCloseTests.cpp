@@ -162,27 +162,32 @@ struct MainComponentTestAccess {
   void markRenderDirty() { mc.markRenderDirty(); }
   void rerenderEditedNotes() { mc.rerenderEditedNotes(); }
   void flushDirtyBlocks() { mc.flushDirtyBlocks(); }
+  RenderUiState &renderState() { return mc.getRenderUiController().state(); }
+  const RenderUiState &renderState() const {
+    return mc.getRenderUiController().state();
+  }
   int chainPasses() const {
-    return mc.chainPassesRevision == mc.dirtyRevision ? mc.chainPassesForRevision
-                                                      : 0;
+    return renderState().chainPassesRevision == renderState().dirtyRevision
+               ? renderState().chainPassesForRevision
+               : 0;
   }
   void bypassDebounce() {
-    mc.editRenderRequestedAtMs = juce::Time::getMillisecondCounterHiRes() - 1000.0;
+    renderState().editRenderRequestedAtMs = juce::Time::getMillisecondCounterHiRes() - 1000.0;
   }
-  bool editRenderInFlight() const { return mc.renderState.editRenderInFlight; }
-  bool flushChainActive() const { return mc.renderState.flushChainActive; }
-  bool deferredRenderPending() const { return mc.renderState.deferredRenderPending; }
-  RenderState::Phase phase() const { return mc.renderState.phase(); }
+  bool editRenderInFlight() const { return renderState().render.editRenderInFlight; }
+  bool flushChainActive() const { return renderState().render.flushChainActive; }
+  bool deferredRenderPending() const { return renderState().render.deferredRenderPending; }
+  RenderState::Phase phase() const { return renderState().render.phase(); }
   bool flushForHostPlay() { return mc.flushDirtyBlocksForHostPlay(); }
   // D-287
   void catchUpStaleAudio() { mc.catchUpStaleAudio(); }
-  std::uint64_t publishedRevision() const { return mc.publishedRevision; }
-  std::uint64_t dirtyRevision() const { return mc.dirtyRevision; }
-  bool audioStale() const { return mc.publishedRevision < mc.dirtyRevision; }
+  std::uint64_t publishedRevision() const { return renderState().publishedRevision; }
+  std::uint64_t dirtyRevision() const { return renderState().dirtyRevision; }
+  bool audioStale() const { return renderState().publishedRevision < renderState().dirtyRevision; }
   void simulateLostPass(std::uint64_t published, std::uint64_t dirty) {
-    mc.publishedRevision = published;
-    mc.dirtyRevision = dirty;
-    mc.lastCatchUpRevision = 0;
+    renderState().publishedRevision = published;
+    renderState().dirtyRevision = dirty;
+    renderState().lastCatchUpRevision = 0;
   }
   // D-288
   int applyNoteEngineToIndices(const std::vector<int> &indices, NoteEngine engine) {
