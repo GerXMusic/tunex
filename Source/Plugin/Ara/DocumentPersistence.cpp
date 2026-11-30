@@ -84,7 +84,21 @@ void PitchNetDocumentController::flushPendingAraRegionProjects() {
 }
 
 
+void PitchNetDocumentController::notifyMidiGuidesChangedLater() {
+  if (mainComponent == nullptr)
+    return;
+  // Same pattern as clearMainComponentHostAudio: the view may close before the
+  // message arrives, so it is reached through a SafePointer.
+  juce::Component::SafePointer<juce::Component> safeMain(
+      mainComponent->getComponent());
+  juce::MessageManager::callAsync([safeMain]() {
+    if (auto *view = dynamic_cast<IMainView *>(safeMain.getComponent()))
+      view->midiGuidesChanged();
+  });
+}
+
 bool PitchNetDocumentController::restoreProjectStateToDocument(
+
     const void *data, size_t sizeInBytes) {
   if (!data || sizeInBytes == 0)
     return false;
@@ -201,10 +215,14 @@ bool PitchNetDocumentController::doRestoreObjectsFromStream(
       }
     }
     midiGuideStore.restoreDocumentState(documentGuides);
-    // The window may already be open (the host can hand the archive back after
-    // the editor exists): the canvas/list must show the restored rows.
-    if (mainComponent != nullptr)
-      mainComponent->midiGuidesChanged();
+    // V9/D-411: the canvas/list is refreshed AFTER the host's restore returns.
+    // Doing it inline broke the restore: a published row makes the refresh ask
+    // the ARA document for the track colour, and that host call re-entered the
+    // archive restore (measured: a v5 archive with one row never analysed,
+    // while the same archive with the row hidden by an empty track name or a
+    // per-item id restored fine). Posting it keeps the rows and the host
+    // restore apart.
+    notifyMidiGuidesChangedLater();
 
     const auto numAudioModifications = input.readInt64();
     for (juce::int64 i = 0; i < numAudioModifications; ++i) {
@@ -308,8 +326,7 @@ bool PitchNetDocumentController::doRestoreObjectsFromStream(
   // "this project has no stored guides", so a live folder from another project
   // is not adopted on open.
   midiGuideStore.restoreDocumentState({});
-  if (mainComponent != nullptr)
-    mainComponent->midiGuidesChanged();
+  notifyMidiGuidesChangedLater();
 
   restoreProjectStateToDocument(data.getData(), data.getSize());
 

@@ -329,6 +329,9 @@ private:
   // folder a delivery channel) and stamps the moment the document opened, so a
   // stale live folder of the previous project is not mistaken for a delivery.
   void beginMidiGuideDocument();
+  // V9/D-411: refresh the view once the host's archive restore has returned
+  // (inline it re-entered the ARA document and the restore never finished).
+  void notifyMidiGuidesChangedLater();
   void restoreAraRegionProjectOrPend(const juce::String &regionKey,
                                      const void *data, size_t sizeInBytes);
   void flushPendingAraRegionProjects();
