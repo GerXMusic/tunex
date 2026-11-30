@@ -49,6 +49,23 @@ struct GuideSource
     // editor's global tick stays the master and is not modelled here.
     bool visible = true;
 
+    // PROJECT OF THE GUIDE (V8, D-409). The identity the ReaScript stamps on
+    // the live JSON: the project's own extended-state GUID plus its name. A
+    // guide only belongs to the project it was measured in, so the store
+    // publishes it only while the live folder says that project is the open
+    // one. Empty in pre-V8 JSON, in the sidecar entries written by older builds
+    // and in a manual .mid import; the store treats "unknown" as "not this
+    // project" for a live-managed guide and as "keep" for a file import (an
+    // explicit user action, D-409 §4).
+    std::string projectId;
+    std::string projectName;
+
+    // Place of the SOURCE track in the DAW, 1-based, as the ReaScript reads it
+    // (`IP_TRACKNUMBER`); 0 when unknown (pre-V8 JSON, a .mid import). The
+    // published rows are ordered by it so the panel lists the tracks in host
+    // order, top of the project first (V8, D-410).
+    int trackOrdinal = 0;
+
     std::vector<GuideNote> notes;
 
     bool isEmpty() const { return notes.empty(); }

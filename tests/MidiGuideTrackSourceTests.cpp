@@ -228,14 +228,26 @@ void testMutedItemAndNoteStayOutOfTheGuide()
     // Limpieza de los ficheros viejos por item de la MISMA pista.
     CHECK(text.contains("removeOtherGuidesOfTrack"));
     CHECK(text.contains("reaper:\" .. trackGuid"));
+    // V8/D-409-D-410: identidad del proyecto en el estado del proyecto, purga
+    // del resto de proyectos y orden de pista en el JSON.
+    CHECK(text.contains("SetProjExtState"));
+    CHECK(text.contains("GetProjExtState"));
+    CHECK(text.contains("reaper.genGuid"));
+    CHECK(text.contains("purgeForeignGuides"));
+    CHECK(text.contains("project.json"));
+    CHECK(text.contains("\"project_id\""));
+    CHECK(text.contains("\"project_name\""));
+    CHECK(text.contains("\"project_path\""));
+    CHECK(text.contains("\"track_ordinal\""));
     std::printf("muteados: contrato del JSON y del .lua OK\n");
 #else
     std::printf("muteados: contrato del JSON OK (sin TUNEX_REPO_DIR)\n");
 #endif
 }
 
-// (e) Si conviven la guia vieja por item y la nueva por pista, gana la de
-// pista: el escaner la retira y el store tambien (una sola fila).
+// (e) V8/D-409 §4: el id por item ya no se conserva "para no perder notas". El
+// escaner lo descarta (contador `obsolete`), y el store no lo publica ni aunque
+// sea el unico de su pista; queda la guia de pista.
 void testLegacyPerItemGuideIsRetired()
 {
     const auto dir = freshDirectory("e");
@@ -251,27 +263,29 @@ void testLegacyPerItemGuideIsRetired()
     const auto scan = scanner.scan(dir);
     CHECK(scan.guides.size() == 1);
     CHECK(scan.guides.front().id == trackLevel.toStdString());
-    CHECK(scan.superseded == 1);
+    CHECK(scan.obsolete == 1);
+    CHECK(scan.superseded == 0);
     // El escaner no borra el fichero del usuario: lo retira de la publicacion.
     // Borrarlo es del .lua (removeOtherGuidesOfTrack), que lo mide (d).
     CHECK(midiGuideLive::liveFileFor(dir, perItem).existsAsFile());
 
     DocumentMidiGuideStore store;
     store.bindTrack(std::string("name:") + kTrackName);
-    // Un sidecar viejo puede traer el id por item: al llegar el de pista se va.
+    // Un sidecar viejo puede traer el id por item: no es una fila, ni solo ni
+    // acompanado (V8).
     store.syncLive({trackGuide(2, 0.0, kTrackName, perItem.toRawUTF8())}, false);
-    CHECK(store.size() == 1);
-    CHECK(store.findById(perItem.toStdString()) != nullptr);
+    CHECK(store.size() == 0);
+    CHECK(store.findById(perItem.toStdString()) != nullptr); // sigue en el store
 
     store.syncLive(scan.guides, true);
     CHECK(store.size() == 1);
-    CHECK(store.findById(perItem.toStdString()) == nullptr);
     CHECK(store.findById(trackLevel.toStdString()) != nullptr);
     const auto& retired = store.getLastSupersededLiveIds();
     CHECK(retired.size() == 1);
     CHECK(retired.front() == perItem.toStdString());
+    CHECK(store.publish()->guides.front().id == trackLevel);
     CHECK(store.publish()->guides.front().notes == 3);
-    std::printf("migracion: id por item retirado, queda el de pista\n");
+    std::printf("migracion: id por item descartado, queda el de pista\n");
 }
 
 // (f) El id de pista no lleva posicion ni toma.

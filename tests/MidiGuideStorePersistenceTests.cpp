@@ -54,6 +54,10 @@ GuideSource leadGuide()
     guide.label = "Lead";
     guide.kind = "companion";
     guide.importedAt = "2026-11-27T12:00:00Z";
+    // V8/D-409-D-410: the project and the DAW place travel with the guide.
+    guide.projectId = "{PROJ-ROUNDTRIP}";
+    guide.projectName = "Round trip";
+    guide.trackOrdinal = 3;
     const double span = 151.0 - 32.0;
     guide.notes.reserve(kLeadNotes);
     for (int i = 0; i < kLeadNotes; ++i)
@@ -93,6 +97,11 @@ bool sameGuide(const GuideSource& a, const GuideSource& b)
 {
     if (a.id != b.id || a.label != b.label || a.kind != b.kind ||
         a.importedAt != b.importedAt || a.notes.size() != b.notes.size())
+        return false;
+    // V8/D-409-D-410: the project identity and the DAW ordinal are part of what
+    // the sidecar must give back, or a reopened project loses its filter/order.
+    if (a.projectId != b.projectId || a.projectName != b.projectName ||
+        a.trackOrdinal != b.trackOrdinal)
         return false;
     for (std::size_t i = 0; i < a.notes.size(); ++i)
     {

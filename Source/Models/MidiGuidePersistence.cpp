@@ -37,6 +37,13 @@ juce::String guideJson(const GuideSource &guide)
         << ",\n";
     out << "      \"visible\": " << (guide.visible ? "true" : "false")
         << ",\n";
+    // V8/D-409-D-410: additive entry fields. Old sidecars have none, and the
+    // reader defaults to "" / 0 (an unknown project and an unknown ordinal).
+    out << "      \"projectId\": " << quoted(juce::String(guide.projectId))
+        << ",\n";
+    out << "      \"projectName\": " << quoted(juce::String(guide.projectName))
+        << ",\n";
+    out << "      \"trackOrdinal\": " << guide.trackOrdinal << ",\n";
     out << "      \"notes\": [";
     for (std::size_t i = 0; i < guide.notes.size(); ++i)
     {
@@ -156,6 +163,13 @@ ParsedGuideFile parseGuideFile(const juce::File &file)
         // V2/D-401: additive; absent in older sidecars (visible defaults true).
         guide.trackName =
             guideObj->getProperty("trackName").toString().toStdString();
+        // V8/D-409-D-410: additive; absent in older sidecars ("" / 0).
+        guide.projectId =
+            guideObj->getProperty("projectId").toString().toStdString();
+        guide.projectName =
+            guideObj->getProperty("projectName").toString().toStdString();
+        guide.trackOrdinal =
+            static_cast<int>(guideObj->getProperty("trackOrdinal"));
         const auto visibleVar = guideObj->getProperty("visible");
         guide.visible = visibleVar.isVoid() ? true : static_cast<bool>(visibleVar);
         if (guide.id.empty())

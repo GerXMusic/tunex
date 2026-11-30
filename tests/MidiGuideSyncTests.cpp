@@ -27,7 +27,9 @@
 namespace
 {
 constexpr const char* kTrackGuid = "{5A1F1D2E-0000-4000-8000-TUNEX000001}";
-constexpr const char* kTake = "Lead";
+// V8/D-409 §4: the id of a guide is its TRACK; a take field is the
+// pre-V7 per-item shape, which is no longer published.
+constexpr const char* kTake = "";
 
 GuideSource makeGuide(int noteCount, double firstStart, float firstPitch)
 {
@@ -178,10 +180,13 @@ void testDeletedFileRemovesOnlyLiveGuides()
 void testIdentityIsStableAndLegacyIsIgnored()
 {
     const auto id = midiGuideLive::stableSourceId(kTrackGuid, kTake);
-    CHECK(id == midiGuideLive::stableSourceId(kTrackGuid, "  Lead  "));
+    // V8/D-409 §4: the id of a guide is its track (two fields); a blank take
+    // is not a take, so it trims to the same id.
+    CHECK(id == midiGuideLive::stableSourceId(kTrackGuid, "   "));
+    CHECK(midiGuideLive::isTrackLevelReaperSourceId(id));
     CHECK(id.indexOf("13.704") < 0);
 
-    // Same track + take with a different item position: same id.
+    // Same track with a different item position: same id.
     const auto moved = midiGuideLive::stableSourceId(kTrackGuid, kTake);
     CHECK(id == moved);
 
@@ -193,19 +198,29 @@ void testIdentityIsStableAndLegacyIsIgnored()
     CHECK(!midiGuideLive::isLegacyReaperSourceId("file:abc"));
     CHECK(!midiGuideLive::isLegacyReaperSourceId(
         juce::String("reaper:") + kTrackGuid + ":Lead"));
+    // The pre-V7 per-item shape is its own thing now: V8 stops publishing it.
+    CHECK(midiGuideLive::isPerItemReaperSourceId(
+        juce::String("reaper:") + kTrackGuid + ":Lead"));
+    CHECK(!midiGuideLive::isPerItemReaperSourceId(id));
+    CHECK(!midiGuideLive::isPerItemReaperSourceId(
+        juce::String("reaper:") + kTrackGuid + ":13.704374:Lead"));
 
-    // A pre-R10 file left on disk does not become a second guide.
+    // A pre-R10 positional file and a pre-V7 per-item file left on disk do not
+    // become guides; only the track-level one is read.
     const auto dir = freshDirectory("c");
     const auto notes = makeGuide(1, 1.0, 60.0f).notes;
     writeLiveFile(dir, "guide_old.json",
                   juce::String("reaper:") + kTrackGuid + ":13.704374:Lead",
                   notes);
+    writeLiveFile(dir, "guide_item.json",
+                  juce::String("reaper:") + kTrackGuid + ":Lead", notes);
     writeLiveFile(dir, "guide_new.json", id, notes);
 
     midiGuideLive::LiveDirectoryScanner scanner;
     const auto result = scanner.scan(dir);
     CHECK(result.directoryExists);
     CHECK(result.ignored == 1);
+    CHECK(result.obsolete == 1);
     CHECK(result.rejected == 0);
     CHECK(result.guides.size() == 1);
     CHECK(result.guides.front().id == id.toStdString());
@@ -330,6 +345,74 @@ void testMissingDirectoryIsNotAuthoritative()
     CHECK(result.guides.empty());
     CHECK(result.rejected == 0);
 }
+// (i) V8/D-409/D-410: solo se publica la guia del proyecto abierto, y las filas
+// van en el orden de pista del DAW. La de otro proyecto no se publica (no se
+// aplica, no cuenta fila) pero NO se borra: el disco es del .lua.
+void testOnlyTheCurrentProjectIsPublishedInDawOrder()
+{
+    const auto dir = freshDirectory("i");
+    dir.getChildFile("project.json")
+        .replaceWithText(
+            "{\"schema\":1,\"project_id\":\"{PROJ-A}\","
+            "\"project_name\":\"A\",\"project_path\":\"C:/tmp/a.rpp\"}");
+
+    const auto info = midiGuideLive::readProjectInfo(dir);
+    CHECK(info.found);
+    CHECK(info.id == "{PROJ-A}");
+    CHECK(info.name == "A");
+
+    // Dos guias de ESTE proyecto, publicadas al reves de su orden de pista.
+    auto second = makeGuide(1, 9.0, 64.0f);
+    second.id = midiGuideLive::stableSourceId("{TRACK2}", "").toStdString();
+    second.projectId = "{PROJ-A}";
+    second.trackOrdinal = 2;
+    auto mine = makeGuide(2, 1.0, 60.0f);
+    mine.projectId = "{PROJ-A}";
+    mine.trackOrdinal = 1;
+    // Una guia de OTRO proyecto y una del .lua anterior (sin proyecto).
+    auto foreign = makeGuide(2, 3.0, 67.0f);
+    foreign.id = midiGuideLive::stableSourceId("{OTHER}", "").toStdString();
+    foreign.projectId = "{PROJ-B}";
+    foreign.trackOrdinal = 3;
+    auto preV8 = makeGuide(2, 5.0, 72.0f);
+    preV8.id = midiGuideLive::stableSourceId("{OLD}", "").toStdString();
+
+    DocumentMidiGuideStore store;
+    store.bindTrack("name:Lead");
+    store.setLiveProject(info.id);
+    store.syncLive({second, mine, foreign, preV8}, true);
+
+    const auto snapshot = store.publish();
+    CHECK(snapshot->guideCount() == 2); // las dos de este proyecto, nada mas
+    CHECK(store.size() == 2);
+    CHECK(snapshot->guides[0].id == juce::String(mine.id.c_str()));
+    CHECK(snapshot->guides[0].trackOrdinal == 1);
+    CHECK(snapshot->guides[1].id == juce::String(second.id.c_str()));
+    CHECK(snapshot->guides[1].trackOrdinal == 2);
+    CHECK(snapshot->totalNotes == 3); // 2 + 1, sin las ajenas
+    CHECK(store.canApplyAt(0));
+    // El store las conserva (no es su trabajo borrar): solo no las publica.
+    CHECK(store.findById(foreign.id) != nullptr);
+    CHECK(store.findById(preV8.id) != nullptr);
+
+    // Un .mid importado no tiene proyecto y se queda: es una accion del usuario,
+    // y no tiene ordinal, asi que va despues de las pistas del DAW.
+    auto imported = makeGuide(1, 20.0, 55.0f);
+    imported.id = "file:abcdef";
+    imported.kind = "file";
+    store.upsert(imported, "file");
+    const auto withImport = store.publish();
+    CHECK(withImport->guideCount() == 3);
+    CHECK(withImport->guides[2].id == juce::String("file:abcdef"));
+
+    // Sin identidad conocida (no hay project.json) no se filtra nada: es el
+    // comportamiento anterior, util mientras el .lua no se haya re-ejecutado.
+    DocumentMidiGuideStore legacy;
+    legacy.bindTrack("name:Lead");
+    legacy.syncLive({second, mine, foreign, preV8}, true);
+    CHECK(legacy.size() == 4);
+    std::printf("project: solo la guia del proyecto abierto, orden del DAW\n");
+}
 } // namespace
 
 int main()
@@ -342,6 +425,7 @@ int main()
     testChangedSinceApplyWarning();
     testDuplicateFilesCollapseToOneGuide();
     testMissingDirectoryIsNotAuthoritative();
+    testOnlyTheCurrentProjectIsPublishedInDawOrder();
 
     std::printf("MidiGuideSyncTests: all checks passed\n");
     return 0;

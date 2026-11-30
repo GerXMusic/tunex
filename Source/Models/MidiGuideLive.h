@@ -22,13 +22,13 @@
  *    guide alive next to the new one (two guides for one track). R10 dropped
  *    the position but kept the take: `reaper:<track GUID>:<take>`, still one
  *    guide per ITEM, so an author who split a guide into spaced items got one
- *    row per item. V7 (D-406) closes that: the unit is the TRACK, and the id
+ *    row per item. V7 (D-406) closed that: the unit is the TRACK, and the id
  *    is `reaper:<track GUID>` (two fields), one file per track, every MIDI
- *    item of the track folded into the same note list. The old three-field
- *    ids are still READ (a project whose script was not re-run keeps its
- *    guide, no content is lost) and the scanner drops them as soon as the
- *    track-level id of the same GUID is present. Pre-R10 positional ids are
- *    still recognised (isLegacyReaperSourceId) and ignored.
+ *    item of the track folded into the same note list. V8 (D-409 §4) stops
+ *    READING the three-field ids altogether: they named an item, the author's
+ *    rule is one row per track, and the .lua rewrites them when it runs. The
+ *    pre-R10 positional ids are recognised (isLegacyReaperSourceId) and ignored
+ *    the same way.
  *
  *  - CHANGE. The sync compares a CONTENT HASH (start, end, pitch, velocity of
  *    every note), never the note count: moving a note without changing how
@@ -64,6 +64,12 @@ juce::String stableSourceId(const juce::String& trackGuid,
 // True for the two-field TRACK id `reaper:<GUID>` (V7/D-406).
 bool isTrackLevelReaperSourceId(const juce::String& sourceId);
 
+// True for the pre-V7 per-item id `reaper:<GUID>:<take>` (V8/D-409 §4). The
+// scanner no longer keeps them "so their notes are not lost": a row per item is
+// a row that is not the track, and the author's rule is that only the guides of
+// this project (one per track) may appear.
+bool isPerItemReaperSourceId(const juce::String& sourceId);
+
 // The `<GUID>` of either reaper shape (track-level or per-item); empty when the
 // id is not a reaper live id. It is the group key of the per-track precedence:
 // two ids with the same GUID are the same source track.
@@ -77,6 +83,22 @@ bool isLegacyReaperSourceId(const juce::String& sourceId);
 // folder, `slug` being the id with every character outside [A-Za-z0-9_.-]
 // replaced by '_' (exactly the .lua's `gsub("[^%w%-_%.]", "_")`). D-405 §4.
 juce::File liveFileFor(const juce::File& directory, const juce::String& sourceId);
+
+// Identity of the project the live folder belongs to (V8, D-409). The ReaScript
+// writes `project.json` beside the guides (the name does not match
+// `guide_*.json`, so no reader mistakes it for one) with the project's GUID
+// kept in its own extended state, plus the name and the path REAPER reports.
+// `found` false = no .lua has run in this folder since V8: then the store does
+// NOT filter anything, because it has no project to compare against.
+struct ProjectInfo
+{
+    bool found = false;
+    juce::String id;
+    juce::String name;
+    juce::String path;
+};
+
+ProjectInfo readProjectInfo(const juce::File& directory);
 
 // Removes that file with the script's care: renamed out of the scanner's
 // pattern first and deleted afterwards, so a scan running at the same time
@@ -112,9 +134,16 @@ public:
         // the caller must then NOT treat the list as authoritative, or an
         // empty scan would delete guides that were loaded from the sidecar.
         bool directoryExists = false;
+        // V8/D-409: identity of the project the folder belongs to, when the
+        // ReaScript has written it. `found` false = nothing to filter by.
+        ProjectInfo project;
         std::vector<GuideSource> guides;
         int rejected = 0; // file present but unreadable/invalid
         int ignored = 0;  // pre-R10 positional id
+        // V8/D-409 §4: pre-V7 per-item ids (`reaper:<GUID>:<take>`). Kept by
+        // the old scanner "so their notes are not lost"; now dropped like the
+        // positional ones, because the unit is the track.
+        int obsolete = 0;
         // V7/D-406: per-item ids dropped because the same track also has its
         // track-level guide. They are not deleted here (the file is the
         // user's); they simply cannot become a second row.

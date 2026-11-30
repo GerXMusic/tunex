@@ -1,4 +1,4 @@
--- TuneX MIDI guide sender (REAPER ReaScript, V7/D-406)
+-- TuneX MIDI guide sender (REAPER ReaScript, V8/D-409)
 --
 -- Reads the SELECTED TRACK, every MIDI item on it, and writes ONE guide JSON
 -- with all the notes of the track, consumed by TuneX at
@@ -8,26 +8,50 @@
 -- Harm 2, Low Harm, High Harm, Doubler). The author splits and spaces the
 -- items freely, so an item is an accident of editing, never the identity. V7
 -- (D-406) folds every MIDI item of the track into one note list, unmuted notes
--- only, and writes one file per track: `source_id = reaper:<trackGUID>`. Before
--- V7 the id carried the take (`reaper:<GUID>:<take>`), one file per item.
+-- only, and writes one file per track: `source_id = reaper:<trackGUID>`.
 --
 -- Why project QN: the guide is a song-level reference. REAPER's
 -- MIDI_GetProjQNFromPPQPos already folds the item position, playrate and
 -- timebase, so the JSON stays correct when the item moves or the tempo map
 -- changes (the quarters do not change, the seconds do).
 --
+-- PROJECT (V8/D-409): a guide belongs to the project it was measured in and to
+-- no other. The script therefore
+--   1. resolves the open project's identity - a GUID kept in the project's own
+--      extended state (`SetProjExtState`, so it travels with the .rpp) plus the
+--      project name and path REAPER reports ("" + "(sin guardar)" for a project
+--      that was never saved);
+--   2. writes `project.json` in the live folder (schema 1, the current
+--      identity, which the plug-in reads; the name does NOT match `guide_*`, so
+--      no reader mistakes it for a guide);
+--   3. PURGES the live folder: every `guide_*.json` of a `reaper:` source whose
+--      `project_id` is not this project's, and every obsolete id (three fields:
+--      `reaper:<GUID>:<take>` of pre-V7 and the older positional
+--      `reaper:<GUID>:<position>:<take>`), is DELETED. The author's rule
+--      (2026-11-29): old guides are of no use under any concept, only the ones
+--      of this project may appear. The purge touches only files this script
+--      wrote (`reaper:` ids): a `file:`/`companion:` JSON is left alone.
+--   4. tags the guide it writes with `project_id`, `project_name`,
+--      `project_path` and `track_ordinal` (the track's position in the DAW,
+--      1-based: the plug-in orders the rows by it, top of the project first).
+--
 -- Overlapping items are NOT an error: the notes are the union (a duplicate that
 -- lands on the same start and pitch is one note, the longest end wins, exactly
 -- as GuideSource::normalise() dedupes). Muted items and muted takes are skipped;
 -- muted notes are counted and skipped.
 --
--- Cleanup: the per-item files of the same track (`reaper:<GUID>:<anything>`,
--- and the pre-R10 positional ones) are removed after the track file is written,
--- so one track is one row and never two. No other track's file is touched.
+-- Cleanup of the per-item files of the same track (`reaper:<GUID>:<take>`, and
+-- the pre-R10 positional ones) used to be per track; the project purge already
+-- covers it, and it stays as a second net for a folder shared with a v7 script.
 --
--- Usage: select ONE track (any selection inside it) and run the script. It
--- never modifies the project. Run it again after editing the track to refresh.
--- See plan/midi-guia-afinacion-hoja-de-ruta.md (Appendix A) and D-406.
+-- Usage: select ONE track (any selection inside it) and run the script. It only
+-- writes the project's extended state (a project datum, saved with the .rpp);
+-- nothing else of the project is modified. Run it again after editing the track
+-- to refresh. See plan/midi-guia-afinacion-hoja-de-ruta.md and D-406/D-409.
+
+local STATE_SECTION = "TuneX"
+local STATE_KEY = "project_guid"
+local UNSAVED_NAME = "(sin guardar)"
 
 local function trim(s)
     return (s:gsub("^%s+", ""):gsub("%s+$", ""))
@@ -63,23 +87,68 @@ local function writeAtomic(path, text)
     return true
 end
 
--- Reads just the source_id of an already written guide.
-local function readSourceId(path)
-    local f = io.open(path, "rb")
-    if not f then
-        return nil
+-- Identity of the OPEN project (V8/D-409). The GUID lives in the project's own
+-- extended state, so it is restored with the .rpp by any REAPER install; it is
+-- generated once, the first time the script runs in that project.
+local function projectIdentity()
+    local proj = reaper.EnumProjects(-1, "")
+    if not proj then
+        return { id = "", name = UNSAVED_NAME, path = "" }
     end
-    local head = f:read(2048) or ""
-    f:close()
-    return head:match('"source_id"%s*:%s*"([^"]*)"')
+    local _, name = reaper.GetProjectName(proj, "")
+    local _, path = reaper.GetProjectPathEx(proj, "")
+    name = trim(name or "")
+    path = trim(path or "")
+
+    local found, guid = reaper.GetProjExtState(proj, STATE_SECTION, STATE_KEY)
+    guid = (found == 1) and trim(guid or "") or ""
+    if guid == "" and reaper.genGuid then
+        guid = trim(reaper.genGuid() or "")
+        if guid ~= "" then
+            reaper.SetProjExtState(proj, STATE_SECTION, STATE_KEY, guid)
+        end
+    end
+    if guid == "" then
+        -- genGuid unavailable: the saved path is the only stable datum there is.
+        -- An unsaved project then has no identity, and `main` refuses to purge
+        -- with it (deleting the folder of an unknown project is worse).
+        guid = path ~= "" and ("path:" .. path) or ""
+    end
+
+    return {
+        id = guid,
+        name = name ~= "" and name or UNSAVED_NAME,
+        path = path,
+    }
 end
 
--- Removes every OTHER guide file of this track: the pre-V7 per-item ids
--- (`reaper:<GUID>:<take>`), the pre-R10 positional ones and any older copy of
--- the track id itself. A file of another track is left alone.
-local function removeOtherGuidesOfTrack(guideDir, trackGuid, keepPath)
-    local trackId = "reaper:" .. trackGuid
-    local prefix = trackId .. ":"
+-- Reads the two identity fields of an already written guide (the head is enough:
+-- both are written before the notes).
+local function readGuideIdentity(path)
+    local f = io.open(path, "rb")
+    if not f then
+        return nil, nil
+    end
+    local head = f:read(4096) or ""
+    f:close()
+    return head:match('"source_id"%s*:%s*"([^"]*)"'),
+           head:match('"project_id"%s*:%s*"([^"]*)"')
+end
+
+-- Three fields (`reaper:<GUID>:<take>`, and the older
+-- `reaper:<GUID>:<position>:<take>`): one ITEM, never the track. V7 stopped
+-- writing them; V8 (D-409 §4) stops keeping them, because a row per item is a
+-- row that is not the track.
+local function isObsoleteSourceId(id)
+    local rest = id:match("^reaper:(.+)$")
+    if not rest then
+        return false
+    end
+    local _, colons = rest:gsub(":", "")
+    return colons >= 1
+end
+
+local function listGuideFiles(guideDir)
     local names = {}
     local index = 0
     while true do
@@ -92,13 +161,55 @@ local function removeOtherGuidesOfTrack(guideDir, trackGuid, keepPath)
             names[#names + 1] = name
         end
     end
+    return names
+end
+
+-- Deletes every guide of another project and every obsolete id (V8/D-409).
+-- Only `reaper:` files, which are the ones this script owns: `file:` (a .mid
+-- import) and `companion:` JSONs are not touched. Returns the removed count.
+local function purgeForeignGuides(guideDir, projectId)
+    local names = listGuideFiles(guideDir)
+    local removed = 0
+    for i = 1, #names do
+        local full = guideDir .. "\\" .. names[i]
+        local id, project = readGuideIdentity(full)
+        if id and id:match("^reaper:") then
+            local foreign = trim(project or "") ~= projectId
+            if isObsoleteSourceId(id) or foreign then
+                if os.remove(full) then
+                    removed = removed + 1
+                end
+            end
+        end
+    end
+    return removed
+end
+
+local function writeProjectMarker(guideDir, project)
+    local json = string.format(
+        '{\n  "schema": 1,\n  "project_id": "%s",\n  "project_name": "%s",\n' ..
+        '  "project_path": "%s",\n  "updated_utc": "%s"\n}\n',
+        jsonEscape(project.id),
+        jsonEscape(project.name),
+        jsonEscape(project.path),
+        os.date("!%Y-%m-%dT%H:%M:%SZ"))
+    return writeAtomic(guideDir .. "\\project.json", json)
+end
+
+-- Removes every OTHER guide file of this track: the obsolete per-item ids of
+-- the same GUID and any older copy of the track id itself. A file of another
+-- track is left alone (the project purge already dropped the rest).
+local function removeOtherGuidesOfTrack(guideDir, trackGuid, keepPath)
+    local trackId = "reaper:" .. trackGuid
+    local prefix = trackId .. ":"
+    local names = listGuideFiles(guideDir)
 
     -- Collect first: deleting while enumerating can skip the next name.
     local removed = 0
     for i = 1, #names do
         local full = guideDir .. "\\" .. names[i]
         if full:lower() ~= keepPath:lower() then
-            local id = readSourceId(full)
+            local id = readGuideIdentity(full)
             if id and (id == trackId or id:sub(1, #prefix) == prefix) then
                 if os.remove(full) then
                     removed = removed + 1
@@ -179,14 +290,34 @@ local function collectTrackNotes(track)
 end
 
 local function main()
+    local project = projectIdentity()
+
+    local appdata = os.getenv("APPDATA")
+    if not appdata then
+        return { ok = false, error = "APPDATA not set" }
+    end
+    local guideDir = appdata .. "\\TuneX\\guides\\live"
+    reaper.RecursiveCreateDirectory(guideDir, 0)
+
+    -- V8/D-409: identity and purge FIRST, so they happen even when the selected
+    -- track has nothing to send (a project with no guide still gets marked, and
+    -- the guides of the previous project still go).
+    local purged = 0
+    if project.id ~= "" then
+        writeProjectMarker(guideDir, project)
+        purged = purgeForeignGuides(guideDir, project.id)
+    end
+
     local selected = reaper.CountSelectedTracks(0)
     if selected == 0 then
-        return { ok = false, error = "no track selected" }
+        return { ok = false, project = project, purged_files = purged,
+                 error = "no track selected" }
     end
     -- The first selected track: a guide is ONE track.
     local track = reaper.GetSelectedTrack(0, 0)
     if not track then
-        return { ok = false, error = "no track selected" }
+        return { ok = false, project = project, purged_files = purged,
+                 error = "no track selected" }
     end
 
     local trackGuid = reaper.GetTrackGUID(track)
@@ -204,15 +335,23 @@ local function main()
     -- V7/D-406: the id is the track. No take, no item, no position.
     local sourceId = "reaper:" .. trackGuid
 
+    -- V8/D-410: the row order of the layers panel is the DAW's track order.
+    local trackNumber = math.floor(
+        reaper.GetMediaTrackInfo_Value(track, "IP_TRACKNUMBER") + 0.5)
+    if trackNumber < 1 then
+        trackNumber = 0
+    end
+
     local entries, midiItems, mutedItems, mutedNotes = collectTrackNotes(track)
     if midiItems == 0 then
-        return { ok = false,
+        return { ok = false, project = project, purged_files = purged,
                  error = "the selected track has no active MIDI item" }
     end
     if #entries == 0 then
         -- Nothing to write: an empty guide is rejected by TuneX. The previous
         -- file is left alone rather than replaced by an unusable one.
-        return { ok = false, error = string.format(
+        return { ok = false, project = project, purged_files = purged,
+                 error = string.format(
             "the selected track has no unmuted notes (%d MIDI item(s), %d " ..
             "muted item(s), %d muted note(s))", midiItems, mutedItems,
             mutedNotes) }
@@ -229,27 +368,27 @@ local function main()
     local label = trackName ~= "" and trackName or "MIDI"
     -- `track_name` is the ORIGIN track name: it is the role and the owner
     -- bucket of the guide (D-401, D-405), never the track that receives it.
-    -- `take` is kept (empty) only so an old reader finds the field; the id no
-    -- longer carries a take. Additive: old readers ignore what they do not know.
+    -- `project_*` is the identity of the project the guide was measured in
+    -- (V8/D-409) and `track_ordinal` its place in the DAW (V8/D-410). Additive:
+    -- old readers ignore what they do not know.
     local json = string.format(
         '{\n  "schema": 1,\n  "source_id": "%s",\n  "label": "%s",\n' ..
-        '  "track_name": "%s",\n' ..
-        '  "track_id": "%s",\n  "take": "",\n' ..
+        '  "track_name": "%s",\n  "track_id": "%s",\n  "take": "",\n' ..
+        '  "track_ordinal": %d,\n' ..
+        '  "project_id": "%s",\n  "project_name": "%s",\n' ..
+        '  "project_path": "%s",\n' ..
         '  "kind": "reascript",\n  "host": "REAPER",\n' ..
         '  "created_utc": "%s",\n  "notes": [%s]\n}\n',
         jsonEscape(sourceId),
         jsonEscape(label),
         jsonEscape(trackName),
         jsonEscape(trackGuid),
+        trackNumber,
+        jsonEscape(project.id),
+        jsonEscape(project.name),
+        jsonEscape(project.path),
         os.date("!%Y-%m-%dT%H:%M:%SZ"),
         table.concat(parts, ","))
-
-    local appdata = os.getenv("APPDATA")
-    if not appdata then
-        return { ok = false, error = "APPDATA not set" }
-    end
-    local guideDir = appdata .. "\\TuneX\\guides\\live"
-    reaper.RecursiveCreateDirectory(guideDir, 0)
 
     -- One file per TRACK: the name comes from the id, so re-running overwrites
     -- it and a moved or split item never produces a second one.
@@ -257,7 +396,8 @@ local function main()
     local path = guideDir .. "\\guide_" .. slug .. ".json"
     local wok, werr = writeAtomic(path, json)
     if not wok then
-        return { ok = false, error = "write failed: " .. tostring(werr) }
+        return { ok = false, project = project, purged_files = purged,
+                 error = "write failed: " .. tostring(werr) }
     end
 
     local removed = removeOtherGuidesOfTrack(guideDir, trackGuid, path)
@@ -265,10 +405,13 @@ local function main()
     return {
         ok = true,
         path = path,
+        project = project,
+        track_ordinal = trackNumber,
         notes = #entries,
         items = midiItems,
         muted_items = mutedItems,
         muted_skipped = mutedNotes,
+        purged_files = purged,
         removed_files = removed,
         source_id = sourceId,
         label = label,
@@ -280,8 +423,10 @@ end
 local result = main()
 if result.ok then
     reaper.ShowConsoleMsg(string.format(
-        "TuneX guide: %d notes from %d item(s) of the track -> %s\n",
-        result.notes, result.items, result.path))
+        "TuneX guide: %d notes from %d item(s) of the track -> %s\n" ..
+        "  project: %s (%s), track %d\n",
+        result.notes, result.items, result.path,
+        result.project.name, result.project.id, result.track_ordinal))
     if result.muted_items > 0 or result.muted_skipped > 0 then
         reaper.ShowConsoleMsg(string.format(
             "  skipped: %d muted item(s), %d muted note(s)\n",
@@ -289,10 +434,20 @@ if result.ok then
     end
     if result.removed_files > 0 then
         reaper.ShowConsoleMsg(string.format(
-            "  removed %d old per-item guide file(s) of the same track\n",
+            "  removed %d obsolete file(s) of the same track\n",
             result.removed_files))
+    end
+    if result.purged_files > 0 then
+        reaper.ShowConsoleMsg(string.format(
+            "  purged %d guide file(s) of another project\n",
+            result.purged_files))
     end
 else
     reaper.ShowConsoleMsg("TuneX guide: " .. tostring(result.error) .. "\n")
+    if result.project and result.purged_files > 0 then
+        reaper.ShowConsoleMsg(string.format(
+            "  purged %d guide file(s) of another project\n",
+            result.purged_files))
+    end
 end
 return result

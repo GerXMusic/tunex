@@ -94,6 +94,40 @@ bool isTrackLevelReaperSourceId(const juce::String& sourceId)
     return sourceId.indexOfChar(7, ':') < 0;
 }
 
+bool isPerItemReaperSourceId(const juce::String& sourceId)
+{
+    // Three fields, and not the old positional shape (that one is counted
+    // apart). Both are obsolete; this one is the V5/V6 id.
+    if (trackGuidOfReaperSourceId(sourceId).isEmpty())
+        return false;
+    if (isTrackLevelReaperSourceId(sourceId))
+        return false;
+    return !isLegacyReaperSourceId(sourceId);
+}
+
+ProjectInfo readProjectInfo(const juce::File& directory)
+{
+    ProjectInfo info;
+    if (!directory.isDirectory())
+        return info;
+    const auto file = directory.getChildFile("project.json");
+    if (!file.existsAsFile())
+        return info;
+
+    juce::var root;
+    if (juce::JSON::parse(file.loadFileAsString(), root).failed())
+        return info;
+    const auto* object = root.getDynamicObject();
+    if (object == nullptr)
+        return info;
+
+    info.id = object->getProperty("project_id").toString().trim();
+    info.name = object->getProperty("project_name").toString();
+    info.path = object->getProperty("project_path").toString();
+    info.found = info.id.isNotEmpty();
+    return info;
+}
+
 bool isLegacyReaperSourceId(const juce::String& sourceId)
 {
     if (!sourceId.startsWith("reaper:"))
@@ -190,6 +224,7 @@ LiveDirectoryScanner::scan(const juce::File& directory)
         return result;
     }
     result.directoryExists = true;
+    result.project = readProjectInfo(directory);
 
     std::vector<juce::File> files;
     for (const auto& entry :
@@ -248,6 +283,14 @@ LiveDirectoryScanner::scan(const juce::File& directory)
             // A pre-R10 file (position inside the id). Ignored, not deleted:
             // the file is the user's, but it must not become a second guide.
             ++result.ignored;
+            continue;
+        }
+        if (isPerItemReaperSourceId(juce::String(source.id)))
+        {
+            // V8/D-409 §4: the pre-V7 per-item id named one ITEM. V8 no longer
+            // keeps it "so its notes are not lost": the row of a track is its
+            // track-level guide, and the .lua rewrites the file when it runs.
+            ++result.obsolete;
             continue;
         }
 

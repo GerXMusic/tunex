@@ -68,18 +68,18 @@ juce::File freshDirectory(const char* name)
 
 GuideSource leadGuide()
 {
-    return guideWith("reaper:{GLEAD}:Lead", "Lead Lead", "Lead", 6);
+    return guideWith("reaper:{GLEAD}", "Lead Lead", "Lead", 6);
 }
 
 GuideSource principalGuide()
 {
-    return guideWith("reaper:{GPRIN}:Principal", "Principal Principal",
+    return guideWith("reaper:{GPRIN}", "Principal Principal",
                      "Principal", 9);
 }
 
 GuideSource armoniaGuide()
 {
-    return guideWith("reaper:{GARM}:Armonia1", "Armonia1 Armonia1", "Armonia1",
+    return guideWith("reaper:{GARM}", "Armonia1 Armonia1", "Armonia1",
                      4);
 }
 
@@ -100,9 +100,9 @@ void testLiveGoesToItsOriginBucket()
     const auto snapshot = store.publish();
     CHECK(snapshot->guideCount() == 3);
 
-    const int leadIndex = indexOfId(snapshot, "reaper:{GLEAD}:Lead");
-    const int principalIndex = indexOfId(snapshot, "reaper:{GPRIN}:Principal");
-    const int armoniaIndex = indexOfId(snapshot, "reaper:{GARM}:Armonia1");
+    const int leadIndex = indexOfId(snapshot, "reaper:{GLEAD}");
+    const int principalIndex = indexOfId(snapshot, "reaper:{GPRIN}");
+    const int armoniaIndex = indexOfId(snapshot, "reaper:{GARM}");
     CHECK(leadIndex >= 0);
     CHECK(principalIndex >= 0);
     CHECK(armoniaIndex >= 0);
@@ -133,14 +133,14 @@ void testLiveGoesToItsOriginBucket()
     // Borrar una guia ajena se rechaza y no se lleva nada por delante.
     CHECK(!store.removeAt(principalIndex));
     CHECK(store.size() == 3);
-    CHECK(store.findById("reaper:{GPRIN}:Principal") != nullptr);
+    CHECK(store.findById("reaper:{GPRIN}") != nullptr);
 
     // Reconocer otra pista enlazada mueve la marca, no las guias.
     CHECK(store.bindTrack("name:Armonia1"));
     const auto rebound = store.publish();
     CHECK(rebound->guideCount() == 3);
-    CHECK(rebound->canApplyAt(indexOfId(rebound, "reaper:{GARM}:Armonia1")));
-    CHECK(!rebound->canApplyAt(indexOfId(rebound, "reaper:{GLEAD}:Lead")));
+    CHECK(rebound->canApplyAt(indexOfId(rebound, "reaper:{GARM}")));
+    CHECK(!rebound->canApplyAt(indexOfId(rebound, "reaper:{GLEAD}")));
     std::printf("routing: cada guia en su pista, aplicar solo la duena\n");
 }
 
@@ -149,7 +149,7 @@ void testLegacyJsonWithoutTrackNameStaysOnHost()
 {
     DocumentMidiGuideStore store;
     store.bindTrack("name:Lead");
-    const auto legacy = guideWith("reaper:{GOLD}:03-Lead-MIDI", "Lead 03-Lead",
+    const auto legacy = guideWith("reaper:{GOLD}", "Lead 03-Lead",
                                   "", 3);
     CHECK(store.syncLive({legacy}, true));
     const auto snapshot = store.publish();
@@ -220,17 +220,17 @@ void testRemoveTakesTheLiveFile()
 
     // Otra pista: ni se borra del store ni del disco.
     CHECK(!store.removeAt(indexOfId(store.publish(),
-                                    "reaper:{GPRIN}:Principal")));
+                                    "reaper:{GPRIN}")));
     CHECK(principalFile.existsAsFile());
 
     // La propia: se va del store y del disco (si no, el siguiente scan la
     // traia de vuelta).
     CHECK(store.removeAt(indexOfId(store.publish(),
-                                   "reaper:{GLEAD}:Lead")));
+                                   "reaper:{GLEAD}")));
     CHECK(!leadFile.existsAsFile());
     CHECK(principalFile.existsAsFile());
     CHECK(store.size() == 1);
-    CHECK(store.findById("reaper:{GLEAD}:Lead") == nullptr);
+    CHECK(store.findById("reaper:{GLEAD}") == nullptr);
 
     // Y el siguiente scan no la resucita: el archivo ya no esta.
     CHECK(!store.syncLive({principal}, true));
@@ -243,7 +243,7 @@ void testRemoveTakesTheLiveFile()
 void testRemoveLegacyLiveFile()
 {
     const auto liveDirectory = freshDirectory("d2");
-    auto legacy = guideWith("reaper:{GOLD}:03-Lead-MIDI", "Lead 03-Lead", "", 2);
+    auto legacy = guideWith("reaper:{GOLD}", "Lead 03-Lead", "", 2);
     const auto file =
         midiGuideLive::liveFileFor(liveDirectory, juce::String(legacy.id));
     file.replaceWithText("{\"schema\":1}");

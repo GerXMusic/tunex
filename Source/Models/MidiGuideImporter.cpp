@@ -162,6 +162,14 @@ bool MidiGuideImporter::fromJson(const juce::var &json, GuideSource &destination
     // from the label. The origin name is never the owner of the sidecar.
     source.trackName =
         object->getProperty("track_name").toString().toStdString();
+    // V8/D-409: which project the guide was measured in. V8/D-410: its track's
+    // place in the DAW. Both additive: pre-V8 JSON leaves them empty/0.
+    source.projectId =
+        object->getProperty("project_id").toString().toStdString();
+    source.projectName =
+        object->getProperty("project_name").toString().toStdString();
+    source.trackOrdinal =
+        static_cast<int>(object->getProperty("track_ordinal"));
     if (source.kind.empty())
         source.kind = "file";
     if (source.id.empty())

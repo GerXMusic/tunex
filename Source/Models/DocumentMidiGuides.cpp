@@ -227,7 +227,60 @@ DocumentMidiGuideStore::unionEntries() const
         }
     }
 
-    return oneRowPerTrack(std::move(out));
+    return inCurrentProjectAndDawOrder(oneRowPerTrack(std::move(out)));
+}
+
+bool DocumentMidiGuideStore::belongsToLiveProject(const GuideSource& guide,
+                                                  const juce::String& origin) const
+{
+    if (liveProjectId.isEmpty())
+        return true; // no project identity known: filter nothing (D-409)
+    if (!guide.projectId.empty())
+        return juce::String(guide.projectId) == liveProjectId;
+    // No project recorded in the guide. A live guide (origin "live", or a
+    // sidecar entry whose kind says a live source wrote it) is the stale file
+    // of a project the .lua ran in before V8, and the author's rule is that old
+    // guides are of no use; an explicit .mid import is the user's action and
+    // stays.
+    const bool liveManaged =
+        origin == "live" ||
+        (origin == "document" &&
+         (guide.kind == "reascript" || guide.kind == "companion"));
+    return !liveManaged;
+}
+
+std::vector<DocumentMidiGuideStore::UnionEntry>
+DocumentMidiGuideStore::inCurrentProjectAndDawOrder(
+    std::vector<UnionEntry> out) const
+{
+    if (!liveProjectId.isEmpty())
+    {
+        std::vector<UnionEntry> kept;
+        kept.reserve(out.size());
+        for (auto& united : out)
+            if (belongsToLiveProject(*united.entry->guide, united.entry->origin))
+                kept.push_back(united);
+        out.swap(kept);
+    }
+
+    // V8/D-410: the rows follow the DAW, top of the project first. The ordinal
+    // comes from the .lua (`track_ordinal`); a guide with no ordinal (a .mid
+    // import, a pre-V8 JSON) has no place in the DAW and goes after the ones
+    // that do, keeping the stable order it already had.
+    std::stable_sort(out.begin(), out.end(),
+                     [](const UnionEntry& a, const UnionEntry& b)
+                     {
+                         const int left = a.entry->guide->trackOrdinal;
+                         const int right = b.entry->guide->trackOrdinal;
+                         const bool leftKnown = left > 0;
+                         const bool rightKnown = right > 0;
+                         if (leftKnown != rightKnown)
+                             return leftKnown;
+                         if (leftKnown && left != right)
+                             return left < right;
+                         return false;
+                     });
+    return out;
 }
 
 std::vector<DocumentMidiGuideStore::UnionEntry>
@@ -237,9 +290,11 @@ DocumentMidiGuideStore::oneRowPerTrack(std::vector<UnionEntry> out) const
     // stable identity of the source track and keep, per group:
     //  - the highest origin precedence (companion > reaper > file), and
     //  - inside that origin, the TRACK-level id over any pre-V7 per-item id.
-    // When no track-level id exists the per-item guides all stay: they are the
-    // pre-V7 world (the script was not re-run), and hiding one would silently
-    // drop its notes.
+    // V8/D-409 §4: a per-item id is no longer a fallback "so its notes are not
+    // lost". It named one item of a track whose guide is the track-level one;
+    // the row of a track is its track guide, and the .lua rewrites the file
+    // when it runs. So a per-item guide is never published, with or without a
+    // track-level sibling.
     struct Group
     {
         int bestRank = 0;
@@ -273,6 +328,8 @@ DocumentMidiGuideStore::oneRowPerTrack(std::vector<UnionEntry> out) const
     for (std::size_t i = 0; i < out.size(); ++i)
     {
         const auto& guide = *out[i].entry->guide;
+        if (isPerItemReaperId(juce::String(guide.id)))
+            continue; // V8/D-409 §4: an item is never a row
         const auto identity = trackGroupKeyFor(guide);
         if (identity.isEmpty())
         {
@@ -855,16 +912,18 @@ const DocumentMidiGuidesPtr& DocumentMidiGuideStore::publish()
     // `Armonia1` came out with the same colour); an order gives the first eight
     // distinct tracks eight distinct colours and is still deterministic for a
     // given set of sources. Two takes of one track share the identity and the
-    // colour.
+    // colour. V8/D-410: the order is the ROW order (the DAW's), so the palette
+    // runs down the list instead of following the lexicographic identity.
     std::map<juce::String, int> rankByIdentity;
     {
-        std::set<juce::String> identities;
-        for (const auto& united : unionList)
-            identities.insert(
-                midiGuideSource::identityFor(*united.entry->guide));
         int rank = 0;
-        for (const auto& identity : identities)
-            rankByIdentity.emplace(identity, rank++);
+        for (const auto& united : unionList)
+        {
+            const auto identity =
+                midiGuideSource::identityFor(*united.entry->guide);
+            if (rankByIdentity.emplace(identity, rank).second)
+                ++rank;
+        }
     }
 
     next->guides.reserve(unionList.size());
@@ -890,6 +949,8 @@ const DocumentMidiGuidesPtr& DocumentMidiGuideStore::publish()
         ref.visible = entry.guide->visible;
         ref.order = order++;
         ref.host = united.host;
+        ref.projectId = juce::String(entry.guide->projectId);
+        ref.trackOrdinal = entry.guide->trackOrdinal;
         next->totalNotes += ref.notes; // unique refs: no double counting
         next->guides.push_back(std::move(ref));
     }

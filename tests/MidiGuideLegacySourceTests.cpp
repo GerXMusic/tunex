@@ -114,8 +114,8 @@ void testOldSidecarDefaultsAreCompatible()
     file.replaceWithText(
         juce::String("{\"format\": 1, \"projectKey\": \"") + documentKey +
         "\", \"trackKey\": \"" + trackKey +
-        "\", \"guides\": [{\"id\": \"reaper:{G}:03-Lead-MIDI\", "
-        "\"label\": \"Lead 03-Lead-MIDI\", \"kind\": \"reascript\", "
+        "\", \"guides\": [{\"id\": \"reaper:{G}\", "
+        "\"label\": \"Lead\", \"kind\": \"reascript\", "
         "\"importedAt\": \"2026-11-27T13:38:01Z\", "
         "\"notes\": [[0.0, 1.0, 60, 0.8], [1.0, 2.0, 62, 0.8]]}]}");
 

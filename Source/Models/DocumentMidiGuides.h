@@ -44,10 +44,16 @@ class MidiGuidePersistence;
  *
  * ONE GUIDE PER TRACK (V7, D-406). The source is the TRACK, not the item: the
  * ReaScript folds every MIDI item of the track into one `reaper:<GUID>` file.
- * A pre-V7 per-item id (`reaper:<GUID>:<take>`) is still read, but it is
- * retired as soon as the track-level guide of the same GUID exists (syncLive),
- * and unionEntries() never publishes two rows for one source track. Two
- * ORIGINS of the same track are one row too: companion > reaper > file.
+ * A pre-V7 per-item id (`reaper:<GUID>:<take>`) is no longer published at all
+ * (V8, D-409 §4): it named an item, and the row of a track is its track guide.
+ * Union entries are also per source track: two ORIGINS of the same track are
+ * one row (companion > reaper > file).
+ *
+ * ONE PROJECT (V8, D-409). A guide belongs to the project it was measured in.
+ * The ReaScript stamps `project_id` on every live JSON and writes the identity
+ * of the open project to `guides/live/project.json`; while that identity is
+ * known, only its guides are published (see setLiveProject). Order (D-410): the
+ * rows follow the DAW, the source track's `track_ordinal` first.
  */
 struct DocumentMidiGuideRef
 {
@@ -76,6 +82,11 @@ struct DocumentMidiGuideRef
     bool visible = true;
     int order = 0;
     bool host = false; // owner is the bound track: this ref may be applied
+    // V8/D-409-D-410: the project the guide belongs to and the source track's
+    // place in the DAW (0 = unknown). The store already filtered and ordered by
+    // them; they are published so a test can read what was decided.
+    juce::String projectId;
+    int trackOrdinal = 0;
 };
 
 struct DocumentMidiGuides
@@ -179,6 +190,24 @@ public:
     void setLiveDirectory(const juce::File& directory) {
         liveDirectory = directory;
     }
+
+    // V8/D-409: identity of the project the live folder belongs to, as the
+    // ReaScript wrote it (`project.json`). While it is known, a guide that a
+    // live source brought for ANOTHER project is not published, cannot be
+    // applied and does not count for a row; a pre-V8 live guide (no project) is
+    // treated the same way, because "old guides are of no use" (author,
+    // 2026-11-29). An explicit .mid import has no project either and is kept:
+    // it was a user action, not a stale file. An EMPTY id means "no identity
+    // known" (no .lua has run here since V8) and filters nothing, so a project
+    // whose script was never re-run keeps the behaviour it had.
+    void setLiveProject(const juce::String& projectIdIn) {
+        if (projectIdIn == liveProjectId)
+            return;
+        liveProjectId = projectIdIn;
+        markDirty();
+        publish();
+    }
+    const juce::String& getLiveProject() const { return liveProjectId; }
 
     // Per-source visibility (D-401 §6): view state, settable on any row, so it
     // is written to every bucket that carries the guide. Returns true when a
@@ -286,6 +315,12 @@ private:
     // V7/D-406: the per-source-track filter applied to the union (one row per
     // track, highest origin precedence, track-level id over per-item id).
     std::vector<UnionEntry> oneRowPerTrack(std::vector<UnionEntry> out) const;
+    // V8/D-409-D-410: the project filter (only the open project's guides) and
+    // the DAW row order (the source track's ordinal, top of the project first).
+    std::vector<UnionEntry>
+    inCurrentProjectAndDawOrder(std::vector<UnionEntry> out) const;
+    bool belongsToLiveProject(const GuideSource& guide,
+                              const juce::String& origin) const;
     // One live guide's owner bucket: its origin track when known, the host's
     // when the JSON has no `track_name` (D-405 §2).
     juce::String ownerKeyFor(const GuideSource& guide) const;
@@ -319,6 +354,7 @@ private:
 
     MidiGuidePersistence* persistence = nullptr;
     juce::String documentKey;
+    juce::String liveProjectId; // V8/D-409: project the live folder belongs to
     juce::String persistenceWarning;
     juce::File liveDirectory; // guides/live, for removeAt (D-405 §4)
     std::vector<std::string> prunedLiveIds; // last scan's mis-routed copies
