@@ -324,6 +324,11 @@ private:
   void notifyAudioModificationContentChanged(bool notifyHost);
   bool restoreProjectStateToDocument(const void *data, size_t sizeInBytes);
   bool serializeDocumentProjectState(juce::MemoryBlock &destData) const;
+  // V9/D-411: the guide store of this document belongs to the project. This
+  // marks it as document-owned (the ARA archive is the read source, the live
+  // folder a delivery channel) and stamps the moment the document opened, so a
+  // stale live folder of the previous project is not mistaken for a delivery.
+  void beginMidiGuideDocument();
   void restoreAraRegionProjectOrPend(const juce::String &regionKey,
                                      const void *data, size_t sizeInBytes);
   void flushPendingAraRegionProjects();
@@ -368,6 +373,7 @@ private:
   // its key is derived from.
   MidiGuidePersistence midiGuideFile;
   bool midiGuideFileBound = false;
+  bool midiGuideDocumentBegun = false; // V9/D-411: document-owned guide store
   juce::String midiGuideDocumentKey;
   std::function<bool(juce::MemoryBlock &)> serializeProjectStateCallback;
   std::function<bool(const void *, size_t)> restoreProjectStateCallback;

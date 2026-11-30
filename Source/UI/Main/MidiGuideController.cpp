@@ -222,7 +222,8 @@ void MidiGuideController::syncLiveMidiGuides()
   // (old guides are of no use, author's rule 2026-11-29) and an empty identity
   // filters nothing.
   owner.midiGuideStore->setLiveProject(scan.project.found ? scan.project.id
-                                                          : juce::String());
+                                                          : juce::String(),
+                                       scan.project.modifiedTimeMs);
 
   // R5b/D-356: the live files feed the DOCUMENT store. Before this, the sync
   // wrote into the active item's Project, so with item 2 selected it produced

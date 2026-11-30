@@ -4,6 +4,7 @@
 #include "MidiGuidePersistence.h"
 
 #include "../Utils/Core/PlatformPaths.h"
+#include "MidiGuideJson.h"
 #include "TrackIdentity.h"
 
 #include <algorithm>
@@ -11,67 +12,6 @@
 
 namespace
 {
-// 17 significant digits round-trip every finite double, and the JSON parser
-// JUCE uses (`readDoubleValue`, 17+1 digits) reads them back exactly. Same
-// number of digits as ProjectSerializer's own precision budget, so a guide
-// written here and one written by the host archive agree bit for bit.
-juce::String number(double value) { return juce::String(value, 17); }
-
-juce::String quoted(const juce::String &text)
-{
-    return juce::JSON::toString(juce::var(text), true);
-}
-
-juce::String guideJson(const GuideSource &guide)
-{
-    juce::String out;
-    out << "    {\n";
-    out << "      \"id\": " << quoted(juce::String(guide.id)) << ",\n";
-    out << "      \"label\": " << quoted(juce::String(guide.label)) << ",\n";
-    out << "      \"kind\": " << quoted(juce::String(guide.kind)) << ",\n";
-    out << "      \"importedAt\": " << quoted(juce::String(guide.importedAt))
-        << ",\n";
-    // V2/D-401: additive entry fields. Old files have neither, and the reader
-    // defaults to "" (role from the label) and visible=true.
-    out << "      \"trackName\": " << quoted(juce::String(guide.trackName))
-        << ",\n";
-    out << "      \"visible\": " << (guide.visible ? "true" : "false")
-        << ",\n";
-    // V8/D-409-D-410: additive entry fields. Old sidecars have none, and the
-    // reader defaults to "" / 0 (an unknown project and an unknown ordinal).
-    out << "      \"projectId\": " << quoted(juce::String(guide.projectId))
-        << ",\n";
-    out << "      \"projectName\": " << quoted(juce::String(guide.projectName))
-        << ",\n";
-    out << "      \"trackOrdinal\": " << guide.trackOrdinal << ",\n";
-    out << "      \"notes\": [";
-    for (std::size_t i = 0; i < guide.notes.size(); ++i)
-    {
-        const auto &note = guide.notes[i];
-        out << (i == 0 ? "\n" : ",\n");
-        out << "        [" << number(note.startQuarter) << ", "
-            << number(note.endQuarter) << ", "
-            << number(static_cast<double>(note.pitch)) << ", "
-            << number(static_cast<double>(note.velocity)) << "]";
-    }
-    if (!guide.notes.empty())
-        out << "\n      ";
-    out << "]\n";
-    out << "    }";
-    return out;
-}
-
-bool notesAreFinite(const GuideSource &guide)
-{
-    for (const auto &note : guide.notes)
-        if (!juce::juce_isfinite(note.startQuarter) ||
-            !juce::juce_isfinite(note.endQuarter) ||
-            !juce::juce_isfinite(static_cast<double>(note.pitch)) ||
-            !juce::juce_isfinite(static_cast<double>(note.velocity)))
-            return false;
-    return true;
-}
-
 // FNV-1a 64, the same hash the ARA diagnostics use (AraDiagnostics.h). This
 // JUCE copy carries no crypto module, and a 64-bit hash is ample for the
 // handful of guide files one user has: it only has to name a file, the keys
@@ -142,76 +82,12 @@ ParsedGuideFile parseGuideFile(const juce::File &file)
     parsed.guides.reserve(static_cast<std::size_t>(guides->size()));
     for (const auto &guideVar : *guides)
     {
-        if (!guideVar.isObject())
-        {
-            parsed.why = "guide is not an object";
-            return parsed;
-        }
-        auto *guideObj = guideVar.getDynamicObject();
-        if (guideObj == nullptr)
-        {
-            parsed.why = "guide is not an object";
-            return parsed;
-        }
-
         GuideSource guide;
-        guide.id = guideObj->getProperty("id").toString().toStdString();
-        guide.label = guideObj->getProperty("label").toString().toStdString();
-        guide.kind = guideObj->getProperty("kind").toString().toStdString();
-        guide.importedAt =
-            guideObj->getProperty("importedAt").toString().toStdString();
-        // V2/D-401: additive; absent in older sidecars (visible defaults true).
-        guide.trackName =
-            guideObj->getProperty("trackName").toString().toStdString();
-        // V8/D-409-D-410: additive; absent in older sidecars ("" / 0).
-        guide.projectId =
-            guideObj->getProperty("projectId").toString().toStdString();
-        guide.projectName =
-            guideObj->getProperty("projectName").toString().toStdString();
-        guide.trackOrdinal =
-            static_cast<int>(guideObj->getProperty("trackOrdinal"));
-        const auto visibleVar = guideObj->getProperty("visible");
-        guide.visible = visibleVar.isVoid() ? true : static_cast<bool>(visibleVar);
-        if (guide.id.empty())
-        {
-            parsed.why = "guide without id";
+        juce::String ownerTrackKey;
+        juce::String origin;
+        if (!midiGuideJson::parseGuideEntry(guideVar, guide, ownerTrackKey,
+                                            origin, parsed.why))
             return parsed;
-        }
-
-        auto *notes = guideObj->getProperty("notes").getArray();
-        if (notes == nullptr)
-        {
-            parsed.why = "guide without notes";
-            return parsed;
-        }
-
-        guide.notes.reserve(static_cast<std::size_t>(notes->size()));
-        for (const auto &entryVar : *notes)
-        {
-            auto *values = entryVar.getArray();
-            if (values == nullptr || values->size() < 3)
-            {
-                parsed.why = "malformed note";
-                return parsed;
-            }
-            GuideNote note;
-            note.startQuarter = static_cast<double>((*values)[0]);
-            note.endQuarter = static_cast<double>((*values)[1]);
-            note.pitch = static_cast<float>(
-                static_cast<double>((*values)[2]));
-            note.velocity =
-                values->size() > 3
-                    ? static_cast<float>(static_cast<double>((*values)[3]))
-                    : 0.0f;
-            if (!juce::juce_isfinite(note.startQuarter) ||
-                !juce::juce_isfinite(note.endQuarter) ||
-                !juce::juce_isfinite(static_cast<double>(note.pitch)))
-            {
-                parsed.why = "non-finite note";
-                return parsed;
-            }
-            guide.notes.push_back(note);
-        }
         parsed.guides.push_back(std::move(guide));
     }
 
@@ -394,7 +270,7 @@ bool MidiGuidePersistence::writeGuides(const juce::String &documentViewKey,
     }
 
     for (const auto &guide : guides)
-        if (!notesAreFinite(guide))
+        if (!midiGuideJson::notesAreFinite(guide))
         {
             if (error != nullptr)
                 *error = "MIDI guide sidecar: non-finite note, not written";
@@ -406,13 +282,13 @@ bool MidiGuidePersistence::writeGuides(const juce::String &documentViewKey,
     json << "  \"format\": " << midiGuideDisk::kFormatVersion << ",\n";
     // Informational only (D-370): which view of the document wrote the file
     // last. load() never rejects a file because of it.
-    json << "  \"projectKey\": " << quoted(documentViewKey) << ",\n";
-    json << "  \"trackKey\": " << quoted(trackKey) << ",\n";
+    json << "  \"projectKey\": " << midiGuideJson::quoted(documentViewKey) << ",\n";
+    json << "  \"trackKey\": " << midiGuideJson::quoted(trackKey) << ",\n";
     json << "  \"guides\": [";
     for (std::size_t i = 0; i < guides.size(); ++i)
     {
         json << (i == 0 ? "\n" : ",\n");
-        json << guideJson(guides[i]);
+        json << midiGuideJson::guideEntry(guides[i]);
     }
     if (!guides.empty())
         json << "\n  ";

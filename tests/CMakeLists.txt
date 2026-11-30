@@ -345,6 +345,15 @@ target_link_libraries(MidiGuideLegacySourceTests PRIVATE pitchnet_core)
 target_compile_features(MidiGuideLegacySourceTests PRIVATE cxx_std_17)
 add_test(NAME MidiGuideLegacySourceTests COMMAND MidiGuideLegacySourceTests)
 
+# V9 (multi-guia, D-411): las guias viajan DENTRO del proyecto (seccion del
+# archivo ARA). Ida y vuelta exacta, aislamiento A/B, migracion solo desde una
+# entrega fresca del .lua, guia guardada sobre live de la misma pista y una fila
+# por pista. Sin UI.
+add_executable(MidiGuideDocumentStateTests MidiGuideDocumentStateTests.cpp)
+target_link_libraries(MidiGuideDocumentStateTests PRIVATE pitchnet_core)
+target_compile_features(MidiGuideDocumentStateTests PRIVATE cxx_std_17)
+add_test(NAME MidiGuideDocumentStateTests COMMAND MidiGuideDocumentStateTests)
+
 # V3 (multi-guia, D-403): capas del canvas (painted == in_view por fuente,
 # color, oculta, orden del activo, cap de 8) y filas del panel (rol/color/ojo,
 # aplicar solo en la duena y con motivo).

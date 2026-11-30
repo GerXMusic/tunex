@@ -200,14 +200,46 @@ public:
     // it was a user action, not a stale file. An EMPTY id means "no identity
     // known" (no .lua has run here since V8) and filters nothing, so a project
     // whose script was never re-run keeps the behaviour it had.
-    void setLiveProject(const juce::String& projectIdIn) {
-        if (projectIdIn == liveProjectId)
+    //
+    // V9/D-411: `modifiedAtMs` is the project.json file time. A live folder
+    // written AFTER this document opened was written by a .lua run in the open
+    // project (the script reads EnumProjects(-1)), so its guides are a delivery
+    // for THIS document. A folder older than the document is the last project's
+    // and is not published. 0 = no marker to compare (no project.json).
+    void setLiveProject(const juce::String& projectIdIn,
+                        juce::int64 modifiedAtMs = 0) {
+        if (projectIdIn == liveProjectId && modifiedAtMs == liveDeliveryMs)
             return;
         liveProjectId = projectIdIn;
+        liveDeliveryMs = modifiedAtMs;
         markDirty();
         publish();
     }
     const juce::String& getLiveProject() const { return liveProjectId; }
+
+    // --- Document state: the guides live in the project (V9, D-411) --------
+    // The ARA archive section (doStore/doRestoreObjectsToStream) is what the
+    // host saves with the .rpp. When a document controller owns this store it
+    // turns these on: the document's own state is the only read source and the
+    // live folder is a delivery channel (see setLiveProject).
+    void setDocumentTruthOnly(bool enabled) { documentTruthOnly = enabled; }
+    bool isDocumentTruthOnly() const { return documentTruthOnly; }
+    void setDocumentOpenedAt(juce::int64 ms) { documentOpenedAtMs = ms; }
+    juce::int64 getDocumentOpenedAt() const { return documentOpenedAtMs; }
+
+    // Replaces every bucket with the archive's state. `text` empty (or an
+    // archive without a guide section, or one that does not parse) leaves the
+    // store empty but REMEMBERED: "this project was opened and has no guides",
+    // which is what stops the next live scan from adopting another project's
+    // folder. Never merges with what memory held.
+    void restoreDocumentState(const juce::String& text);
+    // The archive section to write. Always a valid blob, empty list included:
+    // an explicit empty list is a saved project without guides.
+    juce::String serializeDocumentState() const;
+    bool hasDocumentState() const { return documentStateRestored; }
+    const juce::String& getDocumentProjectId() const {
+        return documentProjectId;
+    }
 
     // Per-source visibility (D-401 §6): view state, settable on any row, so it
     // is written to every bucket that carries the guide. Returns true when a
@@ -321,6 +353,14 @@ private:
     inCurrentProjectAndDawOrder(std::vector<UnionEntry> out) const;
     bool belongsToLiveProject(const GuideSource& guide,
                               const juce::String& origin) const;
+    // V9/D-411: may a live guide enter the document? Freshness of the live
+    // folder against the moment this document opened, or the same project the
+    // document already stores. Non-live entries are not asked.
+    bool liveGuideMayEnter(const GuideSource& guide) const;
+    // The document already has a row for that source track (another id): the
+    // stored guide is the row and a live of the same track never adds a second.
+    bool trackHasStoredRow(const juce::String& trackIdentity,
+                           const std::string& exceptId) const;
     // One live guide's owner bucket: its origin track when known, the host's
     // when the JSON has no `track_name` (D-405 §2).
     juce::String ownerKeyFor(const GuideSource& guide) const;
@@ -355,6 +395,11 @@ private:
     MidiGuidePersistence* persistence = nullptr;
     juce::String documentKey;
     juce::String liveProjectId; // V8/D-409: project the live folder belongs to
+    juce::int64 liveDeliveryMs = 0; // V9/D-411: project.json file time
+    bool documentTruthOnly = false; // V9/D-411: document controller owns it
+    bool documentStateRestored = false; // V9/D-411: archive section seen
+    juce::String documentProjectId;     // project id stored with the guides
+    juce::int64 documentOpenedAtMs = 0; // wall clock at open (freshness)
     juce::String persistenceWarning;
     juce::File liveDirectory; // guides/live, for removeAt (D-405 §4)
     std::vector<std::string> prunedLiveIds; // last scan's mis-routed copies

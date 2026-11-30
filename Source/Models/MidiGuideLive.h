@@ -96,6 +96,10 @@ struct ProjectInfo
     juce::String id;
     juce::String name;
     juce::String path;
+    // V9/D-411: project.json's file time. Compared with the moment the
+    // document opened to tell a fresh delivery (the .lua just ran in the open
+    // project) from the previous project's folder. 0 = no marker file.
+    juce::int64 modifiedTimeMs = 0;
 };
 
 ProjectInfo readProjectInfo(const juce::File& directory);

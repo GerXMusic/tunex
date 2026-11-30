@@ -125,6 +125,9 @@ ProjectInfo readProjectInfo(const juce::File& directory)
     info.name = object->getProperty("project_name").toString();
     info.path = object->getProperty("project_path").toString();
     info.found = info.id.isNotEmpty();
+    // V9/D-411: read even when the id is empty: the file's AGE is the
+    // freshness signal (a .lua run after this document opened).
+    info.modifiedTimeMs = file.getLastModificationTime().toMilliseconds();
     return info;
 }
 

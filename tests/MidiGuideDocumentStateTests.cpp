@@ -1,0 +1,365 @@
+// TuneX - Copyright (C) 2026 Keinoaza
+// Part of TuneX, a modified version of PitchNet. Licensed under the GNU
+// Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
+//
+// V9 (guia MIDI, D-411): las guias se guardan DENTRO del proyecto.
+//
+// El documento ARA es lo que el host guarda con el .rpp. Alli viaja el estado
+// de las guias, y `guides\live` queda como canal de entrega del .lua, no como
+// almacen. Aqui se mide, sin host ARA:
+//  (a) ida y vuelta: el blob que se guarda vuelve con las mismas filas, pistas,
+//      ordinales, visibilidad, rol, color y notas exactas (bit a bit);
+//  (b) aislamiento A/B: restaurar A no trae B, y abrir B sin guias no adopta la
+//      carpeta live de A;
+//  (c) migracion: un documento vacio adopta una entrega fresca del .lua, una
+//      sola vez (un marcador viejo ya no entra);
+//  (d) la guia guardada gana a un live de la MISMA pista (sin fila duplicada);
+//  (e) una fila por pista y precedencia companion > reaper > file;
+//  (f) un proyecto guardado sin guias (lista vacia) no adopta live ajeno;
+//  (g) el formato se rechaza entero cuando no es su version.
+#include "TestAssert.h"
+
+#include "../Source/Models/Project.h" // pulls JuceHeader first
+#include "../Source/Models/DocumentMidiGuides.h"
+#include "../Source/Models/MidiGuideDocumentState.h"
+
+#include <cstdio>
+#include <string>
+#include <vector>
+
+namespace
+{
+constexpr int kLeadNotes = 111;
+constexpr const char* kProjectA = "{PROJ-A}";
+constexpr const char* kProjectB = "{PROJ-B}";
+
+// Una guia con forma de live real: el id es la pista (reaper:<GUID>) y la nota
+// lleva fracciones, para que la ida y vuelta se mida exacta.
+GuideSource makeGuide(const std::string& id, const std::string& trackName,
+                      int ordinal, const std::string& projectId, int notes)
+{
+    GuideSource guide;
+    guide.id = id;
+    guide.label = trackName;
+    guide.kind = id.rfind("companion:", 0) == 0 ? "companion" : "reascript";
+    guide.importedAt = "2026-11-30T10:00:00Z";
+    guide.trackName = trackName;
+    guide.projectId = projectId;
+    guide.projectName = projectId == kProjectA ? "A" : "B";
+    guide.trackOrdinal = ordinal;
+    guide.visible = true;
+    const double span = 150.7 - 31.3;
+    guide.notes.reserve(static_cast<std::size_t>(notes));
+    for (int i = 0; i < notes; ++i)
+    {
+        GuideNote note;
+        note.startQuarter =
+            31.3 + span * static_cast<double>(i) / static_cast<double>(notes);
+        note.endQuarter = note.startQuarter + 0.7123456789;
+        note.pitch = 53.25f + static_cast<float>(i % 22) * 0.5f;
+        note.velocity = 0.8f;
+        guide.notes.push_back(note);
+    }
+    return guide;
+}
+
+// Dos pistas de A, publicadas al reves de su orden en el DAW: la fila debe
+// salir ordenada por ordinal (D-410) y el color/rol viajan con la pista.
+std::vector<GuideSource> projectAGuides()
+{
+    return {
+        makeGuide("reaper:{LEAD-A}", "Lead", 2, kProjectA, kLeadNotes),
+        makeGuide("reaper:{HARM-A}", "Harm", 1, kProjectA, 40),
+    };
+}
+
+std::vector<GuideSource> projectBGuides()
+{
+    return {makeGuide("reaper:{LEAD-B}", "Lead", 1, kProjectB, 17)};
+}
+
+// Comprueba fila a fila lo que se publica: id, pista, origen, rol, color,
+// visibilidad, ordinal y notas. Es la igualdad que pide G-V9 ("mismas filas y
+// notas"), no solo el tamano.
+bool samePublishedRows(const DocumentMidiGuidesPtr& a,
+                       const DocumentMidiGuidesPtr& b)
+{
+    if (a == nullptr || b == nullptr)
+        return a == b;
+    if (a->guideCount() != b->guideCount())
+        return false;
+    for (int i = 0; i < a->guideCount(); ++i)
+    {
+        const auto& left = a->guides[static_cast<std::size_t>(i)];
+        const auto& right = b->guides[static_cast<std::size_t>(i)];
+        if (left.id != right.id || left.label != right.label ||
+            left.sourceOrigin != right.sourceOrigin ||
+            left.trackKey != right.trackKey ||
+            left.trackName != right.trackName || left.role != right.role ||
+            left.colour != right.colour || left.visible != right.visible ||
+            left.order != right.order || left.projectId != right.projectId ||
+            left.trackOrdinal != right.trackOrdinal ||
+            left.host != right.host || left.notes != right.notes)
+            return false;
+        const auto* guideA = a->guideAt(i);
+        const auto* guideB = b->guideAt(i);
+        if (guideA == nullptr || guideB == nullptr ||
+            guideA->notes.size() != guideB->notes.size())
+            return false;
+        for (std::size_t n = 0; n < guideA->notes.size(); ++n)
+        {
+            // Exacto: el render no puede derivar unas muestras por reabrir.
+            if (guideA->notes[n].startQuarter != guideB->notes[n].startQuarter ||
+                guideA->notes[n].endQuarter != guideB->notes[n].endQuarter ||
+                guideA->notes[n].pitch != guideB->notes[n].pitch ||
+                guideA->notes[n].velocity != guideB->notes[n].velocity)
+                return false;
+        }
+    }
+    return true;
+}
+
+// Store de un documento, como lo deja el controlador ARA: dueno del documento,
+// momento de apertura y carpeta live con su marca.
+void openDocument(DocumentMidiGuideStore& store, juce::int64 openedAtMs)
+{
+    store.setDocumentTruthOnly(true);
+    store.setDocumentOpenedAt(openedAtMs);
+}
+
+// Publica A en un store y devuelve su blob, como haria doStoreObjectsToStream.
+juce::String storeProjectA(DocumentMidiGuideStore& store)
+{
+    openDocument(store, 1000);
+    store.bindTrack("name:Lead");
+    store.setLiveProject(kProjectA, 2000); // entrega fresca
+    CHECK(store.syncLive(projectAGuides(), true));
+    const auto snapshot = store.publish();
+    CHECK(snapshot->guideCount() == 2);
+    // Orden del DAW: Harm (1) antes que Lead (2).
+    CHECK(snapshot->guides[0].trackName == "Harm");
+    CHECK(snapshot->guides[1].trackName == "Lead");
+    CHECK(snapshot->guides[1].host);
+    CHECK(!snapshot->guides[0].host);
+    return store.serializeDocumentState();
+}
+
+// (a) Ida y vuelta exacta del estado guardado en el proyecto.
+void testRoundTripKeepsRowsAndNotes()
+{
+    DocumentMidiGuideStore original;
+    const auto blob = storeProjectA(original);
+    CHECK(blob.contains("\"format\": 2"));
+    CHECK(blob.contains("\"projectId\": \"{PROJ-A}\""));
+    CHECK(blob.contains("\"trackKey\": \"name:Lead\""));
+
+    DocumentMidiGuideStore reopened;
+    openDocument(reopened, 5000);
+    reopened.restoreDocumentState(blob);
+    CHECK(reopened.hasDocumentState());
+    CHECK(reopened.getDocumentProjectId() == kProjectA);
+    reopened.bindTrack("name:Lead");
+
+    const auto before = original.publish();
+    const auto after = reopened.publish();
+    CHECK(after->guideCount() == before->guideCount());
+    CHECK(samePublishedRows(before, after));
+
+    // Guardar otra vez el estado restaurado y volver a restaurarlo: el archivo
+    // es estable (segunda ida y vuelta identica), sin duplicar filas.
+    const auto blob2 = reopened.serializeDocumentState();
+    DocumentMidiGuideStore again;
+    openDocument(again, 8000);
+    again.restoreDocumentState(blob2);
+    again.bindTrack("name:Lead");
+    CHECK(samePublishedRows(after, again.publish()));
+    CHECK(again.serializeDocumentState() == blob2);
+}
+
+// (b) Aislamiento A/B: el estado de A no trae B, y abrir B (sin guias) no
+// adopta la carpeta live de A aunque siga en disco.
+void testProjectsDoNotLeak()
+{
+    DocumentMidiGuideStore a;
+    const auto blobA = storeProjectA(a);
+
+    DocumentMidiGuideStore b;
+    openDocument(b, 9000);
+    b.restoreDocumentState({}); // B: el proyecto abierto no tiene guias
+    b.bindTrack("name:Lead");
+    // La carpeta live sigue siendo la de A, y project.json es anterior a la
+    // apertura de B: es la del proyecto anterior, no una entrega para B.
+    b.setLiveProject(kProjectA, 3000);
+    CHECK(!b.syncLive(projectAGuides(), true));
+    CHECK(b.publish()->guideCount() == 0);
+
+    // Y restaurar A en B no es posible: el blob es el de A, se aplica tal cual.
+    DocumentMidiGuideStore c;
+    openDocument(c, 12000);
+    c.restoreDocumentState(blobA);
+    c.bindTrack("name:Lead");
+    const auto rows = c.publish();
+    CHECK(rows->guideCount() == 2);
+    CHECK(rows->guides[0].projectId == kProjectA);
+    for (const auto& ref : rows->guides)
+        CHECK(ref.projectId != kProjectB);
+}
+
+// (c) Migracion / entrega: un documento vacio adopta una entrega FRESCA del
+// .lua; el marcador viejo (otra sesion, otro proyecto) no entra.
+void testMigrationOnlyFromAFreshDelivery()
+{
+    DocumentMidiGuideStore fresh;
+    openDocument(fresh, 1000);
+    fresh.bindTrack("name:Lead");
+    fresh.setLiveProject(kProjectA, 2500); // el .lua corrio despues de abrir
+    CHECK(fresh.syncLive(projectAGuides(), true));
+    CHECK(fresh.publish()->guideCount() == 2);
+
+    // Reabrir sin guardar: project.json ya es anterior a la apertura; no hay
+    // estado en el proyecto, asi que no se adopta nada.
+    DocumentMidiGuideStore reopened;
+    openDocument(reopened, 6000);
+    reopened.restoreDocumentState({});
+    reopened.bindTrack("name:Lead");
+    reopened.setLiveProject(kProjectA, 2500);
+    CHECK(!reopened.syncLive(projectAGuides(), true));
+    CHECK(reopened.publish()->guideCount() == 0);
+
+    // Si el usuario vuelve a correr el .lua, la entrega es fresca y entra.
+    reopened.setLiveProject(kProjectA, 7000);
+    CHECK(reopened.syncLive(projectAGuides(), true));
+    CHECK(reopened.publish()->guideCount() == 2);
+}
+
+// (d) La guia guardada es la fila de su pista: un live de la misma pista con
+// otro id (una build vieja, otro fichero) no la sustituye ni anade fila.
+void testStoredGuideWinsOverLiveOfSameTrack()
+{
+    DocumentMidiGuideStore a;
+    const auto blobA = storeProjectA(a);
+
+    DocumentMidiGuideStore reopened;
+    openDocument(reopened, 5000);
+    reopened.restoreDocumentState(blobA);
+    reopened.bindTrack("name:Lead");
+    // Entrega fresca del mismo proyecto, pero la pista Lead llega como
+    // `companion:` (mayor precedencia): la guardada sigue siendo la fila.
+    reopened.setLiveProject(kProjectA, 6000);
+    auto live = projectAGuides();
+    live[0].id = "companion:{LEAD-COMPANION}";
+    live[0].kind = "companion";
+    live[0].notes.resize(9);
+    reopened.syncLive(live, true);
+
+    const auto rows = reopened.publish();
+    CHECK(rows->guideCount() == 2);
+    const int lead = rows->indexOf("reaper:{LEAD-A}");
+    CHECK(lead >= 0);
+    CHECK(rows->guides[static_cast<std::size_t>(lead)].sourceOrigin == "reaper");
+    CHECK(rows->indexOf("companion:{LEAD-COMPANION}") < 0);
+    CHECK(rows->guides[static_cast<std::size_t>(lead)].notes == kLeadNotes);
+}
+
+// (e) Una fila por pista y precedencia companion > reaper > file cuando el
+// documento aun no tiene estado (entrega fresca de varias fuentes).
+void testOneRowPerTrackAndPrecedence()
+{
+    DocumentMidiGuideStore store;
+    openDocument(store, 1000);
+    store.bindTrack("name:Lead");
+    store.setLiveProject(kProjectA, 2000);
+    auto live = projectAGuides();
+    auto companion = makeGuide("companion:{LEAD-A}", "Lead", 2, kProjectA, 12);
+    auto file = makeGuide("file:abc", "Lead", 2, kProjectA, 5);
+    file.kind = "file";
+    live.push_back(companion);
+    live.push_back(file);
+    CHECK(store.syncLive(live, true));
+
+    const auto rows = store.publish();
+    CHECK(rows->guideCount() == 2); // Harm + Lead, no 4
+    const int lead = rows->indexOf("companion:{LEAD-A}");
+    CHECK(lead >= 0);
+    CHECK(rows->guides[static_cast<std::size_t>(lead)].sourceOrigin ==
+          "companion");
+    CHECK(rows->indexOf("reaper:{LEAD-A}") < 0);
+    CHECK(rows->indexOf("file:abc") < 0);
+}
+
+// (f) Un proyecto guardado sin guias (lista vacia explicita) no adopta live
+// ajeno; el blob vacio es un documento valido con cero filas.
+void testSavedWithoutGuidesIsAnEmptyList()
+{
+    DocumentMidiGuideStore saved;
+    openDocument(saved, 1000);
+    saved.bindTrack("name:Lead");
+    const auto emptyBlob = saved.serializeDocumentState();
+    CHECK(emptyBlob.contains("\"guides\": []"));
+    CHECK(emptyBlob.contains("\"projectId\": \"\""));
+
+    DocumentMidiGuideStore reopened;
+    openDocument(reopened, 5000);
+    reopened.restoreDocumentState(emptyBlob);
+    reopened.bindTrack("name:Lead");
+    reopened.setLiveProject(kProjectB, 4000); // carpeta de B, anterior
+    CHECK(!reopened.syncLive(projectBGuides(), true));
+    CHECK(reopened.publish()->guideCount() == 0);
+    CHECK(reopened.getDocumentProjectId().isEmpty());
+
+    // Sin marca (carpeta de antes de V8) tampoco es una entrega: no hay
+    // proyecto con el que comparar.
+    DocumentMidiGuideStore noMarker;
+    openDocument(noMarker, 5000);
+    noMarker.restoreDocumentState({});
+    noMarker.bindTrack("name:Lead");
+    noMarker.setLiveProject(kProjectA, 0);
+    CHECK(!noMarker.syncLive(projectAGuides(), true));
+    CHECK(noMarker.publish()->guideCount() == 0);
+}
+
+// (g) El formato no se interpreta a medias: otra version se rechaza entera y
+// deja el documento vacio (nunca adopta live para "recuperar").
+void testWrongFormatIsRejectedWhole()
+{
+    auto text = midiGuideDocument::serialize([] {
+        midiGuideDocument::State state;
+        state.projectId = kProjectA;
+        midiGuideDocument::Record record;
+        record.trackKey = "name:Lead";
+        record.origin = "document";
+        record.guide = makeGuide("reaper:{LEAD-A}", "Lead", 2, kProjectA, 4);
+        state.records.push_back(std::move(record));
+        return state;
+    }());
+    midiGuideDocument::State parsedOk;
+    juce::String whyOk;
+    CHECK(midiGuideDocument::parse(text, parsedOk, whyOk));
+    CHECK(parsedOk.records.size() == 1);
+    CHECK(parsedOk.records[0].trackKey == "name:Lead");
+    auto future = text.replace("\"format\": 2", "\"format\": 3");
+    midiGuideDocument::State parsed;
+    juce::String why;
+    CHECK(!midiGuideDocument::parse(future, parsed, why));
+
+    DocumentMidiGuideStore store;
+    openDocument(store, 5000);
+    store.restoreDocumentState(future); // rechazado: documento vacio + aviso
+    CHECK(store.publish()->guideCount() == 0);
+    CHECK(store.takePersistenceWarning().contains("document guides rejected"));
+}
+
+} // namespace
+
+int main()
+{
+    testRoundTripKeepsRowsAndNotes();
+    testProjectsDoNotLeak();
+    testMigrationOnlyFromAFreshDelivery();
+    testStoredGuideWinsOverLiveOfSameTrack();
+    testOneRowPerTrackAndPrecedence();
+    testSavedWithoutGuidesIsAnEmptyList();
+    testWrongFormatIsRejectedWhole();
+    std::printf("MidiGuideDocumentStateTests: all checks passed\n");
+    return 0;
+}

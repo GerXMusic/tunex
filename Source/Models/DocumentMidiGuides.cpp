@@ -5,6 +5,7 @@
 
 #include "MidiGuideLive.h"
 #include "MidiGuidePersistence.h"
+#include "MidiGuideSourceRules.h"
 #include "MidiGuideSourceStyle.h"
 
 #include <algorithm>
@@ -30,54 +31,10 @@ bool cacheMatches(const std::vector<GuideSource>& cache,
     return true;
 }
 
-// Entries the live folder owns: the ones the sync has written (origin "live"),
-// and the ones a sidecar round trip kept as origin "document" while still
-// being a live snapshot (kind "reascript"/"companion"). A .mid import, a
-// legacy cache migration or a document-only guide is never removed by a scan.
-bool isLiveManagedEntry(const std::shared_ptr<const GuideSource>& guide,
-                        const juce::String& origin)
-{
-    if (origin == "live")
-        return true;
-    if (origin != "document")
-        return false;
-    return guide->kind == "reascript" || guide->kind == "companion";
-}
-
-// V7/D-406: a pre-V7 id (`reaper:<GUID>:<take>`, and the older positional one)
-// names ONE item; `reaper:<GUID>` names the track. The store treats the first
-// as superseded by the second of the same GUID.
-bool isPerItemReaperId(const juce::String& id)
-{
-    return id.startsWith("reaper:") &&
-           midiGuideLive::trackGuidOfReaperSourceId(id).isNotEmpty() &&
-           !midiGuideLive::isTrackLevelReaperSourceId(id);
-}
-
-// V7/D-406: the key that says "same source track" across origins. The origin
-// track NAME is the strong identity (`name:<track>`, the same shape the owner
-// bucket uses), because every origin writes it. Without a name, the GUID of a
-// `reaper:`/`companion:` id still names the track; a `file:<hash>` id does not
-// (each file has its own hash), so such a guide has no strong identity and
-// keeps its own row: hiding it would drop its notes for a guess.
-juce::String trackGroupKeyFor(const GuideSource& guide)
-{
-    auto key = midiGuideSource::trackKeyFor(guide);
-    if (key.isNotEmpty())
-        return key;
-
-    const juce::String id(guide.id);
-    const int colon = id.indexOfChar(':');
-    if (colon <= 0)
-        return {};
-    const auto prefix = id.substring(0, colon);
-    if (prefix != "reaper" && prefix != "companion")
-        return {};
-    const auto rest = id.substring(colon + 1);
-    const int second = rest.indexOfChar(':');
-    const auto guid = (second > 0 ? rest.substring(0, second) : rest).trim();
-    return guid.isEmpty() ? juce::String() : prefix + ":" + guid;
-}
+// Entries the live folder owns: see MidiGuideSourceRules.h.
+using midiGuideRules::isLiveManagedEntry;
+using midiGuideRules::isPerItemReaperId;
+using midiGuideRules::trackGroupKeyFor;
 } // namespace
 
 int DocumentMidiGuides::indexOf(const std::string& guideId) const
@@ -228,25 +185,6 @@ DocumentMidiGuideStore::unionEntries() const
     }
 
     return inCurrentProjectAndDawOrder(oneRowPerTrack(std::move(out)));
-}
-
-bool DocumentMidiGuideStore::belongsToLiveProject(const GuideSource& guide,
-                                                  const juce::String& origin) const
-{
-    if (liveProjectId.isEmpty())
-        return true; // no project identity known: filter nothing (D-409)
-    if (!guide.projectId.empty())
-        return juce::String(guide.projectId) == liveProjectId;
-    // No project recorded in the guide. A live guide (origin "live", or a
-    // sidecar entry whose kind says a live source wrote it) is the stale file
-    // of a project the .lua ran in before V8, and the author's rule is that old
-    // guides are of no use; an explicit .mid import is the user's action and
-    // stays.
-    const bool liveManaged =
-        origin == "live" ||
-        (origin == "document" &&
-         (guide.kind == "reascript" || guide.kind == "companion"));
-    return !liveManaged;
 }
 
 std::vector<DocumentMidiGuideStore::UnionEntry>
@@ -463,6 +401,11 @@ bool DocumentMidiGuideStore::loadBucketFromDisk(Bucket& bucket,
 {
     bucket.guidesFromDisk = false;
     bucket.diskAuthoritative = false;
+    // V9/D-411: when a document controller owns the store the archive is the
+    // only read source. The per-track sidecar is keyed by track NAME, which is
+    // what showed one project's guides in another (D-409 §2).
+    if (documentTruthOnly)
+        return false;
     if (persistence == nullptr || documentKey.isEmpty() || key.isEmpty())
         return false;
 
@@ -627,8 +570,22 @@ bool DocumentMidiGuideStore::syncLive(
 
     for (const auto& live : liveGuides)
     {
+        // V9/D-411: a live folder that is not a delivery for THIS document does
+        // not enter at all: not published, not applied, not counted, not
+        // remembered as "seen" by this scan.
+        if (documentTruthOnly && !liveGuideMayEnter(live))
+            continue;
+
         const auto key = ownerKeyFor(live);
         auto& seen = seenByKey[key];
+
+        // A stored guide is the row of its source track. A live guide of the
+        // same track with another id is the same row in another file shape, so
+        // it is not added on top of the document's (D-411: the stored guide
+        // wins over any live of the same track).
+        if (documentStateRestored &&
+            trackHasStoredRow(trackGroupKeyFor(live), live.id))
+            continue;
 
         // One guide per identity and bucket: two files with the same source_id
         // (an old name left behind by an interrupted write) are one guide, and

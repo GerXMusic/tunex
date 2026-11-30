@@ -27,8 +27,13 @@ constexpr juce::int64 kPitchNetAraModificationArchiveMagic =
 // read for stream alignment only and then discarded - their note frames and
 // waveforms are timeline-anchored, so reusing them here would place edits and
 // rendered audio at the wrong offset. Affected modifications simply re-analyse.
-constexpr int kPitchNetAraModificationArchiveVersion = 4;
+constexpr int kPitchNetAraModificationArchiveVersion = 5;
 constexpr int kPitchNetAraFirstModificationTimeArchiveVersion = 4;
+// V9/D-411: from v5 on, the document section is followed by the document's MIDI
+// guides (a JSON blob, empty list included). v3/v4 archives carry no section and
+// restore as "this project has no stored guides"; they are read unchanged.
+constexpr int kPitchNetAraDocumentGuidesVersion = 5;
+
 } // namespace
 
 void PitchNetDocumentController::setPersistenceCallbacks(
@@ -129,6 +134,7 @@ void PitchNetDocumentController::setDocumentProjectSnapshot(
 bool PitchNetDocumentController::doRestoreObjectsFromStream(
     juce::ARAInputStream &input,
     const juce::ARARestoreObjectsFilter *filter) noexcept {
+  beginMidiGuideDocument();
   auto dataSize = input.readInt64();
   if (dataSize == kPitchNetAraModificationArchiveMagic) {
     const auto version = input.readInt();
@@ -173,6 +179,32 @@ bool PitchNetDocumentController::doRestoreObjectsFromStream(
 
     if (payloadIsUsable)
       restoreProjectArchive(documentData);
+
+    // V9/D-411: the guides follow the document project in v5+. An older
+    // archive (or an empty blob) restores as a document with no stored guides,
+    // which is remembered so the live folder of another project is not adopted.
+    juce::String documentGuides;
+    if (version >= kPitchNetAraDocumentGuidesVersion) {
+      const auto guidesSize = input.readInt64();
+      if (guidesSize < 0 ||
+          guidesSize > std::numeric_limits<int>::max())
+        return false;
+      if (guidesSize > 0) {
+        juce::MemoryBlock guidesData(static_cast<size_t>(guidesSize));
+        if (input.read(guidesData.getData(),
+                       static_cast<int>(guidesSize)) != guidesSize)
+          return false;
+        documentGuides = juce::String(
+            juce::CharPointer_UTF8(
+                static_cast<const char *>(guidesData.getData())),
+            static_cast<size_t>(guidesSize));
+      }
+    }
+    midiGuideStore.restoreDocumentState(documentGuides);
+    // The window may already be open (the host can hand the archive back after
+    // the editor exists): the canvas/list must show the restored rows.
+    if (mainComponent != nullptr)
+      mainComponent->midiGuidesChanged();
 
     const auto numAudioModifications = input.readInt64();
     for (juce::int64 i = 0; i < numAudioModifications; ++i) {
@@ -272,6 +304,13 @@ bool PitchNetDocumentController::doRestoreObjectsFromStream(
   data.setSize(static_cast<size_t>(dataSize));
   input.read(data.getData(), static_cast<int>(dataSize));
 
+  // V9/D-411: an archive written before the guide section existed still says
+  // "this project has no stored guides", so a live folder from another project
+  // is not adopted on open.
+  midiGuideStore.restoreDocumentState({});
+  if (mainComponent != nullptr)
+    mainComponent->midiGuidesChanged();
+
   restoreProjectStateToDocument(data.getData(), data.getSize());
 
   if (restoreProjectStateCallback)
@@ -291,11 +330,14 @@ bool PitchNetDocumentController::doRestoreObjectsFromStream(
 bool PitchNetDocumentController::doStoreObjectsToStream(
     juce::ARAOutputStream &output,
     const juce::ARAStoreObjectsFilter *filter) noexcept {
-  // R7 (D-360): a host save is also a guide flush. The sidecar, not this
-  // archive, is what the next open reads (D-346: the archive's own copy is not
-  // reliable), so the save cannot leave the disk copy behind.
+  // R7 (D-360): a host save is also a guide flush. V9/D-411: the guides now
+  // travel in the document section below (the project is the store); the
+  // sidecar stays a backup for older builds and is not read by this one.
   if (midiGuideFileBound)
     midiGuideStore.flushPersistence();
+
+  beginMidiGuideDocument();
+  const auto documentGuides = midiGuideStore.serializeDocumentState();
 
   juce::MemoryBlock archiveData;
   if (serializeProjectStateCallback)
@@ -312,19 +354,36 @@ bool PitchNetDocumentController::doStoreObjectsToStream(
                        jsonString.getNumBytesAsUTF8());
   }
 
+  // V9/D-411: one layout for every save, whether the filter names
+  // modifications or not, so the document's guides are always written with the
+  // project. v5 = document project, guide section, modification list.
+  const auto writeDocumentSection = [&]() -> bool {
+    if (!output.writeInt64(kPitchNetAraModificationArchiveMagic))
+      return false;
+    if (!output.writeInt(kPitchNetAraModificationArchiveVersion))
+      return false;
+    if (!output.writeInt64(static_cast<juce::int64>(archiveData.getSize())))
+      return false;
+    if (archiveData.getSize() > 0 &&
+        !output.write(archiveData.getData(), archiveData.getSize()))
+      return false;
+    const auto guidesSize =
+        static_cast<juce::int64>(documentGuides.getNumBytesAsUTF8());
+    if (!output.writeInt64(guidesSize))
+      return false;
+    if (guidesSize > 0 &&
+        !output.write(documentGuides.toRawUTF8(),
+                      static_cast<size_t>(guidesSize)))
+      return false;
+    return true;
+  };
+
   if (filter) {
     const auto &audioModificationsToPersist =
         filter->getAudioModificationsToStore<juce::ARAAudioModification>();
 
     if (!audioModificationsToPersist.empty()) {
-      if (!output.writeInt64(kPitchNetAraModificationArchiveMagic))
-        return false;
-      if (!output.writeInt(kPitchNetAraModificationArchiveVersion))
-        return false;
-      if (!output.writeInt64(static_cast<juce::int64>(archiveData.getSize())))
-        return false;
-      if (archiveData.getSize() > 0 &&
-          !output.write(archiveData.getData(), archiveData.getSize()))
+      if (!writeDocumentSection())
         return false;
       if (!output.writeInt64(
               static_cast<juce::int64>(audioModificationsToPersist.size())))
@@ -418,9 +477,14 @@ bool PitchNetDocumentController::doStoreObjectsToStream(
     }
   }
 
-  output.writeInt64(static_cast<juce::int64>(archiveData.getSize()));
-  return output.write(archiveData.getData(), archiveData.getSize());
+  // No modification list on this save (the host asked for the document only):
+  // still v5, with an empty list, so the guide section is written and a reopen
+  // reads it back through the same path.
+  if (!writeDocumentSection())
+    return false;
+  return output.writeInt64(0);
 }
+
 
 #endif // JucePlugin_Enable_ARA
 

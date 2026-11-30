@@ -19,7 +19,20 @@
 
 #if JucePlugin_Enable_ARA
 
+void PitchNetDocumentController::beginMidiGuideDocument() {
+  if (midiGuideDocumentBegun)
+    return;
+  midiGuideDocumentBegun = true;
+  // V9/D-411: the document's guides live in the project (the ARA archive).
+  // The store reads no track-name sidecar any more, and a live folder written
+  // before this moment belongs to whatever project the .lua last ran in, not
+  // to this one.
+  midiGuideStore.setDocumentTruthOnly(true);
+  midiGuideStore.setDocumentOpenedAt(juce::Time::currentTimeMillis());
+}
+
 void PitchNetDocumentController::refreshMidiGuideDocumentKey() {
+  beginMidiGuideDocument();
   if (!midiGuideFileBound) {
     midiGuideFileBound = true;
     midiGuideStore.setPersistence(&midiGuideFile);
