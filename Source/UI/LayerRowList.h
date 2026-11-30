@@ -47,6 +47,9 @@ public:
 
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;
+    void mouseWheelMove(const juce::MouseEvent& e,
+                        const juce::MouseWheelDetails& wheel) override;
+    void resized() override;
 
     void setRows(std::vector<LayerRow> newRows);
     const std::vector<LayerRow>& getRows() const { return rows; }
@@ -66,6 +69,13 @@ public:
     juce::Rectangle<int> getEyeBounds(int index) const;
     bool handleClickAt(juce::Point<int> position);
 
+    // V8/D-410: a section as tall as its rows needs no scroll; one that got
+    // less (the layers panel gives each section a share) scrolls its content
+    // with the wheel instead of hiding the rows below the cut.
+    int getContentHeight() const;
+    int getScrollOffset() const { return scrollOffset; }
+    void scrollBy(int pixels);
+
     // Fired after the list itself has flipped its own state, so the caller
     // only has to persist the change and republish.
     std::function<void(int)> onRowSelected;
@@ -73,9 +83,11 @@ public:
 
 private:
     void paintRow(juce::Graphics& g, int index, juce::Rectangle<int> row);
+    void clampScroll();
 
     std::vector<LayerRow> rows;
     int selected = -1;
+    int scrollOffset = 0;
     juce::String emptyText;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LayerRowList)

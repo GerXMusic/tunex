@@ -13,6 +13,7 @@ void LayerRowList::setRows(std::vector<LayerRow> newRows)
 {
     rows = std::move(newRows);
     selected = juce::jlimit(-1, juce::jmax(-1, getRowCount() - 1), selected);
+    clampScroll();
     repaint();
 }
 
@@ -47,7 +48,8 @@ juce::Colour LayerRowList::getRowColour(int index) const
 
 juce::Rectangle<int> LayerRowList::getRowBounds(int index) const
 {
-    return juce::Rectangle<int>(listInset, listInset + index * rowHeight,
+    return juce::Rectangle<int>(listInset,
+                                listInset + index * rowHeight - scrollOffset,
                                 juce::jmax(0, getWidth() - 2 * listInset),
                                 rowHeight - 2);
 }
@@ -62,12 +64,13 @@ bool LayerRowList::handleClickAt(juce::Point<int> position)
 {
     if (!getLocalBounds().contains(position))
         return false;
-    if (position.y < listInset)
+    const int contentY = position.y - listInset + scrollOffset;
+    if (contentY < 0)
         return false;
     if (rows.empty())
         return false;
 
-    const int index = (position.y - listInset) / rowHeight;
+    const int index = contentY / rowHeight;
     if (index < 0 || index >= getRowCount())
         return false;
     if (position.y > getRowBounds(index).getBottom())
@@ -99,6 +102,43 @@ bool LayerRowList::handleClickAt(juce::Point<int> position)
 void LayerRowList::mouseDown(const juce::MouseEvent& e)
 {
     handleClickAt(e.getPosition());
+}
+
+int LayerRowList::getContentHeight() const
+{
+    if (rows.empty())
+        return 0;
+    return 2 * listInset + getRowCount() * rowHeight;
+}
+
+void LayerRowList::clampScroll()
+{
+    const int maximum = juce::jmax(0, getContentHeight() - getHeight());
+    scrollOffset = juce::jlimit(0, maximum, scrollOffset);
+}
+
+void LayerRowList::scrollBy(int pixels)
+{
+    if (pixels == 0)
+        return;
+    const int before = scrollOffset;
+    scrollOffset += pixels;
+    clampScroll();
+    if (scrollOffset != before)
+        repaint();
+}
+
+void LayerRowList::mouseWheelMove(const juce::MouseEvent&,
+                                  const juce::MouseWheelDetails& wheel)
+{
+    // One notch is one row, so a list of N rows takes N-visible notches.
+    const int step = static_cast<int>(rowHeight * 3.0f * wheel.deltaY);
+    scrollBy(-(step != 0 ? step : (wheel.deltaY > 0 ? rowHeight : -rowHeight)));
+}
+
+void LayerRowList::resized()
+{
+    clampScroll();
 }
 
 void LayerRowList::paintRow(juce::Graphics& g, int index, juce::Rectangle<int> row)
@@ -164,7 +204,9 @@ void LayerRowList::paint(juce::Graphics& g)
     for (int i = 0; i < getRowCount(); ++i)
     {
         const auto row = getRowBounds(i);
-        if (row.getBottom() > bounds.getBottom())
+        if (row.getBottom() <= listInset)
+            continue; // scrolled above the list
+        if (row.getY() >= bounds.getBottom())
             break;
         paintRow(g, i, row);
     }

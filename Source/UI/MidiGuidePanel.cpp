@@ -73,11 +73,6 @@ MidiGuidePanel::MidiGuidePanel()
     status.setJustificationType(juce::Justification::topLeft);
     addAndMakeVisible(status);
 
-    details.setFont(AppFont::getFont(12.0f));
-    details.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
-    details.setJustificationType(juce::Justification::topLeft);
-    addAndMakeVisible(details);
-
     refreshLocalisedText();
 }
 
@@ -111,12 +106,17 @@ void MidiGuidePanel::setGuides(const juce::StringArray& labels,
 
 void MidiGuidePanel::setRows(const std::vector<Row>& newRows, int selectedIndex)
 {
+    const bool countChanged = newRows.size() != rows.size();
     rows = newRows;
     selected = juce::jlimit(-1, juce::jmax(-1, getRowCount() - 1), selectedIndex);
     revealButton.setEnabled(selected >= 0);
     publishRowsToTheList();
     updateApplyState();
     repaint();
+    // V8/D-410: the section's height follows the row count; the layers panel
+    // re-measures both sections (same contract as TrackListPanel).
+    if (countChanged && onRowCountChanged)
+        onRowCountChanged();
 }
 
 void MidiGuidePanel::publishRowsToTheList()
@@ -144,11 +144,6 @@ bool MidiGuidePanel::isRowVisible(int index) const
 void MidiGuidePanel::setStatusText(const juce::String& text)
 {
     status.setText(text, juce::dontSendNotification);
-}
-
-void MidiGuidePanel::setGuideDetails(const juce::String& text)
-{
-    details.setText(text, juce::dontSendNotification);
 }
 
 void MidiGuidePanel::setGhostsVisible(bool visible)
@@ -200,24 +195,35 @@ void MidiGuidePanel::paint(juce::Graphics& g)
     g.fillAll(APP_COLOR_DRAWER);
 }
 
+int MidiGuidePanel::getPreferredHeight() const
+{
+    // Buttons, gap, buttons, gap, the row list (one row at least, like the
+    // instances section) and the transient status line. No details line: V8
+    // removed it ("nada de información").
+    const int rows = juce::jmax(1, getRowCount());
+    const int listHeight = rows * LayerRowList::rowHeight +
+                           2 * LayerRowList::listInset;
+    return kMarginY * 2 + kButtonRow * 2 + kRowGap + kSectionGap +
+           listHeight + kListGap + kStatusHeight;
+}
+
 void MidiGuidePanel::resized()
 {
-    auto area = getLocalBounds().reduced(12, 10);
-    auto buttons = area.removeFromTop(30);
+    auto area = getLocalBounds().reduced(kMarginX, kMarginY);
+    auto buttons = area.removeFromTop(kButtonRow);
     importButton.setBounds(buttons.removeFromLeft(buttons.getWidth() / 2 - 3));
     buttons.removeFromLeft(6);
     removeButton.setBounds(buttons.removeFromLeft(buttons.getWidth()));
 
-    area.removeFromTop(6);
-    auto secondRow = area.removeFromTop(30);
+    area.removeFromTop(kRowGap);
+    auto secondRow = area.removeFromTop(kButtonRow);
     applyButton.setBounds(secondRow.removeFromLeft(secondRow.getWidth() / 2 - 3));
     secondRow.removeFromLeft(6);
     revealButton.setBounds(secondRow);
 
-    area.removeFromTop(10);
-    status.setBounds(area.removeFromBottom(44));
-    details.setBounds(area.removeFromBottom(42));
-    area.removeFromBottom(4);
+    area.removeFromTop(kSectionGap);
+    status.setBounds(area.removeFromBottom(kStatusHeight));
+    area.removeFromBottom(kListGap);
     listBounds = area;
     rowList.setBounds(listBounds);
 }

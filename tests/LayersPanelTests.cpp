@@ -106,14 +106,15 @@ void testSinglePanelRowsEyesAndSwitch()
     panel.setSize(300, 720);
 
     // Un solo panel: las dos secciones cuelgan de el y el switch esta al pie.
+    // V8/D-410: GUIA arriba, instancias debajo; el switch, al pie de todo.
     CHECK(instances.getParentComponent() == &panel);
     CHECK(guides.getParentComponent() == &panel);
     CHECK(!panel.getInstancesSectionBounds().isEmpty());
     CHECK(!panel.getGuidesSectionBounds().isEmpty());
-    CHECK(panel.getInstancesSectionBounds().getBottom() <
-          panel.getGuidesSectionBounds().getY());
+    CHECK(panel.getGuidesSectionBounds().getBottom() <=
+          panel.getInstancesSectionBounds().getY());
     CHECK(panel.getSwitchRowBounds().getY() >
-          panel.getGuidesSectionBounds().getY());
+          panel.getInstancesSectionBounds().getBottom());
 
     auto lead = makeTrack("track:Lead", "Lead", kLeadColour);
     auto harm = makeTrack("track:Harm", "Harm", kHarmColour);
@@ -219,6 +220,98 @@ void testSinglePanelRowsEyesAndSwitch()
     std::printf("single panel: 2 secciones, filas de pista, ojo y un switch\n");
 }
 
+// V8/D-410: las dos secciones se miden por sus filas. Con seis guias y una
+// instancia, las guias no se comen el resto: cada una pide lo suyo y la lista
+// que no cabe hace scroll (LayerRowList) en vez de desaparecer.
+void testSectionsMeasureTheirRows()
+{
+    LayersPanel panel;
+    TrackListPanel instances;
+    MidiGuidePanel guides;
+    panel.setSections(&instances, &guides);
+    panel.setSize(320, 780);
+
+    auto lead = makeTrack("track:Lead", "Lead", kLeadColour);
+    instances.setTracks({lead}, lead.key);
+
+    std::vector<MidiGuidePanel::Row> rows;
+    for (int i = 0; i < 6; ++i)
+    {
+        MidiGuidePanel::Row row;
+        row.label = "Guide " + juce::String(i + 1);
+        row.id = "reaper:{G" + juce::String(i) + "}";
+        row.host = true;
+        rows.push_back(row);
+    }
+    guides.setRows(rows, 0);
+    panel.resized();
+
+    // Cada seccion mide sus filas (mismo contrato que las instancias).
+    CHECK(guides.getPreferredHeight() > 6 * LayerRowList::rowHeight);
+    CHECK(instances.getPreferredHeight() ==
+          LayerRowList::rowHeight + 2 * LayerRowList::listInset);
+
+    const auto guidesBox = panel.getGuidesSectionBounds();
+    const auto instancesBox = panel.getInstancesSectionBounds();
+    CHECK(guidesBox.getBottom() <= instancesBox.getY());
+    // Las guias tienen sus seis filas; las instancias, su fila. Ninguna se come
+    // el resto del cajon.
+    CHECK(guidesBox.getHeight() >= 6 * LayerRowList::rowHeight);
+    CHECK(instancesBox.getHeight() >=
+          LayerRowList::rowHeight + 2 * LayerRowList::listInset);
+    CHECK(guidesBox.getHeight() < panel.getHeight() - instancesBox.getHeight() -
+                                      panel.getSwitchRowBounds().getHeight());
+
+    // Con el cajon corto ninguna desaparece y la lista de guias hace scroll.
+    panel.setSize(320, 380);
+    panel.resized();
+    const auto shortGuides = panel.getGuidesSectionBounds();
+    const auto shortInstances = panel.getInstancesSectionBounds();
+    CHECK(shortGuides.getHeight() >=
+          LayerRowList::rowHeight + 2 * LayerRowList::listInset);
+    CHECK(shortInstances.getHeight() >=
+          LayerRowList::rowHeight + 2 * LayerRowList::listInset);
+    CHECK(shortGuides.getBottom() <= shortInstances.getY());
+    CHECK(shortGuides.getHeight() < guides.getPreferredHeight());
+
+    std::printf("sections: cada una mide sus filas, corto = scroll\n");
+}
+
+// V8/D-410 (B.3): las filas de guias salen en orden de pista del DAW, arriba
+// la primera, aunque se publiquen al reves.
+void testGuideRowsFollowDawTrackOrder()
+{
+    MainComponent mc(false);
+    mc.setSize(1000, 400);
+    MainComponentTestAccess access{mc};
+
+    auto lead = makeTrack("track:Lead", "Lead", kLeadColour);   // arriba
+    auto harm = makeTrack("track:Harm", "Harm", kHarmColour);   // abajo
+    mc.updateTrackList({lead, harm}, lead.key);
+
+    auto harmGuide = makeGuide("reaper:{HARM}", "Harm");
+    harmGuide.trackOrdinal = 2;
+    auto leadGuide = makeGuide("reaper:{LEAD}", "Lead");
+    leadGuide.trackOrdinal = 1;
+    // Publicadas en el orden contrario al del DAW.
+    access.publishGuide(harmGuide);
+    access.publishGuide(leadGuide);
+
+    const auto rows = access.guideRows();
+    CHECK(rows.size() == 2);
+    CHECK(rows[0].label == "Lead");
+    CHECK(rows[1].label == "Harm");
+
+    // Las instancias ya van en el orden que el DAW publica (getOrderIndex) y la
+    // seccion lo conserva: las dos listas coinciden.
+    const auto& instanceRows = access.instanceRows();
+    CHECK(instanceRows.size() == 2);
+    CHECK(instanceRows[0].label == "Lead");
+    CHECK(instanceRows[1].label == "Harm");
+
+    std::printf("order: filas de guias en orden de pista del DAW\n");
+}
+
 void testSwitchReachesBothSectionsInTheEditor()
 {
     MainComponent mc(false);
@@ -268,8 +361,11 @@ int main()
     juce::ScopedJuceInitialiser_GUI gui;
     Localization::getInstance().setLanguage("en");
     testSinglePanelRowsEyesAndSwitch();
+    testSectionsMeasureTheirRows();
+    testGuideRowsFollowDawTrackOrder();
     testSwitchReachesBothSectionsInTheEditor();
 
-    std::printf("LayersPanelTests passed (V6: un panel, filas de pista, un switch)\n");
+    std::printf("LayersPanelTests passed (V8: guias arriba, orden del DAW, "
+                "secciones por filas)\n");
     return 0;
 }

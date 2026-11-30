@@ -13,6 +13,9 @@ constexpr int kOuterMarginY = 10;
 // Both lists use the guide panel's own horizontal inset, so the two sections
 // line up instead of looking like two different drawers (V6/D-407).
 constexpr int kListInsetX = 12;
+// One row of a section: the list's own row plus its 4 px frame. Neither section
+// may be squeezed below this when the drawer is short (V8/D-410).
+constexpr int kMinSectionHeight = LayerRowList::rowHeight + 2 * LayerRowList::listInset;
 } // namespace
 
 LayersPanel::LayersPanel()
@@ -38,9 +41,15 @@ void LayersPanel::setSections(TrackListPanel* instancesSection,
                               MidiGuidePanel* guidesSection)
 {
     if (instances != nullptr)
+    {
+        instances->onRowCountChanged = nullptr;
         removeChildComponent(instances);
+    }
     if (guides != nullptr)
+    {
+        guides->onRowCountChanged = nullptr;
         removeChildComponent(guides);
+    }
 
     instances = instancesSection;
     guides = guidesSection;
@@ -50,7 +59,12 @@ void LayersPanel::setSections(TrackListPanel* instancesSection,
         instances->onRowCountChanged = [this] { resized(); };
     }
     if (guides != nullptr)
+    {
         addAndMakeVisible(*guides);
+        // V8/D-410: the guides section measures itself too, so both sections
+        // follow their rows instead of one eating the rest.
+        guides->onRowCountChanged = [this] { resized(); };
+    }
 
     resized();
     repaint();
@@ -96,23 +110,42 @@ void LayersPanel::resized()
                                      .withSizeKeepingCentre(switchWidth, 24)
                                      .translated(-3, 0));
 
-    instancesCaption = area.removeFromTop(sectionHeaderHeight);
-    const int wanted = instances != nullptr
-                           ? instances->getPreferredHeight()
-                           : LayerRowList::rowHeight + 2 * LayerRowList::listInset;
-    // Never let the instance list eat the guides: a third of the drawer at
-    // most, one row at least.
-    const int maxInstances =
-        juce::jmax(LayerRowList::rowHeight, area.getHeight() / 3);
-    const int instancesHeight =
-        juce::jlimit(LayerRowList::rowHeight, maxInstances, wanted);
-    instancesBounds = area.removeFromTop(instancesHeight)
-                          .reduced(kListInsetX, 0);
+    // V8/D-410: GUIDES on top, instances below, each as tall as its rows (plus
+    // its own insets). Neither section takes "the rest": with four guides and
+    // one track the panel used to spend everything on the guides and hide the
+    // instance. When the two do not fit, each keeps one row and the surplus is
+    // shared by the capped one; the lists scroll (LayerRowList).
+    const int guidesWanted =
+        guides != nullptr ? guides->getPreferredHeight() : kMinSectionHeight;
+    const int instancesWanted = instances != nullptr
+                                    ? instances->getPreferredHeight()
+                                    : kMinSectionHeight;
+    const int available = area.getHeight() - 2 * sectionHeaderHeight -
+                          kSectionGap - 2 * kCaptionToContentGap;
+    const int total = guidesWanted + instancesWanted;
+    int guidesHeight = guidesWanted;
+    int instancesHeight = instancesWanted;
+    if (total > available)
+    {
+        // Give each what it asked for while leaving the other one row; the
+        // first section to be reached keeps the priority (guides, top-down).
+        const int forGuides = juce::jmax(kMinSectionHeight, available - instancesWanted);
+        guidesHeight = juce::jmin(guidesWanted, forGuides);
+        instancesHeight =
+            juce::jmax(kMinSectionHeight, available - guidesHeight);
+        if (instancesHeight > instancesWanted)
+            instancesHeight = instancesWanted;
+        guidesHeight = juce::jmax(kMinSectionHeight, available - instancesHeight);
+    }
 
-    area.removeFromTop(kSectionGap);
     guidesCaption = area.removeFromTop(sectionHeaderHeight);
     area.removeFromTop(kCaptionToContentGap);
-    guidesBounds = area;
+    guidesBounds = area.removeFromTop(guidesHeight).reduced(kListInsetX, 0);
+
+    area.removeFromTop(kSectionGap);
+    instancesCaption = area.removeFromTop(sectionHeaderHeight);
+    area.removeFromTop(kCaptionToContentGap);
+    instancesBounds = area.removeFromTop(instancesHeight).reduced(kListInsetX, 0);
 
     if (instances != nullptr)
         instances->setBounds(instancesBounds);
@@ -126,9 +159,10 @@ void LayersPanel::paint(juce::Graphics& g)
 
     g.setFont(AppFont::getBoldFont(11.0f));
     g.setColour(APP_COLOR_TEXT_MUTED);
-    g.drawText(TR("layers.instances"), instancesCaption.withTrimmedLeft(2),
-               juce::Justification::centredLeft, true);
+    // V8/D-410: guides first (top), instances under them.
     g.drawText(TR("layers.guides"), guidesCaption.withTrimmedLeft(2),
+               juce::Justification::centredLeft, true);
+    g.drawText(TR("layers.instances"), instancesCaption.withTrimmedLeft(2),
                juce::Justification::centredLeft, true);
 
     // Hairline between the sections' stack and the single switch at the foot.
@@ -167,9 +201,15 @@ void LayersPanel::mouseUp(const juce::MouseEvent& e)
 
 int LayersPanel::getPreferredHeight() const
 {
-    const int rows = instances != nullptr ? instances->getPreferredHeight()
-                                          : LayerRowList::rowHeight;
-    return kOuterMarginY * 2 + sectionHeaderHeight + rows + kSectionGap +
-           sectionHeaderHeight + kCaptionToContentGap + 260 + 6 +
-           switchRowHeight;
+    // The drawer asks for the height that shows every row of both sections
+    // (V8/D-410: each section is as tall as its rows, no fixed block for the
+    // guides any more).
+    const int guidesHeight =
+        guides != nullptr ? guides->getPreferredHeight() : kMinSectionHeight;
+    const int instancesHeight = instances != nullptr
+                                    ? instances->getPreferredHeight()
+                                    : kMinSectionHeight;
+    return kOuterMarginY * 2 + sectionHeaderHeight + kCaptionToContentGap +
+           guidesHeight + kSectionGap + sectionHeaderHeight +
+           kCaptionToContentGap + instancesHeight + 6 + switchRowHeight;
 }

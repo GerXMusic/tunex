@@ -27,6 +27,13 @@
  * mis-encoded separator glyph and the note count) and the role tag next to the
  * eye are gone. This class keeps the guide-only actions and the read-only
  * reason; the section title and the colour switch belong to LayersPanel.
+ *
+ * V8 (D-410): the section measures itself from its rows (getPreferredHeight,
+ * one row at least, like TrackListPanel) and tells the panel when the count
+ * changes, so the layers panel can stack guides and instances instead of giving
+ * the guides "the rest" of the drawer. The details line (notes, last update,
+ * "changed since you applied it") is gone: the author asked for no information
+ * under the rows. The transient status message stays (it reports failures).
  */
 class MidiGuidePanel : public juce::Component
 {
@@ -58,11 +65,12 @@ public:
     int getRowCount() const { return static_cast<int>(rows.size()); }
     bool isRowVisible(int index) const;
     void setStatusText(const juce::String& text);
-    // R10/D-363: coverage, last update and the "changed since applied" warning.
-    // It is a separate line from the transient status, so an apply message
-    // does not hide it (and it does not hide the apply message).
-    void setGuideDetails(const juce::String& text);
     juce::String getStatusText() const { return status.getText(); }
+    // V8/D-410: the section measures itself from its rows, like the instances
+    // section, so the layers panel can stack both without either eating the
+    // other. Fired when the row count changes; the panel re-measures.
+    int getPreferredHeight() const;
+    std::function<void()> onRowCountChanged;
     void setGhostsVisible(bool visible);
     void setApplyEnabled(bool enabled);
     int getSelectedIndex() const { return selected; }
@@ -91,6 +99,16 @@ private:
     void updateApplyState();
     void publishRowsToTheList();
 
+    // V8/D-410: the fixed metrics of resized(), so getPreferredHeight() and the
+    // layout cannot drift apart.
+    static constexpr int kMarginX = 12;
+    static constexpr int kMarginY = 10;
+    static constexpr int kButtonRow = 30;
+    static constexpr int kRowGap = 6;
+    static constexpr int kSectionGap = 10;
+    static constexpr int kStatusHeight = 44;
+    static constexpr int kListGap = 4;
+
     juce::TextButton importButton;
     juce::TextButton applyButton;
     juce::TextButton removeButton;
@@ -106,7 +124,6 @@ private:
     juce::Rectangle<int> listBounds;
     LayerRowList rowList;
     juce::Label status;
-    juce::Label details;
 
     LocalisationWatcher languageWatcher{[this] {
         refreshLocalisedText();

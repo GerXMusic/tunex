@@ -26,6 +26,12 @@
  * the guide to apply/reveal. The guide's read-only state (another track's
  * guide) keeps its reason, which MidiGuidePanel owns.
  *
+ * LAYOUT (V8/D-410). The GUIDES section sits on TOP and the instances under it,
+ * and each section is as tall as its rows (plus its own insets), with a scroll
+ * when the drawer cannot show them all. Before V8 the instances got a third of
+ * the drawer and the guides took "the rest", so the guide block was fixed at
+ * 260 px whether there was one guide or six.
+ *
  * Colour has one owner: this switch. On, a row shows its track's DAW colour
  * (the guide row uses the track it will tune); off, each section keeps its
  * established local colour (instances: the neutral the canvas uses for pinned

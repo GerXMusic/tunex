@@ -217,6 +217,12 @@ void MidiGuideController::syncLiveMidiGuides()
   // hash and, when the folder exists (the scan is authoritative), drops the
   // live guides whose file disappeared.
   auto scan = owner.liveGuideScanner.scan(liveDirectory);
+  // V8/D-409: the project the folder belongs to. The .lua writes it beside the
+  // guides; while it is known, a guide of another project is not published
+  // (old guides are of no use, author's rule 2026-11-29) and an empty identity
+  // filters nothing.
+  owner.midiGuideStore->setLiveProject(scan.project.found ? scan.project.id
+                                                          : juce::String());
 
   // R5b/D-356: the live files feed the DOCUMENT store. Before this, the sync
   // wrote into the active item's Project, so with item 2 selected it produced
@@ -366,33 +372,10 @@ void MidiGuideController::refreshMidiGuideUi()
                           : nullptr;
   if (guide != nullptr)
   {
-    // R10/D-363: coverage (notes + host span), last update and the "changed
-    // since you applied it" warning. The hash the user applied is remembered
-    // by the editor, so a guide that was never applied never warns.
-    const auto status = midiGuideLive::statusFor(
-        *guide, tempo, owner.lastAppliedMidiGuideHash);
-
-    // 2026-11-28: la linea de abajo ya no repite el tramo host; queda
-    // "N notas · actualizada <fecha>".
-    juce::String details = TR("midi.details_short");
-    details = details.replace("%1", juce::String(status.notes));
-    details = details.replace(
-        "%4",
-        status.updatedAt.isNotEmpty() ? status.updatedAt : juce::String("-"));
-    if (status.changedSinceApply)
-      details << "\n" << TR("midi.changed_since_apply");
-    // D-401 §6: the store and the panel keep every source; only the canvas is
-    // capped. Say so instead of letting a row look broken.
-    const int total = owner.documentMidiGuides->guideCount();
-    if (total > kMaxDrawnMidiGuideSources)
-    {
-      juce::String capped = TR("midi.drawn_cap");
-      capped = capped.replace("%1",
-                              juce::String(kMaxDrawnMidiGuideSources));
-      capped = capped.replace("%2", juce::String(total));
-      details << "\n" << capped;
-    }
-    owner.midiGuidePanel.setGuideDetails(details);
+    // V8/D-410 §C.3: the details line (notes, last update, "changed since you
+    // applied it", the draw cap) is gone: the author asked for no information
+    // under the rows. What is left is the transient status message, which only
+    // reports failures (a rejected file, a read-only row).
 
     // V4c-b: the span comes from the guide model, not from the ghost layer,
     // so the "Show guide" button works with the ghosts tick on or off.
@@ -412,10 +395,6 @@ void MidiGuideController::refreshMidiGuideUi()
         owner.midiGuidePitchMax = std::max(owner.midiGuidePitchMax, ghost.pitch);
       }
     }
-  }
-  else
-  {
-    owner.midiGuidePanel.setGuideDetails({});
   }
 
   // R7 (D-360): a sidecar that was rejected (corrupt, or another project's)
