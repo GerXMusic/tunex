@@ -349,6 +349,40 @@ void testWrongFormatIsRejectedWhole()
     CHECK(store.takePersistenceWarning().contains("document guides rejected"));
 }
 
+// (h) El restore del host puede APLAZAR la seccion: stageDocumentState no
+// publica nada hasta que el estado se usa (publish/serialize), que es lo que
+// deja el callback de restauracion sin tocar el documento (medido en REAPER:
+// publicar una fila dentro del callback impedia restaurar el proyecto).
+void testStagedStateAppliesOnFirstUse()
+{
+    DocumentMidiGuideStore original;
+    const auto blob = storeProjectA(original);
+
+    DocumentMidiGuideStore staged;
+    openDocument(staged, 5000);
+    staged.stageDocumentState(blob);
+    CHECK(staged.hasDocumentState());
+    CHECK(staged.generation() == 0); // nada publicado todavia
+    CHECK(staged.getDocumentProjectId().isEmpty());
+
+    staged.bindTrack("name:Lead");
+    const auto observed = staged.publish();
+    CHECK(observed->guideCount() == 2);
+    CHECK(observed->guides[0].trackName == "Harm");
+    CHECK(observed->guides[1].trackName == "Lead");
+    CHECK(staged.getDocumentProjectId() == kProjectA);
+    // La seccion guardada tras aplicar conserva las dos filas y el proyecto.
+    midiGuideDocument::State saved;
+    juce::String why;
+    CHECK(midiGuideDocument::parse(staged.serializeDocumentState(), saved, why));
+    CHECK(saved.projectId == kProjectA);
+    CHECK(saved.records.size() == 2);
+    CHECK(saved.records[0].trackKey == "name:Harm");
+    CHECK(saved.records[1].trackKey == "name:Lead");
+    // Aplicado una sola vez: publicar otra vez no duplica.
+    CHECK(staged.publish()->guideCount() == 2);
+}
+
 } // namespace
 
 int main()
@@ -360,6 +394,7 @@ int main()
     testOneRowPerTrackAndPrecedence();
     testSavedWithoutGuidesIsAnEmptyList();
     testWrongFormatIsRejectedWhole();
+    testStagedStateAppliesOnFirstUse();
     std::printf("MidiGuideDocumentStateTests: all checks passed\n");
     return 0;
 }

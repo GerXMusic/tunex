@@ -552,6 +552,10 @@ bool DocumentMidiGuideStore::importFromProject(const Project& project)
 bool DocumentMidiGuideStore::syncLive(
     const std::vector<GuideSource>& liveGuides, bool authoritative)
 {
+    // V9/D-411: a staged archive section is applied before a live merge, so a
+    // stored row is known to exist and a live of the same track never adds a
+    // second one.
+    applyPendingDocumentState();
     // Rebuilt by every scan: what THIS scan had to move out of a foreign bucket.
     prunedLiveIds.clear();
     supersededLiveIds.clear();
@@ -820,6 +824,9 @@ void DocumentMidiGuideStore::clear()
     buckets.clear();
     observedProjects.clear();
     importedProjects.clear();
+    // A staged archive section belongs to the document that is going away.
+    hasPendingDocumentState = false;
+    pendingDocumentText.clear();
     markDirty();
     publish();
 }
@@ -857,6 +864,9 @@ bool DocumentMidiGuideStore::writeCompatCache(
 
 const DocumentMidiGuidesPtr& DocumentMidiGuideStore::publish()
 {
+    // V9/D-411: a staged archive section is applied here, on first use, never
+    // inside the host's restore callback (see stageDocumentState).
+    applyPendingDocumentState();
     if (published != nullptr && !dirty)
         return published;
 

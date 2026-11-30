@@ -214,14 +214,10 @@ bool PitchNetDocumentController::doRestoreObjectsFromStream(
             static_cast<size_t>(guidesSize));
       }
     }
-    midiGuideStore.restoreDocumentState(documentGuides);
-    // V9/D-411: the canvas/list is refreshed AFTER the host's restore returns.
-    // Doing it inline broke the restore: a published row makes the refresh ask
-    // the ARA document for the track colour, and that host call re-entered the
-    // archive restore (measured: a v5 archive with one row never analysed,
-    // while the same archive with the row hidden by an empty track name or a
-    // per-item id restored fine). Posting it keeps the rows and the host
-    // restore apart.
+    midiGuideStore.stageDocumentState(documentGuides);
+    // V9/D-411: guides are staged here and applied outside this callback. The
+    // canvas/list is refreshed AFTER the host's restore returns; doing either
+    // inline stops the document project from restoring (measured in REAPER).
     notifyMidiGuidesChangedLater();
 
     const auto numAudioModifications = input.readInt64();
@@ -325,7 +321,7 @@ bool PitchNetDocumentController::doRestoreObjectsFromStream(
   // V9/D-411: an archive written before the guide section existed still says
   // "this project has no stored guides", so a live folder from another project
   // is not adopted on open.
-  midiGuideStore.restoreDocumentState({});
+  midiGuideStore.stageDocumentState({});
   notifyMidiGuidesChangedLater();
 
   restoreProjectStateToDocument(data.getData(), data.getSize());
@@ -354,6 +350,9 @@ bool PitchNetDocumentController::doStoreObjectsToStream(
     midiGuideStore.flushPersistence();
 
   beginMidiGuideDocument();
+  // V9/D-411: a staged archive section (restored by the host) is applied before
+  // writing, so a save never overwrites it with an empty list.
+  midiGuideStore.applyPendingDocumentState();
   const auto documentGuides = midiGuideStore.serializeDocumentState();
 
   juce::MemoryBlock archiveData;

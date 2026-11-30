@@ -84,12 +84,34 @@ bool DocumentMidiGuideStore::trackHasStoredRow(
     return false;
 }
 
+void DocumentMidiGuideStore::stageDocumentState(const juce::String& text)
+{
+    // V9/D-411: remembered now (a document with its own state, even empty), but
+    // NOT parsed here: this runs inside the host's archive restore, and a
+    // published row at that point stops the document project from restoring.
+    documentStateRestored = true;
+    pendingDocumentText = text;
+    hasPendingDocumentState = true;
+}
+
+void DocumentMidiGuideStore::applyPendingDocumentState()
+{
+    if (!hasPendingDocumentState)
+        return;
+    hasPendingDocumentState = false;
+    auto text = pendingDocumentText;
+    pendingDocumentText.clear();
+    restoreDocumentState(text);
+}
+
 void DocumentMidiGuideStore::restoreDocumentState(const juce::String& text)
 {
     // The archive is the whole state of the document: replace, never merge.
     // This is also the "opened a project that has no guides" case (empty text,
     // an older archive, or a rejected section): it is remembered so the live
     // folder of another project is not adopted later.
+    hasPendingDocumentState = false;
+    pendingDocumentText.clear();
     documentStateRestored = true;
     buckets.clear();
     documentProjectId.clear();

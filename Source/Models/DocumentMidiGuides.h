@@ -233,6 +233,14 @@ public:
     // which is what stops the next live scan from adopting another project's
     // folder. Never merges with what memory held.
     void restoreDocumentState(const juce::String& text);
+    // V9/D-411: the archive restore runs INSIDE the host's save/restore
+    // callback. Parsing and publishing rows there stops the document project
+    // from restoring at all (measured in REAPER: any v5 archive with one
+    // published row with notes never analysed, while the same archive with the
+    // row hidden or without notes restored fine). This stages the section and
+    // applies it on first use (publish, save, live sync), outside that callback.
+    void stageDocumentState(const juce::String& text);
+    void applyPendingDocumentState();
     // The archive section to write. Always a valid blob, empty list included:
     // an explicit empty list is a saved project without guides.
     juce::String serializeDocumentState() const;
@@ -398,6 +406,8 @@ private:
     juce::int64 liveDeliveryMs = 0; // V9/D-411: project.json file time
     bool documentTruthOnly = false; // V9/D-411: document controller owns it
     bool documentStateRestored = false; // V9/D-411: archive section seen
+    juce::String pendingDocumentText;   // staged section, applied on first use
+    bool hasPendingDocumentState = false;
     juce::String documentProjectId;     // project id stored with the guides
     juce::int64 documentOpenedAtMs = 0; // wall clock at open (freshness)
     juce::String persistenceWarning;
