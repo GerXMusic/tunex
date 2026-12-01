@@ -198,11 +198,14 @@ run(function()
                                 visiblePresence(instanceB, "TuneX MIDI Guide: Coros 1", function()
                                     r.TrackFX_Delete(midiB, 0)
                                     visiblePresence(instanceB, "", function()
+                                        r.TrackFX_Show(audioA, 0, 2) -- close A's floating editor if retained
                                         r.SelectProjectInstance(a)
-                                        check(route(a) == aRoute and route(b) ~= aRoute,
-                                            "tab swap changed owner")
-                                        visiblePresence(instanceA, "TuneX MIDI Guide: Coros 1", function()
-                                            log("PASS C2 host presence")
+                                        openTuneX(audioA, function(reopenedA)
+                                            check(route(a) == aRoute and route(b) ~= aRoute,
+                                                "tab swap changed owner")
+                                            visiblePresence(reopenedA, "TuneX MIDI Guide: Coros 1", function()
+                                                log("PASS C2 host presence")
+                                            end)
                                         end)
                                     end)
                                 end)
