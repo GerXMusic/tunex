@@ -53,6 +53,10 @@ void PitchNetDocumentController::restoreAraRegionProjectOrPend(
   if (regionKey.isEmpty() || data == nullptr || sizeInBytes == 0)
     return;
 
+  ARA_DIAG("restorePend key=" + regionKey +
+           " bytes=" + juce::String((int)sizeInBytes) + " processor=" +
+           juce::String(getRegionCanvasProcessor() != nullptr ? 1 : 0));
+
   if (auto *processor = getRegionCanvasProcessor()) {
     processor->restoreAraRegionProject(regionKey, data, sizeInBytes);
     return;
@@ -150,6 +154,8 @@ bool PitchNetDocumentController::doRestoreObjectsFromStream(
     const juce::ARARestoreObjectsFilter *filter) noexcept {
   beginMidiGuideDocument();
   auto dataSize = input.readInt64();
+  ARA_DIAG("restoreBegin dataSize=" + juce::String(dataSize) +
+           " editor=" + juce::String(mainComponent != nullptr ? 1 : 0));
   if (dataSize == kPitchNetAraModificationArchiveMagic) {
     const auto version = input.readInt();
     if (version < 3 || version > kPitchNetAraModificationArchiveVersion)

@@ -331,6 +331,10 @@ void PitchNetAudioProcessor::restoreAraRegionProject(const juce::String &regionK
     const juce::String liveKey =
         regionKey == activeRegionKey ? activeRegionKey : juce::String();
 
+    ARA_DIAG("restoreInstall key=" + regionKey +
+             " live=" + juce::String(liveKey.isEmpty() ? 0 : 1) +
+             " editor=" + juce::String(mainComponent != nullptr ? 1 : 0));
+
     auto &archivedState = araRegions[regionKey];
     // N10 (D-350): a replacement destroys the previous Project; drop whatever
     // the editor published from it first.
@@ -357,6 +361,21 @@ void PitchNetAudioProcessor::restoreAraRegionProject(const juce::String &regionK
 
     if (mainComponent == nullptr || liveKey != activeRegionKey)
       return;
+
+    ARA_DIAG("restoreShell key=" + liveKey + " hasProject=" +
+             juce::String(liveState.project != nullptr ? 1 : 0) +
+             " wf=" +
+             juce::String(liveState.project != nullptr
+                              ? (int)liveState.project->getAudioData()
+                                    .waveform.getNumSamples()
+                              : -1) +
+             " mel=" +
+             juce::String(liveState.project != nullptr
+                              ? (int)liveState.project->getAudioData()
+                                    .melSpectrogram.size()
+                              : -1) +
+             " activeMod=" +
+             juce::String(activeModification != nullptr ? 1 : 0));
 
     if (liveState.project != nullptr &&
         (liveState.project->getAudioData().waveform.getNumSamples() <= 0 ||
@@ -422,6 +441,13 @@ void PitchNetAudioProcessor::restoreAraRegionProject(const juce::String &regionK
   const bool binaryRestored =
       ProjectSerializer::fromBinaryArchive(*project, data, sizeInBytes) &&
       projectHasRestorableAnalysisData(*project);
+  ARA_DIAG("restoreParse key=" + regionKey + " bin=" +
+           juce::String(binaryRestored ? 1 : 0) + " f0=" +
+           juce::String((int)project->getAudioData().f0.size()) + " notes=" +
+           juce::String((int)project->getNotes().size()) + " wf=" +
+           juce::String((int)project->getAudioData().waveform.getNumSamples()) +
+           " mel=" +
+           juce::String((int)project->getAudioData().melSpectrogram.size()));
   if (binaryRestored) {
     const double parseMs =
         juce::Time::getMillisecondCounterHiRes() - restoreStartMs;

@@ -8,6 +8,7 @@
 #include "../../Models/Project.h"
 #include "../../App/Interfaces/IMainView.h"
 #include "../PitchNetAudioModification.h"
+#include "../../Utils/Core/Constants.h"
 #include "../../Utils/Diagnostics/AraDiagnostics.h"
 
 #include <algorithm>
