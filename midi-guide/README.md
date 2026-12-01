@@ -39,3 +39,21 @@ Usa una carpeta distinta bajo `%TEMP%\opencode\c3-midi-guide` como
 en el REAPER del perfil de prueba. La referencia `.lua` escribe sus archivos
 dentro de ese perfil; compara inicio, fin y altura por nota en dos mapas
 de tempo. El resultado y los JSON de ambas fuentes quedan junto al perfil.
+
+## Prueba de documento (C4)
+
+Usa `check-document-reaper.lua` en un perfil temporal bajo
+`%TEMP%\opencode\c4-midi-guide`, con ambos bundles. Define
+`TUNEX_C4_FIXTURE_DIR` en una carpeta nueva `fixture-*`,
+`TUNEX_C4_AUDIO` en el WAV de control (`Renders/Clase A/1-Original.wav`)
+y `TUNEX_C4_REFERENCE_SCRIPT` en el ReaScript de esta rama.
+Arranca con `TUNEX_C4_STAGE=initial`, un perfil `initial` y un proyecto vacío.
+El script comprueba precedencia, recaptura, audio de control y dos proyectos,
+y escribe `with-guide.rpp` con el compañero quitado.
+
+En otro proceso usa el perfil `restored`, abre `with-guide.rpp`, pasa el
+mismo script y `TUNEX_C4_STAGE=restored`. Cuando `restored.txt` diga
+`READY C4 remove`, ejecuta `invoke-remove-reaper.ps1` con el PID de ese
+perfil y la carpeta `fixture-*`; invoca el botón accesible sin ratón ni
+teclado. Abre el `without-guide.rpp` resultante en otro perfil (`deleted`)
+con `TUNEX_C4_STAGE=deleted`. Guarda los logs de cada etapa junto a los RPP.
