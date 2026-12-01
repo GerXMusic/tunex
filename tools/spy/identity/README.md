@@ -1,6 +1,7 @@
 # Sonda de identidad de C1 (REAPER VST3/ARA)
 
-Componente desechable «TuneX Identity Probe», con IDs propios. Registra los
+Componentes desechables «TuneX Identity Probe» (receptor ARA) y «TuneX
+Identity Emitter» (emisor VST3 sin ARA), con IDs distintos. Registran los
 padres VST3 que devuelve `IReaperHostApplication`, el controlador ARA
 enlazado y las secuencias asignadas al renderer. La pista de un renderer
 puede venir de la toma que declaró el host. Intercambia solo un testigo de
@@ -10,11 +11,12 @@ callback de audio. El registro necesita `TUNEX_C1_PROBE_LOG`.
 
 ## Repetir en Windows
 
-1. Ejecutar `windows-vst3.yml` con `--ref <rama-de-trabajo>` e
-   `identity_probe=true`. Extraer `TuneX-C1-identity-probe` en una carpeta
-   temporal. Usar el directorio que contiene el bundle como `vstpath64`
-   en el `reaper.ini` de un perfil temporal. No copiar el bundle a la
-   instalación del usuario.
+1. Usar los artefactos del receptor y el emisor o reproducirlos con
+   `windows-vst3.yml`, `--ref <rama-de-trabajo>` e `identity_probe=true`.
+   `identity_source=true` selecciona el emisor. Extraer los dos artefactos
+   `TuneX-C1-identity-probe` en una carpeta temporal. Usar el directorio
+   que contiene ambos bundles como `vstpath64` en el `reaper.ini` de un
+   perfil temporal. No copiar los bundles a la instalación del usuario.
 2. Definir `TUNEX_C1_FIXTURE_DIR` como una carpeta vacía donde escribir
    los fixtures, y `TUNEX_C1_PROBE_LOG` como una ruta de log en esa carpeta.
    Arrancar el REAPER existente con
@@ -25,6 +27,9 @@ callback de audio. El registro necesita `TUNEX_C1_PROBE_LOG`.
    otro perfil y otro log, pasando el `.rpp` y luego el `.lua` al comando.
    El script comprueba que el estado volátil del primer proceso no es visible;
    se deshabilita el emisor en la copia, para exigir `received=none` en ARA.
+4. Comprobar las trazas con `python check_identity.py <fixtures> <log-copia>`.
+   Los dos directorios deben contener su propio `probe.txt`; `fixture.txt` y
+   `copy.txt` están juntos en el primero.
 
 Control de identidad: los padres deben coincidir **con el proyecto y la pista
 de su inserción**, aunque cambie la pestaña activa. Se cotejan los punteros y

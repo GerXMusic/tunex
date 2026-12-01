@@ -3,7 +3,7 @@
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 //
 // C1: comparison of Cockos' VST3 parents with the actual ARA binding.
-// The same test component is inserted both as plain VST3 and as VST3-ARA.
+// Built as two test components: a plain VST3 sender and a VST3-ARA receiver.
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <pluginterfaces/vst/ivsthostapplication.h>
@@ -26,6 +26,7 @@ using namespace Steinberg;
 
 namespace
 {
+#if JucePlugin_Enable_ARA
 class ProbeDocument final : public juce::ARADocumentControllerSpecialisation
 {
 public:
@@ -47,9 +48,12 @@ private:
         return true;
     }
 };
+#endif
 
 class Probe final : public juce::AudioProcessor,
+                   #if JucePlugin_Enable_ARA
                     public juce::AudioProcessorARAExtension,
+                   #endif
                     private juce::VST3ClientExtensions,
                     private juce::Timer
 {
@@ -74,12 +78,21 @@ public:
             host->release();
     }
 
-    const juce::String getName() const override { return "TuneX Identity Probe"; }
+    const juce::String getName() const override { return JucePlugin_Name; }
     void prepareToPlay(double rate, int blockSize) override
     {
+       #if JucePlugin_Enable_ARA
         prepareToPlayForARA(rate, blockSize, getTotalNumOutputChannels(), getProcessingPrecision());
+       #else
+        juce::ignoreUnused(rate, blockSize);
+       #endif
     }
-    void releaseResources() override { releaseResourcesForARA(); }
+    void releaseResources() override
+    {
+       #if JucePlugin_Enable_ARA
+        releaseResourcesForARA();
+       #endif
+    }
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override {}
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
@@ -93,7 +106,9 @@ public:
     void changeProgramName(int, const juce::String&) override {}
     void getStateInformation(juce::MemoryBlock&) override {}
     void setStateInformation(const void*, int) override {}
+   #if JucePlugin_Enable_ARA
     juce::AudioProcessorARAExtension* getARAClientExtensions() override { return this; }
+   #endif
     juce::VST3ClientExtensions* getVST3ClientExtensions() override { return this; }
 
 private:
@@ -165,13 +180,14 @@ private:
                 formatGuid(value, trackGuid);
         }
 
-        auto* document = getDocumentController();
         std::ostringstream line;
         line << "context project=" << project << " active=" << enumerate(-1, nullptr, 0)
              << " track=" << track << " verified=" << sameParent
              << " marker=" << projectMarker << " guid=" << trackGuid
-             << " direct=" << directTrack << " take=" << take
-             << " role=" << (isPlaybackRenderer() ? "playback" : isEditorView() ? "editor" : "none")
+             << " direct=" << directTrack << " take=" << take;
+       #if JucePlugin_Enable_ARA
+        auto* document = getDocumentController();
+        line << " role=" << (isPlaybackRenderer() ? "playback" : isEditorView() ? "editor" : "none")
              << " doc=" << document;
         if (auto* renderer = getPlaybackRenderer())
         {
@@ -179,6 +195,9 @@ private:
                 if (const auto* sequence = region->getRegionSequence())
                     line << " sequence=" << sequence;
         }
+       #else
+        line << " role=none doc=none";
+       #endif
 
         // Exercise the proposed process-local rendezvous with sentinel values.
         // The producer does not use the active tab or read the ARA object.
@@ -186,6 +205,7 @@ private:
         constexpr auto deliveries = "TuneXC1ProbeDeliveries";
         std::ostringstream projectKey;
         projectKey << project;
+       #if JucePlugin_Enable_ARA
         if (openProject && document != nullptr && projectMarker[0] != '\0')
         {
             auto* model = ProbeDocument::getSpecialisedDocumentController<ProbeDocument>(document);
@@ -194,7 +214,8 @@ private:
             line << " session=" << model->session << " received="
                  << (observed == nullptr || *observed == '\0' ? "none" : observed);
         }
-        else if (sameParent && !suppressSource)
+       #else
+        if (sameParent && !suppressSource)
         {
             char source[4096] {};
             if (trackString(track, "P_EXT:TuneXC1Source", source, false) && source[0] == '1')
@@ -210,6 +231,7 @@ private:
                 }
             }
         }
+       #endif
         write(line.str());
     }
 
@@ -236,7 +258,9 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
     return new Probe;
 }
 
+#if JucePlugin_Enable_ARA
 const ARA::ARAFactory* JUCE_CALLTYPE createARAFactory()
 {
     return juce::ARADocumentControllerSpecialisation::createARAFactory<ProbeDocument>();
 }
+#endif

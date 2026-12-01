@@ -27,6 +27,10 @@ on:
         description: "C1: build only the disposable Cockos/ARA identity probe"
         type: boolean
         default: false
+      identity_source:
+        description: "C1: with identity_probe, build the plain VST3 sender instead"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -99,7 +103,7 @@ jobs:
           persist-credentials: false
       - name: Build the isolated C1 probe
         run: |
-          cmake -S tools/spy/identity -B build-probe -A x64
+          cmake -S tools/spy/identity -B build-probe -A x64 -DTUNEX_C1_PROBE_SOURCE=${{ inputs.identity_source }}
           cmake --build build-probe --config Release --target TuneXIdentityProbe_VST3 --parallel 4
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
         with:

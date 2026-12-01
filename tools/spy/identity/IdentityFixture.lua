@@ -5,6 +5,7 @@ local r = reaper
 local root = assert(os.getenv("TUNEX_C1_FIXTURE_DIR"))
 local copy = os.getenv("TUNEX_C1_FIXTURE_COPY") == "1"
 local fxName = os.getenv("TUNEX_C1_FIXTURE_FX") or "VST3: TuneX Identity Probe"
+local sourceFxName = os.getenv("TUNEX_C1_FIXTURE_SOURCE_FX") or "VST3: TuneX Identity Emitter"
 local fixture = root .. "/B.rpp"
 local wav = root .. "/probe.wav"
 local scopeSection = "TuneXC1Fixture"
@@ -70,8 +71,9 @@ local function addAudio(track)
 end
 
 local function addProbe(track, inputFx)
-    local index = r.TrackFX_AddByName(track, fxName, inputFx, -1)
-    assert(index >= 0, fxName .. " was not scanned")
+    local name = inputFx and sourceFxName or fxName
+    local index = r.TrackFX_AddByName(track, name, inputFx, -1)
+    assert(index >= 0, name .. " was not scanned")
     if inputFx then
         index = index | 0x1000000
     end
@@ -91,8 +93,8 @@ local function setup(project, name)
     addProbe(audioTrack, false)
     local midiTrack = newTrack(project)
     r.GetSetMediaTrackInfo_String(midiTrack, "P_EXT:TuneXC1Source", "1", true)
-    -- REAPER does not bind ARA for input FX. This is the ordinary VST3 side
-    -- of the identity test; no MIDI capture is implemented in this probe.
+    -- This VST3 has its own non-ARA class; REAPER can bind ARA even in input FX
+    -- if the plug-in advertises it.
     addProbe(midiTrack, true)
     r.UpdateArrange()
 end
