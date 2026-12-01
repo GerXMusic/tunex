@@ -35,6 +35,10 @@ on:
         description: "Build the standalone TuneX MIDI Guide alongside TuneX"
         type: boolean
         default: false
+      midi_guide_only:
+        description: "With midi_guide, reuse a previously verified TuneX VST3"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -45,7 +49,7 @@ concurrency:
 
 jobs:
   windows-vst3:
-    if: ${{ !inputs.identity_probe }}
+    if: ${{ !inputs.identity_probe && !(inputs.midi_guide && inputs.midi_guide_only) }}
     runs-on: windows-latest
     timeout-minutes: 120
     steps:

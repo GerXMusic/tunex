@@ -1,12 +1,21 @@
 // TuneX MIDI Guide - Copyright (C) 2026 Keinoaza. AGPL-3.0.
 #include "../Source/Plugin/ReaperMidiGuideLink.h"
+#include "../Source/Models/MidiGuideJson.h"
+#include "PlaybackCapture.h"
 
 namespace
 {
 class Processor final : public juce::AudioProcessor, private juce::Timer
 {
 public:
-    Processor() : AudioProcessor(BusesProperties{}) { startTimerHz(4); }
+    Processor() : AudioProcessor(BusesProperties{})
+    {
+        captureRequested = new juce::AudioParameterBool(
+            {"capture", 1}, "Capturar", false,
+            juce::AudioParameterBoolAttributes().withAutomatable(false));
+        addParameter(captureRequested);
+        startTimerHz(20);
+    }
     ~Processor() override { stopTimer(); }
 
     const juce::String getName() const override { return JucePlugin_Name; }
@@ -19,7 +28,11 @@ public:
     }
     void prepareToPlay(double, int) override {}
     void releaseResources() override {}
-    void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override {}
+    void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override
+    {
+        playback.process(getPlayHead(), buffer.getNumSamples(), getSampleRate(),
+                         isNonRealtime(), midi);
+    }
     double getTailLengthSeconds() const override { return 0.0; }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -59,8 +72,8 @@ public:
     const juce::String& status() const { return statusText; }
     const juce::String& provisionalName() const { return provisional; }
     bool canArm() const { return linked; }
-    bool isArmed() const { return armed; }
-    void toggleArm() { armed = linked && !armed; }
+    bool isArmed() const { return captureRequested->get(); }
+    void toggleArm() { captureRequested->setValueNotifyingHost(linked && !isArmed() ? 1.0f : 0.0f); }
 
 private:
     void timerCallback() override
@@ -68,20 +81,28 @@ private:
         const auto owner = host.owner();
         const auto now = juce::Time::getMillisecondCounter();
         const auto route = reaperMidiGuide::activeSession(host, owner.project, now);
-        const bool validTrack = route.isNotEmpty() && host.uniqueTrackGuids(owner.project).contains(owner.trackGuid);
+        const bool identityChanged = route != linkedSession || owner.trackGuid != linkedTrack;
+        const bool inspectTrack = identityChanged || now - lastHeartbeat >= 250U;
+        const bool validTrack = route.isNotEmpty() &&
+            (!inspectTrack || host.uniqueTrackGuids(owner.project).contains(owner.trackGuid));
         const auto session = validTrack ? route : juce::String();
         if (session != linkedSession || owner.trackGuid != linkedTrack)
         {
             linkedSession = session;
             linkedTrack = owner.trackGuid;
             provisional.clear();
-            armed = false;
+            if (pass != Pass::idle)
+                endPass(false, "Cancela: cambio el proyecto o la pista");
         }
         linked = session.isNotEmpty();
         if (!linked)
         {
             statusText = owner.project == nullptr ? "Pista sin enlace REAPER nativo"
                                                  : "Esperando el TuneX de este proyecto";
+            if (isArmed())
+                captureRequested->setValueNotifyingHost(0.0f);
+            if (pass == Pass::draining && playback.collect())
+                pass = Pass::idle;
             return;
         }
 
@@ -104,20 +125,125 @@ private:
             }
             label = provisional;
         }
-        host.write(reaperMidiGuide::presenceKey(session, owner.trackGuid),
-                   reaperMidiGuide::formatPresence(session, owner.trackGuid, instance, label, now));
-        statusText = armed ? "Armada para capturar" : "Enlazada - guia vacia";
+        if (now - lastHeartbeat >= 250U || label != lastPresenceLabel)
+        {
+            lastHeartbeat = now;
+            lastPresenceLabel = label;
+            host.write(reaperMidiGuide::presenceKey(session, owner.trackGuid),
+                       reaperMidiGuide::formatPresence(session, owner.trackGuid, instance, label, now));
+        }
+        updateCapture(owner, label);
+    }
+
+    enum class Pass { idle, waiting, playing, draining };
+
+    void endPass(bool accept, const juce::String& status)
+    {
+        playback.stop();
+        pass = Pass::draining;
+        acceptOnDrain = accept;
+        outcome = status;
+        captureRequested->setValueNotifyingHost(0.0f);
+    }
+
+    void updateCapture(const reaperMidiGuide::Client::Owner& owner, const juce::String& label)
+    {
+        const auto transport = host.playState(owner.project);
+        const auto currentRevision = host.projectRevision(owner.project);
+        if (pass == Pass::idle && isArmed())
+        {
+            if (transport == 0 && currentRevision >= 0)
+            {
+                const auto range = host.captureRange(owner);
+                if (range.valid && std::isfinite(host.quarterAt(owner.project, 0.0)))
+                {
+                    playback.arm(range);
+                    projectRevision = currentRevision;
+                    pass = Pass::waiting;
+                    outcome.clear();
+                }
+                else
+                {
+                    outcome = "Desarma la pista y desconecta sus entradas MIDI";
+                    captureRequested->setValueNotifyingHost(0.0f);
+                }
+            }
+            else
+            {
+                outcome = "Deten la reproduccion antes de capturar";
+                captureRequested->setValueNotifyingHost(0.0f);
+            }
+        }
+
+        if (pass == Pass::waiting || pass == Pass::playing)
+        {
+            playback.collect();
+            if (!isArmed())
+                endPass(false, "Captura cancelada");
+            else if (currentRevision != projectRevision || playback.failed() ||
+                     (transport != 0 && transport != 1))
+                endPass(false, "Captura descartada: cambio o salto durante la pasada");
+            else if (transport == 1)
+                pass = Pass::playing;
+            else if (pass == Pass::playing || playback.started())
+                endPass(true, {});
+        }
+
+        if (pass == Pass::draining && playback.collect())
+        {
+            if (acceptOnDrain)
+            {
+                if (currentRevision != projectRevision || !playback.complete())
+                    outcome = "Pasada incompleta; se conserva la guia anterior";
+                else
+                    publishCapture(owner, label);
+            }
+            pass = Pass::idle;
+        }
+        statusText = pass == Pass::waiting ? "Armada: inicia la reproduccion" :
+                     pass == Pass::playing ? "Capturando" :
+                     outcome.isNotEmpty() ? outcome : juce::String("Enlazada - guia vacia");
+    }
+
+    void publishCapture(const reaperMidiGuide::Client::Owner& owner, const juce::String& label)
+    {
+        GuideSource guide;
+        guide.id = ("companion:" + owner.trackGuid).toStdString();
+        guide.label = label.toStdString();
+        guide.kind = "companion";
+        guide.importedAt = juce::Time::getCurrentTime().toISO8601(true).toStdString();
+        guide.trackName = host.trackName(owner).toStdString();
+        guide.trackOrdinal = host.trackOrdinal(owner);
+        if (!playback.makeNotes(host, owner.project, guide))
+        {
+            outcome = "No se pudo validar el mapa de tempo";
+            return;
+        }
+
+        using midiGuideJson::quoted;
+        const auto message = "{\"format\":1,\"operation\":\"commit\",\"session\":" + quoted(linkedSession) +
+            ",\"trackGuid\":" + quoted(owner.trackGuid) + ",\"instance\":" + quoted(instance) +
+            ",\"revision\":" + juce::String(++revision) +
+            ",\"guide\":" + midiGuideJson::guideEntry(guide) + "}";
+        host.write(reaperMidiGuide::commitKey(linkedSession, owner.trackGuid, "companion"), message);
+        outcome = "Guia capturada: " + juce::String(guide.notes.size()) + " notas";
     }
 
     reaperMidiGuide::Client host;
+    midiGuideCapture::PlaybackCapture playback;
+    juce::AudioParameterBool* captureRequested = nullptr;
     const juce::String instance = juce::Uuid().toString();
     mutable juce::SpinLock nameLock;
-    juce::String userName, provisional, statusText;
+    juce::String userName, provisional, statusText, outcome;
     juce::String linkedSession, linkedTrack;
-    juce::String lastName;
+    juce::String lastName, lastPresenceLabel;
+    juce::uint32 lastHeartbeat = 0;
+    juce::int64 revision = 0;
+    int projectRevision = -1;
+    Pass pass = Pass::idle;
+    bool acceptOnDrain = false;
     bool havePublishedName = false;
     bool linked = false;
-    bool armed = false;
 };
 
 class Editor final : public juce::AudioProcessorEditor, private juce::Timer

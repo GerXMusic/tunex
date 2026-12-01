@@ -4,6 +4,7 @@
 #if JUCE_WINDOWS
 #include <guiddef.h>
 #include <pluginterfaces/vst/ivsthostapplication.h>
+#include <limits>
 
 namespace cockos
 {
@@ -73,7 +74,7 @@ Client::Owner Client::owner() const
         track = takeTrack;
     }
     const auto guid = validatedGuid(project, track);
-    return guid.isNotEmpty() ? Owner{project, guid} : Owner{};
+    return guid.isNotEmpty() ? Owner{project, guid, track} : Owner{};
 }
 
 juce::String Client::validatedGuid(ReaProject* project, MediaTrack* track) const
@@ -125,6 +126,86 @@ void Client::markProjectDirty(ReaProject* project) const
         mark(project);
 }
 
+int Client::playState(ReaProject* project) const
+{
+    const auto read = api<int (*)(ReaProject*)>("GetPlayStateEx");
+    return read != nullptr && project != nullptr ? read(project) : -1;
+}
+
+int Client::projectRevision(ReaProject* project) const
+{
+    const auto read = api<int (*)(ReaProject*)>("GetProjectStateChangeCount");
+    return read != nullptr && project != nullptr ? read(project) : -1;
+}
+
+double Client::quarterAt(ReaProject* project, double seconds) const
+{
+    const auto read = api<double (*)(ReaProject*, double)>("TimeMap2_timeToQN");
+    return read != nullptr && project != nullptr
+        ? read(project, seconds) : std::numeric_limits<double>::quiet_NaN();
+}
+
+Client::CaptureRange Client::captureRange(const Owner& source) const
+{
+    const auto trackValue = api<double (*)(MediaTrack*, const char*)>("GetMediaTrackInfo_Value");
+    const auto numSends = api<int (*)(MediaTrack*, int)>("GetTrackNumSends");
+    const auto sendValue = api<double (*)(MediaTrack*, int, int, const char*)>("GetTrackSendInfo_Value");
+    const auto count = api<int (*)(MediaTrack*)>("CountTrackMediaItems");
+    const auto itemAt = api<void* (*)(MediaTrack*, int)>("GetTrackMediaItem");
+    const auto activeTake = api<MediaItem_Take* (*)(void*)>("GetActiveTake");
+    const auto isMidi = api<bool (*)(MediaItem_Take*)>("TakeIsMIDI");
+    const auto itemValue = api<double (*)(void*, const char*)>("GetMediaItemInfo_Value");
+    if (source.track == nullptr || trackValue == nullptr || numSends == nullptr ||
+        sendValue == nullptr || count == nullptr || itemAt == nullptr ||
+        activeTake == nullptr || isMidi == nullptr || itemValue == nullptr)
+        return {};
+
+    // VST3 receives the already merged stream. Reject tracks that could inject
+    // external MIDI rather than attributing received notes to this track's items.
+    if (trackValue(source.track, "I_RECARM") != 0.0)
+        return {};
+    for (int i = 0; i < numSends(source.track, -1); ++i)
+        if ((static_cast<int>(sendValue(source.track, -1, i, "I_MIDIFLAGS")) & 31) != 31 &&
+            sendValue(source.track, -1, i, "B_MUTE") == 0.0)
+            return {};
+
+    CaptureRange range;
+    bool found = false;
+    for (int i = 0, n = count(source.track); i < n; ++i)
+    {
+        auto* item = itemAt(source.track, i);
+        if (item == nullptr || itemValue(item, "B_MUTE") != 0.0)
+            continue;
+        auto* take = activeTake(item);
+        if (take == nullptr || !isMidi(take))
+            continue;
+        const auto start = itemValue(item, "D_POSITION");
+        const auto end = start + itemValue(item, "D_LENGTH");
+        if (!std::isfinite(start) || !std::isfinite(end) || end <= start)
+            continue;
+        range.begin = found ? std::min(range.begin, start) : start;
+        range.end = found ? std::max(range.end, end) : end;
+        found = true;
+    }
+    range.valid = true;
+    return range;
+}
+
+juce::String Client::trackName(const Owner& owner) const
+{
+    const auto read = api<bool (*)(MediaTrack*, char*, int)>("GetTrackName");
+    char name[4096] {};
+    return read != nullptr && owner.track != nullptr && read(owner.track, name, sizeof(name))
+        ? juce::String::fromUTF8(name) : juce::String();
+}
+
+int Client::trackOrdinal(const Owner& owner) const
+{
+    const auto read = api<double (*)(MediaTrack*, const char*)>("GetMediaTrackInfo_Value");
+    return read != nullptr && owner.track != nullptr
+        ? juce::jmax(0, static_cast<int>(read(owner.track, "IP_TRACKNUMBER"))) : 0;
+}
+
 juce::String Client::read(const juce::String& key) const
 {
     const auto read = api<const char* (*)(const char*, const char*)>("GetExtState");
@@ -170,6 +251,12 @@ juce::String activeSession(const Client& host, ReaProject* project, juce::uint32
 juce::String presenceKey(const juce::String& session, const juce::String& guid)
 {
     return "presence/" + session + "/" + guid;
+}
+
+juce::String commitKey(const juce::String& session, const juce::String& guid,
+                       const juce::String& origin)
+{
+    return "commit/" + session + "/" + guid + "/" + origin;
 }
 
 juce::String formatPresence(const juce::String& session, const juce::String& guid,

@@ -20,6 +20,14 @@ public:
     {
         ReaProject* project = nullptr;
         juce::String trackGuid;
+        MediaTrack* track = nullptr;
+    };
+
+    struct CaptureRange
+    {
+        double begin = 0.0;
+        double end = 0.0;
+        bool valid = false;
     };
 
     ~Client() override;
@@ -27,6 +35,12 @@ public:
     Owner owner() const;
     juce::StringArray uniqueTrackGuids(ReaProject*) const;
     void markProjectDirty(ReaProject*) const;
+    int playState(ReaProject*) const;
+    int projectRevision(ReaProject*) const;
+    double quarterAt(ReaProject*, double seconds) const;
+    CaptureRange captureRange(const Owner&) const;
+    juce::String trackName(const Owner&) const;
+    int trackOrdinal(const Owner&) const;
 
     juce::String read(const juce::String& key) const;
     void write(const juce::String& key, const juce::String& value) const;
@@ -41,6 +55,8 @@ private:
 juce::String routeKey(ReaProject*);
 juce::String activeSession(const Client&, ReaProject*, juce::uint32 now);
 juce::String presenceKey(const juce::String& session, const juce::String& guid);
+juce::String commitKey(const juce::String& session, const juce::String& guid,
+                       const juce::String& origin);
 juce::String formatPresence(const juce::String& session, const juce::String& guid,
                             const juce::String& instance, const juce::String& label,
                             juce::uint32 stamp);

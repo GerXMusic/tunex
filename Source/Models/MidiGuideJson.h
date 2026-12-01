@@ -3,7 +3,7 @@
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 #pragma once
 
-#include "../JuceHeader.h"
+#include <juce_core/juce_core.h>
 #include "MidiGuide.h"
 
 /**

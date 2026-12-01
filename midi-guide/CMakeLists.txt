@@ -24,7 +24,8 @@ juce_add_plugin(TuneXMidiGuide
     NEEDS_MIDI_OUTPUT TRUE
     COPY_PLUGIN_AFTER_BUILD FALSE)
 
-target_sources(TuneXMidiGuide PRIVATE MidiGuidePlugin.cpp
+target_sources(TuneXMidiGuide PRIVATE MidiGuidePlugin.cpp PlaybackCapture.cpp
+    "${root}/Source/Models/MidiGuideJson.cpp"
     "${root}/Source/Plugin/ReaperMidiGuideLink.cpp")
 target_include_directories(TuneXMidiGuide SYSTEM PRIVATE
     "${root}/third_party/JUCE/modules/juce_audio_processors_headless/format_types/VST3_SDK")
