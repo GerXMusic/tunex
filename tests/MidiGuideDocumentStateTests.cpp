@@ -323,6 +323,13 @@ void testVerifiedCommitIsScopedAndRankedPerGuid()
     CHECK(v9.acceptVerifiedGuideCommit(first, leftGuid));
     CHECK(v9.publish()->guideCount() == 1);
     CHECK(v9.publish()->indexOf(capture.id) == 0);
+    v9.bindTrack("name:Coros");
+    CHECK(!v9.canApplyAt(0)); // display name cannot stand in for a Cockos GUID
+    CHECK(!v9.removeAt(0));
+    v9.bindTrack("reaper-track:" + rightGuid);
+    CHECK(!v9.canApplyAt(0));
+    v9.bindTrack(owner);
+    CHECK(v9.canApplyAt(0));
 
     auto file = makeGuide("file:local", "Coros", 1, kProjectA, 1);
     file.kind = "file";
