@@ -208,6 +208,70 @@ void testProjectsDoNotLeak()
         CHECK(ref.projectId != kProjectB);
 }
 
+// C1 controls: V9's freshness is enough to admit A into TWO open documents.
+// Characterise the legacy path; a new delivery protocol must reject this in B.
+void testLegacyFreshDeliveryCanReachTwoOpenDocuments()
+{
+    DocumentMidiGuideStore a;
+    DocumentMidiGuideStore b;
+    openDocument(a, 1000);
+    openDocument(b, 1100);
+    a.bindTrack("name:Lead");
+    b.bindTrack("name:Lead");
+    for (auto* store : {&a, &b})
+    {
+        store->setLiveProject(kProjectA, 1200);
+        CHECK(store->syncLive(projectAGuides(), true));
+        CHECK(store->publish()->indexOf("reaper:{LEAD-A}") >= 0);
+    }
+}
+
+void testLegacyPrecedenceCollapsesHomonyms()
+{
+    DocumentMidiGuideStore store;
+    openDocument(store, 1000);
+    store.bindTrack("name:Lead");
+    store.setLiveProject(kProjectA, 2000);
+    const auto script = makeGuide("reaper:{LEAD-A}", "Lead", 1, kProjectA, 4);
+    const auto otherTrack = makeGuide("companion:{LEAD-C}", "Lead", 2, kProjectA, 2);
+    CHECK(store.syncLive({script, otherTrack}, true));
+    const auto rows = store.publish();
+    CHECK(rows->guideCount() == 1);
+    CHECK(rows->indexOf(script.id) < 0); // different GUID, lost via the name key
+    CHECK(rows->indexOf(otherTrack.id) >= 0);
+}
+
+void testSnapshotReplacementAndEmptyRoundTrip()
+{
+    DocumentMidiGuideStore store;
+    openDocument(store, 1000);
+    store.bindTrack("name:Lead");
+    store.setLiveProject(kProjectA, 2000);
+    auto capture = makeGuide("companion:{LEAD-A}", "Lead", 1, kProjectA, 4);
+    CHECK(store.syncLive({capture}, true));
+    const auto first = store.publish();
+    CHECK(first->guideAt(0)->notes.size() == 4);
+
+    capture.notes = {{2.0, 3.0, 71.0f, 0.8f}};
+    CHECK(store.syncLive({capture}, true));
+    const auto second = store.publish();
+    CHECK(second->guideCount() == 1);
+    CHECK(second->guideAt(0)->notes.size() == 1);
+    CHECK(second->guideAt(0)->notes[0].pitch == 71.0f);
+    CHECK(first->guideAt(0)->notes.size() == 4);
+
+    capture.notes.clear();
+    CHECK(store.syncLive({capture}, true));
+    CHECK(store.publish()->guideAt(0)->notes.empty());
+
+    DocumentMidiGuideStore reopened;
+    reopened.restoreDocumentState(store.serializeDocumentState());
+    const auto rows = reopened.publish();
+    CHECK(rows->guideCount() == 1);
+    CHECK(rows->indexOf(capture.id) == 0);
+    CHECK(rows->guideAt(0)->notes.empty());
+}
+
 // (c) Migracion / entrega: un documento vacio adopta una entrega FRESCA del
 // .lua; el marcador viejo (otra sesion, otro proyecto) no entra.
 void testMigrationOnlyFromAFreshDelivery()
@@ -472,6 +536,9 @@ int main()
 {
     testRoundTripKeepsRowsAndNotes();
     testProjectsDoNotLeak();
+    testLegacyFreshDeliveryCanReachTwoOpenDocuments();
+    testLegacyPrecedenceCollapsesHomonyms();
+    testSnapshotReplacementAndEmptyRoundTrip();
     testMigrationOnlyFromAFreshDelivery();
     testStoredGuideWinsOverLiveOfSameTrack();
     testOneRowPerTrackAndPrecedence();

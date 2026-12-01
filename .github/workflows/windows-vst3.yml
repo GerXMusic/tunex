@@ -23,6 +23,10 @@ on:
         description: "G1: record the ARA tempo map in one-off builds (ON/OFF)"
         required: false
         default: "OFF"
+      identity_probe:
+        description: "C1: build only the disposable Cockos/ARA identity probe"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -33,6 +37,7 @@ concurrency:
 
 jobs:
   windows-vst3:
+    if: ${{ !inputs.identity_probe }}
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
@@ -79,5 +84,26 @@ jobs:
         with:
           name: TuneX-vst3-Windows-x64
           path: TuneX.vst3.zip
+          retention-days: 7
+          if-no-files-found: error
+
+  identity-probe:
+    if: ${{ inputs.identity_probe }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          submodules: recursive
+          persist-credentials: false
+      - name: Build the isolated C1 probe
+        run: |
+          cmake -S tools/spy/identity -B build-probe -A x64
+          cmake --build build-probe --config Release --target TuneXIdentityProbe_VST3 --parallel 4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+        with:
+          name: TuneX-C1-identity-probe
+          path: build-probe/TuneXIdentityProbe_artefacts/Release/VST3
           retention-days: 7
           if-no-files-found: error
