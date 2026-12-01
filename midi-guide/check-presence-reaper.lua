@@ -94,6 +94,21 @@ local function existingInstances()
     return states
 end
 
+local function request(instance, command, nextStep)
+    local id = r.genGuid():gsub("[{}%-]", "")
+    local requestFile = reqDir .. "/request_" .. id .. ".json"
+    local result = reqDir .. "/response_" .. id .. ".json"
+    local text = ('{"request_id":"%s","target_instance":"%s","command":"%s","panel":"layers"}')
+        :format(id, instance, command)
+    write(requestFile .. ".tmp", text)
+    assert(os.rename(requestFile .. ".tmp", requestFile))
+    untilReady("TuneX MCP response for " .. command, function() return read(result) end, function(data)
+        os.remove(result)
+        check(data:match('"ok"%s*:%s*true'), command .. " failed: " .. data)
+        nextStep(data)
+    end)
+end
+
 local function openTuneX(t, nextStep)
     local old = existingInstances()
     r.TrackFX_Show(t, 0, 3)
@@ -104,24 +119,17 @@ local function openTuneX(t, nextStep)
                 if data and data:match('"project_loaded"%s*:%s*true') then return id end
             end
         end
-    end, nextStep, 75)
+    end, function(id)
+        request(id, "show_rail_panel", function() nextStep(id) end)
+    end, 75)
 end
 
 local function visiblePresence(instance, label, nextStep)
     local deadline = r.time_precise() + 20
     local function query()
-        local id = r.genGuid():gsub("[{}%-]", "")
-        local request = reqDir .. "/request_" .. id .. ".json"
-        local result = reqDir .. "/response_" .. id .. ".json"
-        local text = ('{"request_id":"%s","target_instance":"%s","command":"guide_debug"}')
-            :format(id, instance)
-        write(request .. ".tmp", text)
-        assert(os.rename(request .. ".tmp", request))
-        untilReady("TuneX guide_debug response", function() return read(result) end, function(data)
-            os.remove(result)
+        request(instance, "guide_debug", function(data)
             local shown = data:match('"companion_presence_text"%s*:%s*"([^"]*)"')
             if shown == label then
-                check(data:match('"ok"%s*:%s*true'), "guide_debug did not confirm the query")
                 check(data:match('"guide_count"%s*:%s*0'), "empty presence created a stored guide")
                 log("panel=" .. (shown == "" and "(empty)" or shown) .. " guide_count=0")
                 nextStep()
