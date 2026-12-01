@@ -16,6 +16,7 @@
 
 struct ReaProject;
 struct MediaTrack;
+struct MediaItem_Take;
 
 namespace cockos
 {
@@ -30,6 +31,8 @@ class ProbeDocument final : public juce::ARADocumentControllerSpecialisation
 public:
     using ARADocumentControllerSpecialisation::ARADocumentControllerSpecialisation;
 
+    std::string session = juce::Uuid().toString().toStdString();
+
 private:
     bool doStoreObjectsToStream(juce::ARAOutputStream&,
                                 const juce::ARAStoreObjectsFilter*) noexcept override
@@ -40,6 +43,7 @@ private:
     bool doRestoreObjectsFromStream(juce::ARAInputStream&,
                                     const juce::ARARestoreObjectsFilter*) noexcept override
     {
+        session = juce::Uuid().toString().toStdString();
         return true;
     }
 };
@@ -57,6 +61,7 @@ public:
         if (const auto* path = std::getenv("TUNEX_C1_PROBE_LOG"))
         {
             logPath = path;
+            suppressSource = std::getenv("TUNEX_C1_FIXTURE_COPY") != nullptr;
             startTimerHz(5);
         }
     }
@@ -119,48 +124,91 @@ private:
         const auto enumerate = api<ReaProject* (*)(int, char*, int)>("EnumProjects");
         const auto validate = api<bool (*)(ReaProject*, void*, const char*)>("ValidatePtr2");
         const auto trackInfo = api<void* (*)(MediaTrack*, const char*, void*)>("GetSetMediaTrackInfo");
+        const auto trackString = api<bool (*)(MediaTrack*, const char*, char*, bool)>("GetSetMediaTrackInfo_String");
+        const auto takeInfo = api<void* (*)(MediaItem_Take*, const char*, void*)>("GetSetMediaItemTakeInfo");
         const auto extension = api<int (*)(ReaProject*, const char*, const char*, char*, int)>("GetProjExtState");
         const auto guid = api<const GUID* (*)(MediaTrack*)>("GetTrackGUID");
         const auto formatGuid = api<void (*)(const GUID*, char*)>("guidToString");
-        if (enumerate == nullptr || validate == nullptr || trackInfo == nullptr ||
-            extension == nullptr || guid == nullptr || formatGuid == nullptr)
+        const auto getVolatile = api<const char* (*)(const char*, const char*)>("GetExtState");
+        const auto setVolatile = api<void (*)(const char*, const char*, const char*, bool)>("SetExtState");
+        if (enumerate == nullptr || validate == nullptr || trackInfo == nullptr || trackString == nullptr ||
+            takeInfo == nullptr || extension == nullptr || guid == nullptr || formatGuid == nullptr ||
+            getVolatile == nullptr || setVolatile == nullptr)
         {
             write("missing_cockos_api");
             return;
         }
 
-        auto* track = static_cast<MediaTrack*>(host->getReaperParent(1));
+        auto* directTrack = static_cast<MediaTrack*>(host->getReaperParent(1));
+        auto* take = static_cast<MediaItem_Take*>(host->getReaperParent(2));
         auto* project = static_cast<ReaProject*>(host->getReaperParent(3));
         bool openProject = false;
         for (int tab = 0; auto* candidate = enumerate(tab, nullptr, 0); ++tab)
             openProject |= candidate == project;
+        auto* track = directTrack;
+        if (openProject && take != nullptr && validate(project, take, "MediaItem_Take*"))
+        {
+            auto* takeTrack = static_cast<MediaTrack*>(takeInfo(take, "P_TRACK", nullptr));
+            track = directTrack == nullptr || directTrack == takeTrack ? takeTrack : nullptr;
+        }
         const bool validTrack = openProject && track != nullptr &&
                                 validate(project, track, "MediaTrack*");
         const bool sameParent = validTrack && trackInfo(track, "P_PROJECT", nullptr) == project;
 
         char projectMarker[64] {};
         char trackGuid[64] {};
+        if (openProject)
+            extension(project, "TuneXC1Probe", "project", projectMarker, sizeof(projectMarker));
         if (sameParent)
         {
-            extension(project, "TuneXC1Probe", "project", projectMarker, sizeof(projectMarker));
             if (const auto* value = guid(track))
                 formatGuid(value, trackGuid);
         }
 
+        auto* document = getDocumentController();
         std::ostringstream line;
         line << "context project=" << project << " active=" << enumerate(-1, nullptr, 0)
              << " track=" << track << " verified=" << sameParent
-             << " marker=" << projectMarker << " guid=" << trackGuid;
+             << " marker=" << projectMarker << " guid=" << trackGuid
+             << " direct=" << directTrack << " take=" << take
+             << " role=" << (isPlaybackRenderer() ? "playback" : isEditorView() ? "editor" : "none")
+             << " doc=" << document;
         if (auto* renderer = getPlaybackRenderer())
         {
-            line << " doc=" << renderer->getDocumentController();
             for (auto* region : renderer->getPlaybackRegions<juce::ARAPlaybackRegion>())
                 if (const auto* sequence = region->getRegionSequence())
                     line << " sequence=" << sequence;
         }
-        else
+
+        // Exercise the proposed process-local rendezvous with sentinel values.
+        // The producer does not use the active tab or read the ARA object.
+        constexpr auto routes = "TuneXC1ProbeRoutes";
+        constexpr auto deliveries = "TuneXC1ProbeDeliveries";
+        std::ostringstream projectKey;
+        projectKey << project;
+        if (openProject && document != nullptr && projectMarker[0] != '\0')
         {
-            line << " doc=none";
+            auto* model = ProbeDocument::getSpecialisedDocumentController<ProbeDocument>(document);
+            setVolatile(routes, projectKey.str().c_str(), model->session.c_str(), false);
+            const auto* observed = getVolatile(deliveries, model->session.c_str());
+            line << " session=" << model->session << " received="
+                 << (observed == nullptr || *observed == '\0' ? "none" : observed);
+        }
+        else if (sameParent && !suppressSource)
+        {
+            char source[4096] {};
+            if (trackString(track, "P_EXT:TuneXC1Source", source, false) && source[0] == '1')
+            {
+                const auto* route = getVolatile(routes, projectKey.str().c_str());
+                if (route != nullptr && *route != '\0')
+                {
+                    const std::string session(route);
+                    const auto payload = std::string(projectMarker) + ":" + trackGuid + ":" +
+                                         instanceId.toString().toStdString();
+                    setVolatile(deliveries, session.c_str(), payload.c_str(), false);
+                    line << " delivered=" << session;
+                }
+            }
         }
         write(line.str());
     }
@@ -179,6 +227,7 @@ private:
     cockos::IReaperHostApplication* host = nullptr;
     std::string logPath;
     std::string lastLine;
+    bool suppressSource = false;
 };
 } // namespace
 
