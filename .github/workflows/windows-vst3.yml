@@ -50,7 +50,7 @@ jobs:
           -DUSE_DIRECTML=ON
           -DUSE_BUNDLED_DIRECTML_RUNTIME=ON
           -DUSE_ASIO=OFF
-          -DPITCHNET_ARA_DIAGNOSTICS=ON
+          -DPITCHNET_ARA_DIAGNOSTICS=OFF
           -DPITCHNET_TEMPO_MAP_PROBE=${{ inputs.tempo_probe || 'OFF' }}
           -DPITCHNET_BUILD_TESTS=OFF
 

@@ -11,7 +11,8 @@
 #include "../../Utils/Core/Constants.h"
 #include "../../Audio/DSP/MelSpectrogram.h"
 #include "../../Utils/Core/Localization.h"
-#include "../../Utils/Diagnostics/AraDiagnostics.h"
+
+#include "../../Utils/Diagnostics/RestoreProbe.h"
 #include "../PitchNetAudioModification.h"
 #include "../ARADocumentController.h"
 #include "AraProjectCoverage.h"
@@ -309,7 +310,7 @@ bool PitchNetAudioProcessor::restoredAraProjectAppearsToCover(
 void PitchNetAudioProcessor::restoreAraRegionProject(const juce::String &regionKey,
                                                      const void *data,
                                                      size_t sizeInBytes) {
-  ARA_DIAG("restoreProject key=" + regionKey + " bytes=" +
+  restoreProbe("Project key=" + regionKey + " bytes=" +
            juce::String((int)sizeInBytes) + " activeKey=" + activeRegionKey);
   if (regionKey.isEmpty() || data == nullptr || sizeInBytes == 0)
     return;
@@ -331,7 +332,7 @@ void PitchNetAudioProcessor::restoreAraRegionProject(const juce::String &regionK
     const juce::String liveKey =
         regionKey == activeRegionKey ? activeRegionKey : juce::String();
 
-    ARA_DIAG("restoreInstall key=" + regionKey +
+    restoreProbe("Install key=" + regionKey +
              " live=" + juce::String(liveKey.isEmpty() ? 0 : 1) +
              " editor=" + juce::String(mainComponent != nullptr ? 1 : 0));
 
@@ -362,7 +363,7 @@ void PitchNetAudioProcessor::restoreAraRegionProject(const juce::String &regionK
     if (mainComponent == nullptr || liveKey != activeRegionKey)
       return;
 
-    ARA_DIAG("restoreShell key=" + liveKey + " hasProject=" +
+    restoreProbe("Shell key=" + liveKey + " hasProject=" +
              juce::String(liveState.project != nullptr ? 1 : 0) +
              " wf=" +
              juce::String(liveState.project != nullptr
@@ -441,7 +442,7 @@ void PitchNetAudioProcessor::restoreAraRegionProject(const juce::String &regionK
   const bool binaryRestored =
       ProjectSerializer::fromBinaryArchive(*project, data, sizeInBytes) &&
       projectHasRestorableAnalysisData(*project);
-  ARA_DIAG("restoreParse key=" + regionKey + " bin=" +
+  restoreProbe("Parse key=" + regionKey + " bin=" +
            juce::String(binaryRestored ? 1 : 0) + " f0=" +
            juce::String((int)project->getAudioData().f0.size()) + " notes=" +
            juce::String((int)project->getNotes().size()) + " wf=" +
