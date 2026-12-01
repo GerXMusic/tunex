@@ -1,8 +1,10 @@
-# TuneX MIDI Guide (C2)
+# TuneX MIDI Guide
 
-VST3 independiente para Windows x64. La prueba de identidad de C1 cubre
-REAPER 7.86/x64 con carga nativa. El botón **Capturar** arma la instancia
-en C2; la recolección de eventos y el reemplazo de la guía son C3.
+VST3 independiente para Windows x64. El alcance medido de identidad es
+REAPER 7.86/x64 con carga nativa. Para capturar, detén el transporte,
+coloca el cursor antes del primer ítem MIDI de la pista, pulsa
+**Capturar**, reproduce una pasada completa y detén el transporte
+después del último ítem. El nombre provisional se puede sustituir.
 
 Para construir los dos bundles desde la rama de trabajo:
 `gh workflow run windows-vst3.yml --ref feat/midi-guide-c1-c4 -f midi_guide=true`.
@@ -26,3 +28,14 @@ una fuente vacía en A y otra en B. Comprueba si el anfitrión permite dos
 instancias del compañero en una pista y comprueba por el MCP local el texto
 real del panel de TuneX y el contador de guías persistibles en cada pestaña.
 La evidencia queda en `result.txt`.
+
+## Prueba de captura (C3)
+
+El mismo perfil desechable se puede usar con el nuevo compañero y el TuneX
+validado en C2. Para compilar solo el compañero, añade `-f midi_guide_only=true`.
+Usa una carpeta distinta bajo `%TEMP%\opencode\c3-midi-guide` como
+`TUNEX_C3_FIXTURE_DIR` y apunta `TUNEX_C3_REFERENCE_SCRIPT` a
+`tools/reaper/tunex_send_midi_guide.lua`. Ejecuta `check-capture-reaper.lua`
+en el REAPER del perfil de prueba. La referencia `.lua` escribe sus archivos
+dentro de ese perfil; compara inicio, fin y altura por nota en dos mapas
+de tempo. El resultado y los JSON de ambas fuentes quedan junto al perfil.
