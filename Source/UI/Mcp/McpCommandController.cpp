@@ -342,6 +342,7 @@ void McpCommandController::handleGuideDebug(MainComponent::McpCommandContext &ct
         auto *sourceObject = new juce::DynamicObject();
         sourceObject->setProperty("source_id", ref.id);
         sourceObject->setProperty("track_key", ref.trackKey);
+        sourceObject->setProperty("source_origin", ref.sourceOrigin);
         sourceObject->setProperty("track_name", ref.trackName);
         sourceObject->setProperty("role", ref.role);
         sourceObject->setProperty(

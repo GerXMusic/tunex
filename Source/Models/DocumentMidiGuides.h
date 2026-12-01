@@ -175,7 +175,11 @@ public:
 
     // C1: enable the verified route, even if the host binding is not ready.
     // The token is issued by this document's host adapter, never by a sender.
+    void useVerifiedGuideDelivery();
     void setVerifiedGuideSession(const juce::String& session);
+    const juce::String& getVerifiedGuideSession() const { return verifiedGuideSession; }
+    bool usesVerifiedGuideDelivery() const { return verifiedGuideRouteOnly; }
+    std::uint64_t getVerifiedGuideChanges() const { return verifiedGuideChanges; }
     bool acceptVerifiedGuideCommit(const juce::String& envelope,
                                    const juce::String& hostTrackGuid);
     bool setCompanionPresences(juce::StringArray names);
@@ -424,6 +428,7 @@ private:
     juce::String documentProjectId;     // project id stored with the guides
     bool verifiedGuideRouteOnly = false;
     juce::String verifiedGuideSession;
+    std::uint64_t verifiedGuideChanges = 0;
     juce::StringArray companionPresences;
     std::map<std::pair<juce::String, juce::String>, juce::int64> verifiedGuideRevisions;
     juce::int64 documentOpenedAtMs = 0; // wall clock at open (freshness)

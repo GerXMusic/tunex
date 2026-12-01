@@ -30,6 +30,27 @@
 #include <windows.h>
 #endif
 
+#if JucePlugin_Enable_ARA
+juce::String PitchNetAudioProcessorEditor::guideOwnerTrackKey(
+    juce::ARADocument* document, juce::ARARegionSequence* sequence)
+{
+  if (document == nullptr || sequence == nullptr)
+    return {};
+#if JUCE_WINDOWS
+  if (auto* controller = audioProcessor.getDocumentController()) {
+    auto* model = juce::ARADocumentControllerSpecialisation::
+        getSpecialisedDocumentController<PitchNetDocumentController>(controller);
+    if (const auto verified = model->reaperGuideKeyForSequence(sequence); verified.isNotEmpty())
+      return verified;
+  }
+#endif
+  const auto& sequences = document->getRegionSequences<juce::ARARegionSequence>();
+  const auto position = std::find(sequences.begin(), sequences.end(), sequence);
+  const auto index = position == sequences.end() ? 0 : static_cast<int>(position - sequences.begin());
+  return trackKeyForTrack(juce::String(sequence->getName()), index);
+}
+#endif
+
 // U3 (D-397): setupARAMode() moved verbatim out of PluginEditor.cpp. It is the
 // ARA branch of the constructor: bind the editor to the document controller,
 // listen for host selection changes and activate the initial region/track.
@@ -434,15 +455,3 @@ void PitchNetAudioProcessorEditor::setupARAMode() {
     return;
 #endif
 }
-#if JucePlugin_Enable_ARA
-void PitchNetAudioProcessorEditor::refreshHostTempoMapAndGuidePresence()
-{
-  refreshHostTempoMap();
-#if JUCE_WINDOWS
-  if (auto* document = audioProcessor.getDocumentController())
-    juce::ARADocumentControllerSpecialisation::
-        getSpecialisedDocumentController<PitchNetDocumentController>(document)
-            ->refreshReaperGuidePresence(audioProcessor);
-#endif
-}
-#endif

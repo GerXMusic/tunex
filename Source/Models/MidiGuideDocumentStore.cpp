@@ -15,11 +15,16 @@
 #include "MidiGuideJson.h"
 #include "MidiGuideSourceRules.h"
 
-void DocumentMidiGuideStore::setVerifiedGuideSession(const juce::String& session)
+void DocumentMidiGuideStore::useVerifiedGuideDelivery()
 {
     if (!verifiedGuideRouteOnly)
         markDirty();
     verifiedGuideRouteOnly = true;
+}
+
+void DocumentMidiGuideStore::setVerifiedGuideSession(const juce::String& session)
+{
+    useVerifiedGuideDelivery();
     applyPendingDocumentState();
     if (verifiedGuideSession != session)
     {
@@ -100,6 +105,7 @@ bool DocumentMidiGuideStore::acceptVerifiedGuideCommit(const juce::String& envel
         guide.visible = previous->guide->visible;
     addOrReplace(target, std::move(guide), "document");
     lastRevision = revisionNumber;
+    ++verifiedGuideChanges;
     return true;
 }
 

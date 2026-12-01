@@ -709,10 +709,23 @@ void PitchNetAudioProcessor::ensureHeadlessAraBinding() {
 
 void PitchNetAudioProcessor::didBindToARA() noexcept {
   juce::AudioProcessorARAExtension::didBindToARA();
+#if JUCE_WINDOWS
+  if (juce::PluginHostType().isReaper())
+    if (auto* document = getDocumentController()) {
+      auto* controller = juce::ARADocumentControllerSpecialisation::
+          getSpecialisedDocumentController<PitchNetDocumentController>(document);
+      controller->getMidiGuideStore().useVerifiedGuideDelivery();
+      reaperGuideTimer.startTimerHz(4);
+    }
+#endif
   ensureHeadlessAraBinding();
 }
 
 PitchNetAudioProcessor::~PitchNetAudioProcessor() {
+#if JUCE_WINDOWS
+  reaperGuideTimer.stopTimer();
+  detachReaperGuideLink();
+#endif
 #if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
   ARA_DIAG("D141 instance destroyed: " + juce::String(diagInstanceId));
   araUnregisterProcessor(diagInstanceId);

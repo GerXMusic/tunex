@@ -90,8 +90,7 @@ end
 -- Identity of the OPEN project (V8/D-409). The GUID lives in the project's own
 -- extended state, so it is restored with the .rpp by any REAPER install; it is
 -- generated once, the first time the script runs in that project.
-local function projectIdentity()
-    local proj = reaper.EnumProjects(-1, "")
+local function projectIdentity(proj)
     if not proj then
         return { id = "", name = UNSAVED_NAME, path = "" }
     end
@@ -290,37 +289,42 @@ local function collectTrackNotes(track)
 end
 
 local function main()
-    local project = projectIdentity()
+    local owner = reaper.EnumProjects(-1, "")
+    local project = projectIdentity(owner)
+    local address = owner and tostring(owner):match("([%x]+)$")
+    local scope = "TuneXMidiGuide.v1"
+    local session = address and reaper.GetExtState(scope, "route/" .. address:upper()) or ""
+    local verified = session:match("^[%x]+$") ~= nil and #session == 32
 
-    local appdata = os.getenv("APPDATA")
-    if not appdata then
-        return { ok = false, error = "APPDATA not set" }
+    local guideDir, purged = nil, 0
+    if not verified then
+        local appdata = os.getenv("APPDATA")
+        if not appdata then
+            return { ok = false, error = "APPDATA not set" }
+        end
+        guideDir = appdata .. "\\TuneX\\guides\\live"
+        reaper.RecursiveCreateDirectory(guideDir, 0)
+        -- Legacy receivers still need the marker even when the selection has
+        -- no guide. Validated TuneX documents never read this global channel.
+        if project.id ~= "" then
+            writeProjectMarker(guideDir, project)
+            purged = purgeForeignGuides(guideDir, project.id)
+        end
     end
-    local guideDir = appdata .. "\\TuneX\\guides\\live"
-    reaper.RecursiveCreateDirectory(guideDir, 0)
 
-    -- V8/D-409: identity and purge FIRST, so they happen even when the selected
-    -- track has nothing to send (a project with no guide still gets marked, and
-    -- the guides of the previous project still go).
-    local purged = 0
-    if project.id ~= "" then
-        writeProjectMarker(guideDir, project)
-        purged = purgeForeignGuides(guideDir, project.id)
-    end
-
-    local selected = reaper.CountSelectedTracks(0)
+    local selected = owner and reaper.CountSelectedTracks(owner) or 0
     if selected == 0 then
         return { ok = false, project = project, purged_files = purged,
                  error = "no track selected" }
     end
     -- The first selected track: a guide is ONE track.
-    local track = reaper.GetSelectedTrack(0, 0)
+    local track = reaper.GetSelectedTrack(owner, 0)
     if not track then
         return { ok = false, project = project, purged_files = purged,
                  error = "no track selected" }
     end
 
-    local trackGuid = reaper.GetTrackGUID(track)
+    local trackGuid = reaper.GetTrackGUID(track):upper()
     if selected > 1 then
         reaper.ShowConsoleMsg(string.format(
             "TuneX guide: %d tracks selected; using the first one. " ..
@@ -366,6 +370,31 @@ local function main()
     end
 
     local label = trackName ~= "" and trackName or "MIDI"
+    if verified then
+        if reaper.GetExtState(scope, "route/" .. address:upper()) ~= session or
+            not reaper.ValidatePtr2(owner, track, "MediaTrack*") then
+            return { ok = false, project = project, error = "project route changed" }
+        end
+        local key = "commit/" .. session .. "/" .. trackGuid .. "/reaper"
+        local revision = (tonumber(reaper.GetExtState(scope, key .. "/revision")) or 0) + 1
+        local payload = ('{"format":1,"operation":"commit","session":"%s","trackGuid":"%s",' ..
+            '"instance":"reascript","revision":%d,"guide":{"id":"%s","label":"%s",' ..
+            '"kind":"reascript","trackName":"%s","trackOrdinal":%d,"projectId":"%s",' ..
+            '"projectName":"%s","notes":[%s]}}')
+            :format(session, jsonEscape(trackGuid), revision,
+                    jsonEscape(sourceId), jsonEscape(label), jsonEscape(trackName),
+                    trackNumber, jsonEscape(project.id), jsonEscape(project.name),
+                    table.concat(parts, ","))
+        reaper.SetExtState(scope, key .. "/revision", tostring(revision), false)
+        reaper.SetExtState(scope, key, payload, false)
+        return {
+            ok = true, path = "TuneX document", project = project, track_ordinal = trackNumber,
+            notes = #entries, items = midiItems, muted_items = mutedItems, muted_skipped = mutedNotes,
+            purged_files = 0, removed_files = 0, source_id = sourceId, label = label,
+            first = entries[1], last = entries[#entries],
+        }
+    end
+
     -- `track_name` is the ORIGIN track name: it is the role and the owner
     -- bucket of the guide (D-401, D-405), never the track that receives it.
     -- `project_*` is the identity of the project the guide was measured in

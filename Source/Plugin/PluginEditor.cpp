@@ -339,7 +339,7 @@ void PitchNetAudioProcessorEditor::timerCallback() {
     refreshAraRegionList();
     // D-310: same cadence; the ARA content reader must stay off the audio
     // thread and off the paint path.
-    refreshHostTempoMapAndGuidePresence();
+    refreshHostTempoMap();
   }
 #endif
 }
@@ -699,30 +699,6 @@ juce::String araTrackKey(juce::ARARegionSequence *sequence) {
 
 namespace {
 
-// R5d (D-358) / R11b (D-365) / R11d (D-367): stable identity of one track for
-// the document's guide store. Neither the RegionSequence ADDRESS (recreated
-// when the editor closes and reopens, R5c), the ARADocument address (recreated
-// when the project closes and reopens, R11) nor the track's item/source list
-// (any added, removed or moved item renamed the key, R11c G-B2) is part of it.
-// The key is the track NAME, which the host restores with the project. See
-// Models/TrackIdentity.h and Plugin/AraSourceIdentity.h.
-juce::String stableTrackKey(juce::ARADocument *document,
-                            juce::ARARegionSequence *sequence) {
-  if (sequence == nullptr)
-    return {};
-  int ordinal = 0;
-  if (document != nullptr) {
-    const auto sequences =
-        document->getRegionSequences<juce::ARARegionSequence>();
-    for (size_t i = 0; i < sequences.size(); ++i)
-      if (sequences[i] == sequence) {
-        ordinal = static_cast<int>(i);
-        break;
-      }
-  }
-  return trackKeyForTrack(juce::String(sequence->getName()), ordinal);
-}
-
 // The track colour the DAW sends through ARA. Hosts set it on the region
 // sequence (the track) itself; some only colour the clips, so fall back to the
 // first clip's colour on that track. hasHostColour is false when the DAW sent
@@ -998,7 +974,7 @@ void PitchNetAudioProcessorEditor::publishAraRegionPreviews(
                          ? static_cast<juce::ARADocument *>(
                                docController->getDocument())
                          : nullptr;
-    activeTrackKey = stableTrackKey(document, activeSequence);
+    activeTrackKey = guideOwnerTrackKey(document, activeSequence);
   }
   documentNoteIndex = buildDocumentNoteIndex(activeTrackKey, noteSpecs);
   publishDocumentNoteIndex(documentNoteIndex);

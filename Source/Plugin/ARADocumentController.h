@@ -195,6 +195,8 @@ public:
 #if JUCE_WINDOWS
   void refreshReaperGuidePresence(const PitchNetAudioProcessor&);
   void retireReaperGuideRoute(const PitchNetAudioProcessor&);
+  void forgetReaperGuideBinding(const PitchNetAudioProcessor&);
+  juce::String reaperGuideKeyForSequence(const juce::ARARegionSequence*) const;
 #endif
 #if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
   // D-137: the bypass parameter as the project has it (the INTENT of the
@@ -379,6 +381,12 @@ private:
 #if JUCE_WINDOWS
   juce::String reaperGuideRoute, reaperGuideSession;
   bool reaperGuideNeedsNewSession = false;
+  std::uint64_t lastMarkedReaperGuideChange = 0;
+  struct ReaperGuideTrackBinding {
+    const juce::ARARegionSequence* sequence;
+    juce::String key;
+  };
+  std::map<const PitchNetAudioProcessor*, ReaperGuideTrackBinding> reaperGuideBindings;
 #endif
   // R7 (D-360): sidecar writer for the store above and the document identity
   // its key is derived from.

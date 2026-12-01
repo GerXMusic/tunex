@@ -163,7 +163,8 @@ DocumentMidiGuideStore::unionEntries() const
     {
         // With no track bound the "" bucket IS the host bucket (hostBucket),
         // so its guides stay applicable exactly as before V2.
-        const bool isHost = item.first == trackKey;
+        const bool isHost = item.first == trackKey &&
+            (!verifiedGuideRouteOnly || midiGuideRules::isVerifiedReaperTrackKey(trackKey));
         for (const auto& entry : item.second.entries)
         {
             const auto found = indexById.find(entry.guide->id);
@@ -330,6 +331,11 @@ bool DocumentMidiGuideStore::bindTrack(const juce::String& newTrackKey)
     }
 
     trackKey = newTrackKey;
+    if (verifiedGuideRouteOnly && midiGuideRules::isVerifiedReaperTrackKey(trackKey))
+    {
+        applyPendingDocumentState();
+        adoptVerifiedTrackSources(trackKey, trackKey.fromFirstOccurrenceOf(":", false, false));
+    }
     auto& bucket = hostBucket();
     markDirty();
     publish();
@@ -736,6 +742,8 @@ int DocumentMidiGuideStore::upsert(GuideSource guide,
     // The host's guide only: importing on one track never touches another
     // track's sidecar (D-401 §2).
     const auto added = addOrReplace(hostBucket(), std::move(guide), origin);
+    if (verifiedGuideRouteOnly && midiGuideRules::isVerifiedReaperTrackKey(trackKey))
+        ++verifiedGuideChanges;
     persistBucket(hostBucket(), trackKey);
 
     const auto& bucket = hostBucket();
@@ -788,6 +796,8 @@ bool DocumentMidiGuideStore::removeAt(int index)
     }
     if (!removed)
         return false;
+    if (midiGuideRules::isVerifiedReaperTrackKey(owner))
+        ++verifiedGuideChanges;
 
     // V5/D-405 §4: a live guide also lives in guides/live, and removing it
     // only from the store brought it back on the next scan. The file goes

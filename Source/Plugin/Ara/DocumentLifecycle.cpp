@@ -111,6 +111,11 @@ void PitchNetDocumentController::didAddPlaybackRegionToRegionSequence(
 
 void PitchNetDocumentController::willDestroyRegionSequence(
     juce::ARARegionSequence *regionSequence) {
+#if JUCE_WINDOWS
+  for (auto& item : reaperGuideBindings)
+    if (item.second.sequence == regionSequence)
+      item.second.sequence = nullptr;
+#endif
   if (regionSequence != currentRegionSequence)
     return;
 

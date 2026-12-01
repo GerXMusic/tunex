@@ -58,7 +58,7 @@ private:
   void syncAAXARAPlayheadStateFromHost();
 
 #if JucePlugin_Enable_ARA
-    void refreshHostTempoMapAndGuidePresence();
+    juce::String guideOwnerTrackKey(juce::ARADocument*, juce::ARARegionSequence*);
     bool syncInitialARASelectionFromHost();
     // Regions this plugin instance can edit, newest host state each call:
     // the renderer's assignment when the host made one, otherwise whatever the

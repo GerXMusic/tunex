@@ -323,7 +323,7 @@ void MidiGuideController::refreshMidiGuideUi()
       // appended the take name, a mis-encoded separator and the note count;
       // the user asked for the track name only.
       const auto trackName = ref.trackName.trim();
-      juce::String label = trackName;
+      juce::String label = ref.sourceOrigin == "companion" ? ref.label : trackName;
       if (label.isEmpty())
         label = ref.label.isNotEmpty() ? juce::String(ref.label)
                                        : juce::String("MIDI");

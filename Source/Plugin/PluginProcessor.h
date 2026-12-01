@@ -170,6 +170,8 @@ public:
     return &reaperGuideHost;
   }
   const reaperMidiGuide::Client& getReaperGuideHost() const { return reaperGuideHost; }
+  void refreshReaperGuideLink();
+  void detachReaperGuideLink();
 #endif
 
   // Bind the realtime processor to the ARA document controller. Ownership of
@@ -428,6 +430,7 @@ private:
   PitchNetDocumentController *araDocumentController = nullptr;
 #if JUCE_WINDOWS
   reaperMidiGuide::Client reaperGuideHost;
+  juce::TimedCallback reaperGuideTimer{[this] { refreshReaperGuideLink(); }};
 #endif
 #endif
   IMainView *mainComponent = nullptr;
