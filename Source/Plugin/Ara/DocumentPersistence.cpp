@@ -214,7 +214,8 @@ bool PitchNetDocumentController::doRestoreObjectsFromStream(
             static_cast<size_t>(guidesSize));
       }
     }
-    midiGuideStore.stageDocumentState(documentGuides);
+    midiGuideStore.stageDocumentState(documentGuides,
+                                     version >= kPitchNetAraDocumentGuidesVersion);
     // V9/D-411: guides are staged here and applied outside this callback. The
     // canvas/list is refreshed AFTER the host's restore returns; doing either
     // inline stops the document project from restoring (measured in REAPER).
@@ -321,7 +322,7 @@ bool PitchNetDocumentController::doRestoreObjectsFromStream(
   // V9/D-411: an archive written before the guide section existed still says
   // "this project has no stored guides", so a live folder from another project
   // is not adopted on open.
-  midiGuideStore.stageDocumentState({});
+  midiGuideStore.stageDocumentState({}, false);
   notifyMidiGuidesChangedLater();
 
   restoreProjectStateToDocument(data.getData(), data.getSize());

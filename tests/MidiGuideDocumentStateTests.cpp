@@ -17,6 +17,9 @@
 //  (e) una fila por pista y precedencia companion > reaper > file;
 //  (f) un proyecto guardado sin guias (lista vacia) no adopta live ajeno;
 //  (g) el formato se rechaza entero cuando no es su version.
+//  (i) borrar una guia con su pista en el proyecto se queda borrado al
+//      reabrir: se purga el id de todos los buckets y la seccion v5 manda
+//      sobre la cache `midiGuides` (un archivo anterior a v5 si migra).
 #include "TestAssert.h"
 
 #include "../Source/Models/Project.h" // pulls JuceHeader first
@@ -383,6 +386,86 @@ void testStagedStateAppliesOnFirstUse()
     CHECK(staged.publish()->guideCount() == 2);
 }
 
+// (i) Borrar una guia con su pista TODAVIA en el proyecto tiene que quedarse
+// borrada al guardar y reabrir. Medido en REAPER (12/2026): la fila volvia.
+// Dos caminos de resurreccion, uno por defensa:
+//  1) el mismo id en dos buckets (la sincronizacion anterior a V5 dejaba una
+//     copia en el bucket del anfitrion): serializeDocumentState escribe TODOS
+//     los buckets, asi que la copia superviviente reescribia la fila;
+//  2) la seccion v5 del archivo es la verdad aunque venga vacia: la cache
+//     `midiGuides` del Project no se vuelve a importar (solo migra un archivo
+//     anterior a v5, que no tiene seccion).
+void testRemovalSticksAcrossReopen()
+{
+    // Documento con el id de Harm en su pista Y en el bucket del anfitrion.
+    midiGuideDocument::State duplicated;
+    duplicated.projectId = kProjectA;
+    for (const juce::String& trackKey :
+         {juce::String("name:Harm"), juce::String("name:Lead")})
+    {
+        midiGuideDocument::Record record;
+        record.trackKey = trackKey;
+        record.origin = "document";
+        record.guide = makeGuide("reaper:{HARM-A}", "Harm", 1, kProjectA, 40);
+        duplicated.records.push_back(std::move(record));
+    }
+    midiGuideDocument::Record leadRecord;
+    leadRecord.trackKey = "name:Lead";
+    leadRecord.origin = "document";
+    leadRecord.guide = makeGuide("reaper:{LEAD-A}", "Lead", 2, kProjectA,
+                                 kLeadNotes);
+    duplicated.records.push_back(std::move(leadRecord));
+
+    DocumentMidiGuideStore store;
+    openDocument(store, 5000);
+    store.restoreDocumentState(midiGuideDocument::serialize(duplicated), true);
+    store.bindTrack("name:Lead");
+    auto rows = store.publish();
+    CHECK(rows->guideCount() == 2); // una fila por id, no tres
+    CHECK(rows->indexOf("reaper:{HARM-A}") >= 0);
+
+    // Borrar la duplicada deja la otra intacta y borra las DOS copias.
+    CHECK(store.removeAt(rows->indexOf("reaper:{HARM-A}")));
+    rows = store.publish();
+    CHECK(rows->guideCount() == 1);
+    CHECK(rows->indexOf("reaper:{LEAD-A}") >= 0);
+
+    midiGuideDocument::State saved;
+    juce::String why;
+    CHECK(midiGuideDocument::parse(store.serializeDocumentState(), saved, why));
+    CHECK(saved.records.size() == 1);
+    CHECK(saved.records[0].guide.id == "reaper:{LEAD-A}");
+
+    // Borrar la ultima deja una seccion v5 valida y vacia.
+    CHECK(store.removeAt(0));
+    const auto emptySection = store.serializeDocumentState();
+    CHECK(midiGuideDocument::parse(emptySection, saved, why));
+    CHECK(saved.records.empty());
+
+    // Reabrir con la cache vieja del Project (que sigue llevando las dos): la
+    // seccion v5 presente manda y el cache no se importa.
+    Project stale;
+    stale.getMidiGuides() = projectAGuides();
+    DocumentMidiGuideStore reopened;
+    openDocument(reopened, 9000);
+    reopened.observeProjects({&stale});
+    reopened.restoreDocumentState(emptySection, true);
+    reopened.bindTrack("name:Lead");
+    CHECK(!reopened.importFromProject(stale));
+    CHECK(reopened.publish()->guideCount() == 0);
+
+    // Control: un archivo SIN seccion (anterior a v5) si migra el cache una vez,
+    // que es el camino de actualizacion que no se puede perder.
+    DocumentMidiGuideStore legacy;
+    openDocument(legacy, 9000);
+    legacy.observeProjects({&stale});
+    legacy.restoreDocumentState(juce::String(), false);
+    legacy.bindTrack("name:Lead");
+    CHECK(legacy.publish()->guideCount() == 2); // migracion del cache
+
+    std::printf("removal: la fila borrada no vuelve al reabrir (v5 manda)\n");
+}
+
 } // namespace
 
 int main()
@@ -395,6 +478,7 @@ int main()
     testSavedWithoutGuidesIsAnEmptyList();
     testWrongFormatIsRejectedWhole();
     testStagedStateAppliesOnFirstUse();
+    testRemovalSticksAcrossReopen();
     std::printf("MidiGuideDocumentStateTests: all checks passed\n");
     return 0;
 }

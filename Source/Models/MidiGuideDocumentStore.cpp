@@ -84,13 +84,16 @@ bool DocumentMidiGuideStore::trackHasStoredRow(
     return false;
 }
 
-void DocumentMidiGuideStore::stageDocumentState(const juce::String& text)
+void DocumentMidiGuideStore::stageDocumentState(const juce::String& text,
+                                                bool sectionPresent)
 {
     // V9/D-411: remembered now (a document with its own state, even empty), but
     // NOT parsed here: this runs inside the host's archive restore, and a
     // published row at that point stops the document project from restoring.
     documentStateRestored = true;
+    documentStateAuthoritative = sectionPresent;
     pendingDocumentText = text;
+    pendingDocumentSectionPresent = sectionPresent;
     hasPendingDocumentState = true;
 }
 
@@ -100,11 +103,14 @@ void DocumentMidiGuideStore::applyPendingDocumentState()
         return;
     hasPendingDocumentState = false;
     auto text = pendingDocumentText;
+    auto sectionPresent = pendingDocumentSectionPresent;
     pendingDocumentText.clear();
-    restoreDocumentState(text);
+    pendingDocumentSectionPresent = false;
+    restoreDocumentState(text, sectionPresent);
 }
 
-void DocumentMidiGuideStore::restoreDocumentState(const juce::String& text)
+void DocumentMidiGuideStore::restoreDocumentState(const juce::String& text,
+                                                  bool sectionPresent)
 {
     // The archive is the whole state of the document: replace, never merge.
     // This is also the "opened a project that has no guides" case (empty text,
@@ -112,7 +118,9 @@ void DocumentMidiGuideStore::restoreDocumentState(const juce::String& text)
     // folder of another project is not adopted later.
     hasPendingDocumentState = false;
     pendingDocumentText.clear();
+    pendingDocumentSectionPresent = false;
     documentStateRestored = true;
+    documentStateAuthoritative = sectionPresent;
     buckets.clear();
     documentProjectId.clear();
     prunedLiveIds.clear();

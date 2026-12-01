@@ -529,12 +529,17 @@ bool DocumentMidiGuideStore::importFromProject(const Project& project)
         return false;
     importedProjects.push_back(&project);
 
+    // V9/D-411: when a v5 archive owned the document (even an empty one), its
+    // guide section is the truth. A stale per-Project `midiGuides` cache must
+    // not resurrect a deleted guide on reopen.
+    if (documentStateAuthoritative)
+        return false;
+
     // R7 (D-360): when the sidecar answered, it is the truth. A Project copy
     // is only the one-time migration source, and importing it next to a valid
     // sidecar is how a removed guide came back.
     if (hostBucketConst().guidesFromDisk)
         return false;
-
     bool adopted = false;
     auto& bucket = hostBucket();
     for (const auto& legacy : project.getMidiGuides())
@@ -749,40 +754,54 @@ bool DocumentMidiGuideStore::removeAt(int index)
         return false;
 
     const auto id = unionList[static_cast<std::size_t>(index)].entry->guide->id;
-    auto& bucket = buckets[trackKey];
-    for (std::size_t i = 0; i < bucket.entries.size(); ++i)
-    {
-        if (bucket.entries[i].guide->id != id)
-            continue;
-        const auto guide = bucket.entries[i].guide;
-        const auto origin = bucket.entries[i].origin;
-        bucket.entries.erase(bucket.entries.begin() +
-                             static_cast<std::vector<Entry>::difference_type>(i));
-        markDirty();
-        // Removing the last guide is state too: diskAuthoritative makes this
-        // write an empty sidecar instead of silently keeping the old one.
-        persistBucket(bucket, trackKey);
+    const auto origin = unionList[static_cast<std::size_t>(index)].entry->origin;
+    const auto guide = unionList[static_cast<std::size_t>(index)].entry->guide;
 
-        // V5/D-405 §4: a live guide also lives in guides/live, and removing it
-        // only from the store brought it back on the next scan. The file goes
-        // too, but ONLY when the scan attributed the guide to the host track:
-        // another track's file is never deleted. An old JSON with no
-        // `track_name` has no owner to compare, and the scan did put it in the
-        // host's bucket, so it is treated as the host's. No live folder known
-        // (no scan in this process yet) means no file is touched.
-        const auto originKey = midiGuideSource::trackKeyFor(*guide);
-        if (isLiveManagedEntry(guide, origin) &&
-            (originKey.isEmpty() || originKey == trackKey) &&
-            liveDirectory.getFullPathName().isNotEmpty() &&
-            !midiGuideLive::retireLiveFile(liveDirectory, juce::String(id)) &&
-            persistenceWarning.isEmpty())
-            persistenceWarning =
-                "the live guide file could not be removed: " +
-                midiGuideLive::liveFileFor(liveDirectory, juce::String(id))
-                    .getFullPathName();
-        return true;
+    // The same source id may live in more than one bucket: the pre-V5 sync wrote
+    // every scanned guide into the host bucket (see pruneLiveCopies), leaving a
+    // copy behind in the host even after the guide moved to its origin track.
+    // Erasing only the host copy leaves that copy in another bucket, and
+    // serializeDocumentState() then writes it again -- the guide "comes back"
+    // on reopen. Purge every bucket that carries the id.
+    bool removed = false;
+    for (auto& item : buckets)
+    {
+        auto& entries = item.second.entries;
+        for (std::size_t i = 0; i < entries.size(); )
+        {
+            if (entries[i].guide->id != id)
+            {
+                ++i;
+                continue;
+            }
+            entries.erase(entries.begin() +
+                          static_cast<std::vector<Entry>::difference_type>(i));
+            removed = true;
+            markDirty();
+            persistBucket(item.second, item.first);
+        }
     }
-    return false;
+    if (!removed)
+        return false;
+
+    // V5/D-405 §4: a live guide also lives in guides/live, and removing it
+    // only from the store brought it back on the next scan. The file goes
+    // too, but ONLY when the scan attributed the guide to the host track:
+    // another track's file is never deleted. An old JSON with no
+    // `track_name` has no owner to compare, and the scan did put it in the
+    // host's bucket, so it is treated as the host's. No live folder known
+    // (no scan in this process yet) means no file is touched.
+    const auto originKey = midiGuideSource::trackKeyFor(*guide);
+    if (isLiveManagedEntry(guide, origin) &&
+        (originKey.isEmpty() || originKey == trackKey) &&
+        liveDirectory.getFullPathName().isNotEmpty() &&
+        !midiGuideLive::retireLiveFile(liveDirectory, juce::String(id)) &&
+        persistenceWarning.isEmpty())
+        persistenceWarning =
+            "the live guide file could not be removed: " +
+            midiGuideLive::liveFileFor(liveDirectory, juce::String(id))
+                .getFullPathName();
+    return true;
 }
 
 bool DocumentMidiGuideStore::setGuideVisible(const std::string& guideId,
@@ -827,6 +846,9 @@ void DocumentMidiGuideStore::clear()
     // A staged archive section belongs to the document that is going away.
     hasPendingDocumentState = false;
     pendingDocumentText.clear();
+    pendingDocumentSectionPresent = false;
+    documentStateAuthoritative = false;
+    documentStateRestored = false;
     markDirty();
     publish();
 }
