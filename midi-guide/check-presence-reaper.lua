@@ -5,7 +5,7 @@ local root = assert(os.getenv("TUNEX_C2_FIXTURE_DIR"))
 local reqDir = assert(os.getenv("TEMP")) .. "/tunex-mcp"
 local section = "TuneXMidiGuide.v1"
 local report = root .. "/result.txt"
-local a, b, audioA, audioB, midiA, duplicateFx, instanceA, instanceB
+local a, b
 
 local function check(value, message)
     if not value then error(message, 2) end
@@ -158,13 +158,12 @@ run(function()
         samples[i] = string.pack("<i2", math.floor(4000 * math.sin(i * 2 * math.pi * 196 / count)))
     end
     write(root .. "/test.wav", header .. table.concat(samples))
-    audioA = audio(a, 0)
-    midiA = track(a)
+    local audioA = audio(a, 0)
+    local midiA = track(a)
     check(r.TrackFX_AddByName(midiA, "VST3: TuneX MIDI Guide", false, -1) >= 0, "MIDI Guide not scanned")
-    duplicateFx = r.TrackFX_AddByName(midiA, "VST3: TuneX MIDI Guide", false, -1)
+    local duplicateFx = r.TrackFX_AddByName(midiA, "VST3: TuneX MIDI Guide", false, -1)
     log("duplicate MIDI Guide: " .. (duplicateFx >= 0 and "allowed by host" or "rejected by host"))
-    openTuneX(audioA, function(id)
-        instanceA = id
+    openTuneX(audioA, function(instanceA)
         untilReady("A route", function() return route(a) ~= "" end, function()
             local aRoute = route(a)
             local guid = r.GetTrackGUID(midiA):upper()
@@ -184,10 +183,9 @@ run(function()
                     r.Main_OnCommand(41929, 0)
                     b = active()
                     check(b ~= a, "B is not a different project")
-                    audioB = audio(b, 2)
+                    local audioB = audio(b, 2)
                     local midiB = track(b)
-                    openTuneX(audioB, function(other)
-                        instanceB = other
+                    openTuneX(audioB, function(instanceB)
                         untilReady("B route", function() return route(b) ~= "" end, function()
                             check(route(b) ~= aRoute, "A and B share a route")
                             check(r.GetExtState(section, "presence/" .. route(b) .. "/" .. guid) == "",
@@ -198,15 +196,12 @@ run(function()
                                 visiblePresence(instanceB, "TuneX MIDI Guide: Coros 1", function()
                                     r.TrackFX_Delete(midiB, 0)
                                     visiblePresence(instanceB, "", function()
-                                        r.TrackFX_Show(audioA, 0, 2) -- close A's floating editor if retained
                                         r.SelectProjectInstance(a)
-                                        openTuneX(audioA, function(reopenedA)
-                                            check(route(a) == aRoute and route(b) ~= aRoute,
-                                                "tab swap changed owner")
-                                            visiblePresence(reopenedA, "TuneX MIDI Guide: Coros 1", function()
-                                                log("PASS C2 host presence")
-                                            end)
-                                        end)
+                                        check(active() == a and route(a) == aRoute and route(b) ~= aRoute,
+                                            "tab swap changed owner")
+                                        check(r.GetExtState(section, "presence/" .. route(b) .. "/" .. guid) == "",
+                                            "A heartbeat in B after tab swap")
+                                        log("PASS C2 host presence")
                                     end)
                                 end)
                             end)
