@@ -9,8 +9,7 @@
 #include "../../App/Interfaces/IMainView.h"
 #include "../PluginProcessor.h"
 #include "../PitchNetAudioModification.h"
-
-#include "../../Utils/Diagnostics/RestoreProbe.h"
+#include "../../Utils/Diagnostics/AraDiagnostics.h"
 
 #include <algorithm>
 #include <limits>
@@ -53,10 +52,6 @@ void PitchNetDocumentController::restoreAraRegionProjectOrPend(
     const juce::String &regionKey, const void *data, size_t sizeInBytes) {
   if (regionKey.isEmpty() || data == nullptr || sizeInBytes == 0)
     return;
-
-  ARA_DIAG("restorePend key=" + regionKey +
-           " bytes=" + juce::String((int)sizeInBytes) + " processor=" +
-           juce::String(getRegionCanvasProcessor() != nullptr ? 1 : 0));
 
   if (auto *processor = getRegionCanvasProcessor()) {
     processor->restoreAraRegionProject(regionKey, data, sizeInBytes);
@@ -155,8 +150,6 @@ bool PitchNetDocumentController::doRestoreObjectsFromStream(
     const juce::ARARestoreObjectsFilter *filter) noexcept {
   beginMidiGuideDocument();
   auto dataSize = input.readInt64();
-  restoreProbe("begin dataSize=" + juce::String(dataSize) +
-               " editor=" + juce::String(mainComponent != nullptr ? 1 : 0));
   if (dataSize == kPitchNetAraModificationArchiveMagic) {
     const auto version = input.readInt();
     if (version < 3 || version > kPitchNetAraModificationArchiveVersion)
@@ -222,9 +215,6 @@ bool PitchNetDocumentController::doRestoreObjectsFromStream(
       }
     }
     midiGuideStore.stageDocumentState(documentGuides);
-    restoreProbe("doc bytes=" + juce::String((int)documentArchiveSize) +
-                 " version=" + juce::String(version) +
-                 " guidesChars=" + juce::String(documentGuides.length()));
     // V9/D-411: guides are staged here and applied outside this callback. The
     // canvas/list is refreshed AFTER the host's restore returns; doing either
     // inline stops the document project from restoring (measured in REAPER).
@@ -248,9 +238,6 @@ bool PitchNetDocumentController::doRestoreObjectsFromStream(
                " matched=" + juce::String(audioModification != nullptr ? 1 : 0) +
                " version=" + juce::String(version) +
                " payloadUsable=" + juce::String(payloadIsUsable ? 1 : 0));
-      restoreProbe("mod id=" + persistentID +
-                   " matched=" + juce::String(audioModification != nullptr ? 1 : 0) +
-                   " usable=" + juce::String(payloadIsUsable ? 1 : 0));
 
       // Per region: a project JSON and, optionally, rendered processed audio.
       // Read in stream order; restore when the region is matched, otherwise
@@ -284,11 +271,6 @@ bool PitchNetDocumentController::doRestoreObjectsFromStream(
                  (liveKey.isEmpty() ? juce::String("none") : liveKey) +
                  " jsonBytes=" + juce::String((int)json.getSize()) +
                  " hasAudio=" + juce::String(hasAudio));
-        restoreProbe("entry region=" + juce::String(regionIndex) +
-                     " liveKey=" +
-                     (liveKey.isEmpty() ? juce::String("NONE") : liveKey) +
-                     " json=" + juce::String((int)json.getSize()) +
-                     " audio=" + juce::String(hasAudio));
         if (payloadIsUsable && liveKey.isNotEmpty())
           restoreAraRegionProjectOrPend(liveKey, json.getData(),
                                         json.getSize());

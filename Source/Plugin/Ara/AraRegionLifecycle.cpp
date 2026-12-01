@@ -7,8 +7,7 @@
 #include "../../Models/Project.h"
 #include "../../App/Interfaces/IMainView.h"
 #include "../../Utils/Core/Localization.h"
-
-#include "../../Utils/Diagnostics/RestoreProbe.h"
+#include "../../Utils/Diagnostics/AraDiagnostics.h"
 #include "../PitchNetAudioModification.h"
 #include "../ARADocumentController.h"
 #include "AraRegionSpan.h"
@@ -101,8 +100,6 @@ void PitchNetAudioProcessor::setActiveAraRegion(
   // ready immediately. A restored ARA archive has all analysis/edit data but
   // deliberately lacks project waveforms and mel, so it takes the source-read
   // path below to rebuild them without neural analysis.
-  restoreProbe("setActive key=" + key + " editor=" +
-           juce::String(mainComponent != nullptr ? 1 : 0));
   if (mainComponent != nullptr) {
     auto it = araRegions.find(key);
     if ((it == araRegions.end() || !it->second.project) &&
