@@ -22,7 +22,7 @@ def check(main, copy):
     }
     assert len(references) == 4 and {row["name"] for row in references.values()} == {"Coros"}
     source = {
-        row["marker"]: row["guid"] for row in references.values() if row["input_fx"] == "1"
+        row["marker"]: row["guid"] for row in references.values() if row["source"] == "1"
     }
     assert source.keys() == {"A", "B"}
     trace = [fields(line) for line in read(main / "probe.txt") if " context " in line]
@@ -40,6 +40,7 @@ def check(main, copy):
         assert row["marker"] == marker and source[marker] == guid, row
         assert any(sent.get("delivered") == row["session"] and sent["instance"] == instance
                    and sent["project"] == row["project"] and sent["guid"] == guid
+                   and sent["role"] == "none"
                    for sent in trace), row
         deliveries[marker].append(row)
 
@@ -48,7 +49,8 @@ def check(main, copy):
     assert {row["doc"] for row in a}.isdisjoint(row["doc"] for row in b)
     for rows in (a, b):
         assert any(row["project"] != row["active"] for row in rows), rows
-        assert any(row["role"] == "playback" and row.get("sequence") for row in rows), rows
+        assert any(row["role"] == "playback" and row["verified"] == "1"
+                   and row.get("sequence") for row in rows), rows
     sessions_b = list(dict.fromkeys(row["session"] for row in b))
     assert len(sessions_b) >= 2, b
     assert any(row.get("session") == sessions_b[-1] and row["received"] == "none"

@@ -12,11 +12,137 @@
 #include "DocumentMidiGuides.h"
 
 #include "MidiGuideDocumentState.h"
+#include "MidiGuideJson.h"
 #include "MidiGuideSourceRules.h"
+
+void DocumentMidiGuideStore::setVerifiedGuideSession(const juce::String& session)
+{
+    if (!verifiedGuideRouteOnly)
+        markDirty();
+    verifiedGuideRouteOnly = true;
+    applyPendingDocumentState();
+    if (verifiedGuideSession != session)
+    {
+        verifiedGuideSession = session;
+        verifiedGuideRevisions.clear();
+    }
+}
+
+bool DocumentMidiGuideStore::acceptVerifiedGuideCommit(const juce::String& envelope,
+                                                       const juce::String& hostTrackGuid)
+{
+    applyPendingDocumentState();
+    if (verifiedGuideSession.isEmpty())
+        return false;
+
+    juce::var message;
+    if (juce::JSON::parse(envelope, message).failed() || !message.isObject())
+        return false;
+
+    const auto format = message.getProperty("format", {});
+    const auto revision = message.getProperty("revision", {});
+    const auto instance = message.getProperty("instance", {});
+    if (!format.isInt() || static_cast<int>(format) != 1 ||
+        message.getProperty("operation", {}).toString() != "commit" ||
+        message.getProperty("session", {}).toString() != verifiedGuideSession ||
+        !instance.isString() || instance.toString().isEmpty() ||
+        (!revision.isInt() && !revision.isInt64()))
+        return false;
+    const auto revisionNumber = static_cast<juce::int64>(revision);
+    if (revisionNumber <= 0)
+        return false;
+
+    const auto ownerKey = midiGuideRules::verifiedReaperTrackKey(hostTrackGuid);
+    if (ownerKey.isEmpty() || ownerKey != midiGuideRules::verifiedReaperTrackKey(
+            message.getProperty("trackGuid", {}).toString()))
+        return false;
+
+    const auto payload = message.getProperty("guide", {});
+    const auto notes = payload.getProperty("notes", {});
+    const auto* entries = notes.getArray();
+    if (entries == nullptr)
+        return false;
+    for (const auto& entry : *entries)
+    {
+        const auto* fields = entry.getArray();
+        if (fields == nullptr || fields->size() != 4)
+            return false;
+        for (const auto& field : *fields)
+            if (!field.isDouble() && !field.isInt() && !field.isInt64())
+                return false;
+    }
+
+    GuideSource guide;
+    juce::String unusedTrackKey, unusedOrigin, why;
+    if (!midiGuideJson::parseGuideEntry(payload, guide, unusedTrackKey, unusedOrigin, why))
+        return false;
+
+    const auto prefix = guide.kind == "companion" ? "companion:" :
+                        guide.kind == "reascript" ? "reaper:" : "";
+    const auto guid = hostTrackGuid.toUpperCase();
+    if (*prefix == '\0' || !juce::String(guide.id).equalsIgnoreCase(prefix + guid))
+        return false;
+
+    for (const auto& note : guide.notes)
+        if (!(note.startQuarter < note.endQuarter) || note.pitch < 0.0f || note.pitch > 127.0f ||
+            !(note.velocity >= 0.0f && note.velocity <= 1.0f))
+            return false;
+
+    auto& lastRevision = verifiedGuideRevisions[{ownerKey, prefix + instance.toString()}];
+    if (revisionNumber <= lastRevision)
+        return false;
+
+    guide.id = (prefix + guid).toStdString();
+    guide.normalise();
+    adoptVerifiedTrackSources(ownerKey, guid);
+    auto& target = buckets[ownerKey];
+    if (const auto* previous = findInBucket(target, guide.id))
+        guide.visible = previous->guide->visible;
+    addOrReplace(target, std::move(guide), "document");
+    lastRevision = revisionNumber;
+    return true;
+}
+
+void DocumentMidiGuideStore::adoptVerifiedTrackSources(const juce::String& ownerKey,
+                                                        const juce::String& guid)
+{
+    // V9 used name buckets. A saved track-level source can join the verified
+    // bucket by GUID now that the host has vouched for this track. A name or
+    // other legacy source on its own is still insufficient.
+    auto& target = buckets[ownerKey];
+    const auto reaperId = "reaper:" + guid;
+    const auto companionId = "companion:" + guid;
+    for (auto& item : buckets)
+    {
+        if (item.first == ownerKey)
+            continue;
+        auto& entries = item.second.entries;
+        for (auto it = entries.begin(); it != entries.end();)
+        {
+            const juce::String id(it->guide->id);
+            const auto canonical = id.equalsIgnoreCase(reaperId) ? reaperId :
+                                   id.equalsIgnoreCase(companionId) ? companionId : juce::String();
+            if (it->origin != "document" || canonical.isEmpty())
+            {
+                ++it;
+                continue;
+            }
+            if (const auto sourceId = canonical.toStdString(); !findInBucket(target, sourceId))
+            {
+                auto saved = *it->guide;
+                saved.id = sourceId;
+                addOrReplace(target, std::move(saved), "document");
+            }
+            it = entries.erase(it);
+        }
+    }
+}
 
 bool DocumentMidiGuideStore::belongsToLiveProject(const GuideSource& guide,
                                                   const juce::String& origin) const
 {
+    if (verifiedGuideRouteOnly)
+        return origin != "live";
     // V9/D-411: the document's own state is published as saved. It is not a
     // live guide and does not depend on the folder's project identity. What the
     // document does not have never reaches this point: a live guide of another
@@ -123,6 +249,8 @@ void DocumentMidiGuideStore::restoreDocumentState(const juce::String& text,
     documentStateAuthoritative = sectionPresent;
     buckets.clear();
     documentProjectId.clear();
+    verifiedGuideSession.clear();
+    verifiedGuideRevisions.clear();
     prunedLiveIds.clear();
     supersededLiveIds.clear();
 

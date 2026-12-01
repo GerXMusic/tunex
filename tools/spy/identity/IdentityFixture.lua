@@ -48,10 +48,11 @@ local function describe(project, stage)
     for i = 0, r.CountTracks(project) - 1 do
         local track = r.GetTrack(project, i)
         local _, name = r.GetTrackName(track)
-        log(("%s marker=%s project=%s active=%s track=%s guid=%s name=%s fx=%d input_fx=%d")
+        local _, source = r.GetSetMediaTrackInfo_String(track, "P_EXT:TuneXC1Source", "", false)
+        log(("%s marker=%s project=%s active=%s track=%s guid=%s name=%s fx=%d source=%s")
             :format(stage, marker(project), tostring(project), tostring(active()),
                     tostring(track), r.GetTrackGUID(track), name, r.TrackFX_GetCount(track),
-                    r.TrackFX_GetRecCount(track)))
+                    source))
     end
 end
 
@@ -70,15 +71,11 @@ local function addAudio(track)
     r.SetMediaItemInfo_Value(item, "D_LENGTH", 0.2)
 end
 
-local function addProbe(track, inputFx)
-    local name = inputFx and sourceFxName or fxName
-    local index = r.TrackFX_AddByName(track, name, inputFx, -1)
+local function addProbe(track, name)
+    local index = r.TrackFX_AddByName(track, name, false, -1)
     assert(index >= 0, name .. " was not scanned")
-    if inputFx then
-        index = index | 0x1000000
-    end
-    log(("insert track_guid=%s fx_guid=%s input=%s"):format(
-        r.GetTrackGUID(track), r.TrackFX_GetFXGUID(track, index), tostring(inputFx)))
+    log(("insert track_guid=%s fx_guid=%s"):format(
+        r.GetTrackGUID(track), r.TrackFX_GetFXGUID(track, index)))
 end
 
 local function setup(project, name)
@@ -90,12 +87,10 @@ local function setup(project, name)
     r.SetProjExtState(project, "TuneX", "project_guid", "{C1-SAME-ARCHIVED-ID}")
     local audioTrack = newTrack(project)
     addAudio(audioTrack)
-    addProbe(audioTrack, false)
+    addProbe(audioTrack, fxName)
     local midiTrack = newTrack(project)
     r.GetSetMediaTrackInfo_String(midiTrack, "P_EXT:TuneXC1Source", "1", true)
-    -- This VST3 has its own non-ARA class; REAPER can bind ARA even in input FX
-    -- if the plug-in advertises it.
-    addProbe(midiTrack, true)
+    addProbe(midiTrack, sourceFxName)
     r.UpdateArrange()
 end
 

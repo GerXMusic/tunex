@@ -18,6 +18,22 @@
  */
 namespace midiGuideRules
 {
+inline juce::String verifiedReaperTrackKey(const juce::String& guid)
+{
+    if (!guid.matchesWildcard("{????????-????-????-????-????????????}", false))
+        return {};
+    const auto hex = guid.removeCharacters("{}-");
+    if (hex.length() != 32 || !hex.containsOnly("0123456789abcdefABCDEF") ||
+        hex.containsOnly("0"))
+        return {};
+    return "reaper-track:" + guid.toUpperCase();
+}
+
+inline bool isVerifiedReaperTrackKey(const juce::String& key)
+{
+    return key.startsWith("reaper-track:");
+}
+
 // Entries the live folder owns: the ones the sync has written (origin "live"),
 // and the ones a sidecar round trip kept as origin "document" while still being
 // a live snapshot (kind "reascript"/"companion"). A .mid import, a legacy cache
@@ -48,8 +64,12 @@ inline bool isPerItemReaperId(const juce::String& id)
 // `reaper:`/`companion:` id still names the track; a `file:<hash>` id does not
 // (each file has its own hash), so such a guide has no strong identity and
 // keeps its own row: hiding it would drop its notes for a guess.
-inline juce::String trackGroupKeyFor(const GuideSource& guide)
+inline juce::String trackGroupKeyFor(const GuideSource& guide,
+                                    const juce::String& ownerKey = {})
 {
+    if (isVerifiedReaperTrackKey(ownerKey))
+        return ownerKey;
+
     auto key = midiGuideSource::trackKeyFor(guide);
     if (key.isNotEmpty())
         return key;

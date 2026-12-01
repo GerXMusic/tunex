@@ -173,6 +173,12 @@ public:
     bool syncLive(const std::vector<GuideSource>& liveGuides,
                   bool authoritative = false);
 
+    // C1: enable the verified route, even if the host binding is not ready.
+    // The token is issued by this document's host adapter, never by a sender.
+    void setVerifiedGuideSession(const juce::String& session);
+    bool acceptVerifiedGuideCommit(const juce::String& envelope,
+                                   const juce::String& hostTrackGuid);
+
     // A file import into the HOST bucket: replaces the guide with that id or
     // appends it. Returns its published index, -1 if it had nothing to add.
     int upsert(GuideSource guide, const juce::String& origin = "file");
@@ -380,6 +386,8 @@ private:
     // the guides of the others (measured: `name:Lead` had Armonia1/Principal).
     bool pruneLiveCopies(juce::String ownerKey, const std::string& guideId,
                          std::vector<juce::String>& touched);
+    void adoptVerifiedTrackSources(const juce::String& ownerKey,
+                                  const juce::String& guid);
 
     // Appends or replaces by id inside one bucket; returns index and change.
     std::pair<int, bool> addOrReplace(Bucket& bucket, GuideSource guide,
@@ -412,6 +420,9 @@ private:
     bool pendingDocumentSectionPresent = false;
     bool hasPendingDocumentState = false;
     juce::String documentProjectId;     // project id stored with the guides
+    bool verifiedGuideRouteOnly = false;
+    juce::String verifiedGuideSession;
+    std::map<std::pair<juce::String, juce::String>, juce::int64> verifiedGuideRevisions;
     juce::int64 documentOpenedAtMs = 0; // wall clock at open (freshness)
     juce::String persistenceWarning;
     juce::File liveDirectory; // guides/live, for removeAt (D-405 §4)

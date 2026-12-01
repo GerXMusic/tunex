@@ -25,6 +25,7 @@
 #include "../Source/Models/Project.h" // pulls JuceHeader first
 #include "../Source/Models/DocumentMidiGuides.h"
 #include "../Source/Models/MidiGuideDocumentState.h"
+#include "../Source/Models/MidiGuideJson.h"
 
 #include <cstdio>
 #include <string>
@@ -270,6 +271,113 @@ void testSnapshotReplacementAndEmptyRoundTrip()
     CHECK(rows->guideCount() == 1);
     CHECK(rows->indexOf(capture.id) == 0);
     CHECK(rows->guideAt(0)->notes.empty());
+}
+
+juce::String verifiedCommit(const juce::String& session, const juce::String& guid,
+                            const juce::String& instance, int revision,
+                            const GuideSource& guide)
+{
+    using midiGuideJson::quoted;
+    return "{\"format\":1,\"operation\":\"commit\",\"session\":" + quoted(session) +
+           ",\"trackGuid\":" + quoted(guid) + ",\"instance\":" + quoted(instance) +
+           ",\"revision\":" + juce::String(revision) +
+           ",\"guide\":" + midiGuideJson::guideEntry(guide) + "}";
+}
+
+void testVerifiedCommitIsScopedAndRankedPerGuid()
+{
+    const juce::String leftGuid("{A95E553D-25E2-4C69-9EE0-405C11115B01}");
+    const juce::String rightGuid("{FCAB553D-25E2-4C69-9EE0-405C11115B02}");
+    const juce::String owner("reaper-track:" + leftGuid);
+    DocumentMidiGuideStore a;
+    DocumentMidiGuideStore b;
+    openDocument(a, 1000);
+    openDocument(b, 1000);
+    a.setVerifiedGuideSession("A/open-1");
+    b.setVerifiedGuideSession("B/open-1");
+    a.bindTrack(owner);
+    b.bindTrack(owner); // a copy of A can have the same GUIDs
+    auto capture = makeGuide(("companion:" + leftGuid).toStdString(), "Coros", 1, kProjectA, 4);
+    auto lua = makeGuide(("reaper:" + leftGuid).toStdString(), "Coros", 1, kProjectA, 8);
+    const auto other = makeGuide(("reaper:" + rightGuid).toStdString(), "Coros", 2, kProjectA, 3);
+    const auto first = verifiedCommit("A/open-1", leftGuid, "capture-A", 1, capture);
+    CHECK(!b.acceptVerifiedGuideCommit(first, leftGuid));
+    b.setLiveProject(kProjectA, 2000); // freshness cannot authorise the old path
+    CHECK(!b.syncLive({capture, lua}, true));
+    CHECK(b.publish()->guideCount() == 0);
+    CHECK(!a.acceptVerifiedGuideCommit(first, rightGuid));
+    CHECK(!a.acceptVerifiedGuideCommit(first, "Coros"));
+    CHECK(!a.acceptVerifiedGuideCommit(first.replace("\"format\":1", "\"format\":2"), leftGuid));
+    CHECK(!a.acceptVerifiedGuideCommit(first.replace("\"operation\":\"commit\"",
+                                                    "\"operation\":\"presence\""), leftGuid));
+    CHECK(!a.acceptVerifiedGuideCommit(first.dropLastCharacters(3), leftGuid));
+    CHECK(a.publish()->guideCount() == 0);
+
+    // The same precedence applies when the .lua row was saved before verified
+    // delivery existed, under a name that has since changed.
+    DocumentMidiGuideStore v9;
+    v9.bindTrack("name:Nombre anterior");
+    CHECK(v9.upsert(lua, "document") == 0);
+    v9.restoreDocumentState(v9.serializeDocumentState(), true);
+    v9.setVerifiedGuideSession("A/open-1");
+    CHECK(v9.acceptVerifiedGuideCommit(first, leftGuid));
+    CHECK(v9.publish()->guideCount() == 1);
+    CHECK(v9.publish()->indexOf(capture.id) == 0);
+
+    auto file = makeGuide("file:local", "Coros", 1, kProjectA, 1);
+    file.kind = "file";
+    CHECK(a.upsert(file) == 0);
+    CHECK(a.acceptVerifiedGuideCommit(verifiedCommit("A/open-1", leftGuid, "lua-A", 1, lua),
+                                      leftGuid));
+    CHECK(a.publish()->indexOf(lua.id) == 0);
+    CHECK(a.acceptVerifiedGuideCommit(first, leftGuid));
+    CHECK(a.acceptVerifiedGuideCommit(verifiedCommit("A/open-1", rightGuid, "lua-A", 1, other),
+                                      rightGuid));
+    const auto original = a.publish();
+    CHECK(original->guideCount() == 2);
+    CHECK(original->indexOf(capture.id) == 0);
+    CHECK(original->indexOf(other.id) == 1);
+    CHECK(original->canApplyAt(0));
+    CHECK(!original->canApplyAt(1));
+
+    capture.notes = {{2.0, 3.0, 71.0f, 0.8f}};
+    CHECK(a.acceptVerifiedGuideCommit(verifiedCommit("A/open-1", leftGuid, "capture-A", 2, capture),
+                                      leftGuid));
+    CHECK(a.publish()->guideAt(0)->notes.size() == 1);
+    CHECK(a.publish()->guideAt(0)->notes[0].pitch == 71.0f);
+    CHECK(original->guideAt(0)->notes.size() == 4);
+    auto duplicateInstance = capture;
+    duplicateInstance.notes = {{4.0, 5.0, 73.0f, 0.8f}};
+    CHECK(a.acceptVerifiedGuideCommit(
+        verifiedCommit("A/open-1", leftGuid, "another-instance", 1, duplicateInstance), leftGuid));
+    CHECK(a.publish()->guideCount() == 2);
+    CHECK(a.publish()->guideAt(0)->notes.size() == 1);
+    CHECK(a.publish()->guideAt(0)->notes[0].pitch == 73.0f);
+    const auto pitchField = ", " + midiGuideJson::number(71.0) + ",";
+    const auto malformed = verifiedCommit("A/open-1", leftGuid, "capture-A", 3, capture)
+                               .replace(pitchField, ", null,");
+    CHECK(!a.acceptVerifiedGuideCommit(malformed, leftGuid));
+    CHECK(a.publish()->guideAt(0)->notes[0].pitch == 73.0f);
+
+    capture.notes.clear();
+    const auto empty = verifiedCommit("A/open-1", leftGuid, "capture-A", 3, capture);
+    CHECK(a.acceptVerifiedGuideCommit(empty, leftGuid));
+    CHECK(a.publish()->guideAt(0)->notes.empty());
+    DocumentMidiGuideStore reopened;
+    reopened.restoreDocumentState(a.serializeDocumentState(), true);
+    reopened.setVerifiedGuideSession("A/open-2");
+    reopened.bindTrack(owner);
+    CHECK(!reopened.acceptVerifiedGuideCommit(empty, leftGuid));
+    CHECK(reopened.publish()->guideCount() == 2);
+    CHECK(reopened.publish()->guideAt(0)->notes.empty());
+
+    CHECK(a.removeAt(0));
+    CHECK(!a.acceptVerifiedGuideCommit(empty, leftGuid));
+    CHECK(a.publish()->guideCount() == 1); // no resurrection through file/.lua
+    CHECK(a.publish()->indexOf(other.id) == 0);
+    reopened.restoreDocumentState(a.serializeDocumentState(), true);
+    CHECK(!reopened.acceptVerifiedGuideCommit(empty, leftGuid)); // restore revokes session
+    CHECK(reopened.publish()->guideCount() == 1);
 }
 
 // (c) Migracion / entrega: un documento vacio adopta una entrega FRESCA del
@@ -539,6 +647,7 @@ int main()
     testLegacyFreshDeliveryCanReachTwoOpenDocuments();
     testLegacyPrecedenceCollapsesHomonyms();
     testSnapshotReplacementAndEmptyRoundTrip();
+    testVerifiedCommitIsScopedAndRankedPerGuid();
     testMigrationOnlyFromAFreshDelivery();
     testStoredGuideWinsOverLiveOfSameTrack();
     testOneRowPerTrackAndPrecedence();

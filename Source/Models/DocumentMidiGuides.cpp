@@ -191,7 +191,7 @@ std::vector<DocumentMidiGuideStore::UnionEntry>
 DocumentMidiGuideStore::inCurrentProjectAndDawOrder(
     std::vector<UnionEntry> out) const
 {
-    if (!liveProjectId.isEmpty())
+    if (verifiedGuideRouteOnly || !liveProjectId.isEmpty())
     {
         std::vector<UnionEntry> kept;
         kept.reserve(out.size());
@@ -242,7 +242,7 @@ DocumentMidiGuideStore::oneRowPerTrack(std::vector<UnionEntry> out) const
     for (std::size_t i = 0; i < out.size(); ++i)
     {
         const auto& guide = *out[i].entry->guide;
-        const auto identity = trackGroupKeyFor(guide);
+        const auto identity = trackGroupKeyFor(guide, *out[i].trackKey);
         if (identity.isEmpty())
             continue; // no strong identity: its own row
         const int rank = midiGuideSource::precedenceRank(guide);
@@ -268,7 +268,7 @@ DocumentMidiGuideStore::oneRowPerTrack(std::vector<UnionEntry> out) const
         const auto& guide = *out[i].entry->guide;
         if (isPerItemReaperId(juce::String(guide.id)))
             continue; // V8/D-409 §4: an item is never a row
-        const auto identity = trackGroupKeyFor(guide);
+        const auto identity = trackGroupKeyFor(guide, *out[i].trackKey);
         if (identity.isEmpty())
         {
             filtered.push_back(out[i]);
@@ -557,6 +557,9 @@ bool DocumentMidiGuideStore::importFromProject(const Project& project)
 bool DocumentMidiGuideStore::syncLive(
     const std::vector<GuideSource>& liveGuides, bool authoritative)
 {
+    if (verifiedGuideRouteOnly)
+        return false;
+
     // V9/D-411: a staged archive section is applied before a live merge, so a
     // stored row is known to exist and a live of the same track never adds a
     // second one.
@@ -756,6 +759,7 @@ bool DocumentMidiGuideStore::removeAt(int index)
     const auto id = unionList[static_cast<std::size_t>(index)].entry->guide->id;
     const auto origin = unionList[static_cast<std::size_t>(index)].entry->origin;
     const auto guide = unionList[static_cast<std::size_t>(index)].entry->guide;
+    const auto owner = *unionList[static_cast<std::size_t>(index)].trackKey;
 
     // The same source id may live in more than one bucket: the pre-V5 sync wrote
     // every scanned guide into the host bucket (see pruneLiveCopies), leaving a
@@ -769,7 +773,8 @@ bool DocumentMidiGuideStore::removeAt(int index)
         auto& entries = item.second.entries;
         for (std::size_t i = 0; i < entries.size(); )
         {
-            if (entries[i].guide->id != id)
+            if (entries[i].guide->id != id &&
+                !(item.first == owner && midiGuideRules::isVerifiedReaperTrackKey(owner)))
             {
                 ++i;
                 continue;
@@ -792,7 +797,8 @@ bool DocumentMidiGuideStore::removeAt(int index)
     // host's bucket, so it is treated as the host's. No live folder known
     // (no scan in this process yet) means no file is touched.
     const auto originKey = midiGuideSource::trackKeyFor(*guide);
-    if (isLiveManagedEntry(guide, origin) &&
+    if (!midiGuideRules::isVerifiedReaperTrackKey(owner) &&
+        isLiveManagedEntry(guide, origin) &&
         (originKey.isEmpty() || originKey == trackKey) &&
         liveDirectory.getFullPathName().isNotEmpty() &&
         !midiGuideLive::retireLiveFile(liveDirectory, juce::String(id)) &&
@@ -849,6 +855,8 @@ void DocumentMidiGuideStore::clear()
     pendingDocumentSectionPresent = false;
     documentStateAuthoritative = false;
     documentStateRestored = false;
+    verifiedGuideSession.clear();
+    verifiedGuideRevisions.clear();
     markDirty();
     publish();
 }
