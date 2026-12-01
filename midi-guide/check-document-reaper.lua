@@ -111,6 +111,7 @@ local function addAudioTrack(project)
     local item = assert(r.AddMediaItemToTrack(track))
     local take = assert(r.AddTakeToMediaItem(item))
     r.SetMediaItemTake_Source(take, assert(r.PCM_Source_CreateFromFile(audio)))
+    r.SetMediaItemTakeInfo_Value(take, "D_STARTOFFS", 21)
     r.SetMediaItemInfo_Value(item, "D_LENGTH", 4)
     assert(r.TrackFX_AddByName(track, "VST3: TuneX", false, -1) == 0)
     return track, item
@@ -120,11 +121,12 @@ local function testNote(instance)
     local text = request(instance, "list_notes")
     local sr = assert(readNumber(text, "sample_rate"))
     local hop = assert(readNumber(text, "hop_size"))
+    local offset = assert(readNumber(request(instance, "guide_debug"), "active_offset"))
     for fields in text:gmatch("{([^{}]+)}") do
         local first, last = readNumber(fields, "start_frame"), readNumber(fields, "end_frame")
         local pitch = readNumber(fields, "midi")
         if first and last and pitch and fields:match('"rest"%s*:%s*false') then
-            local begin, finish = first * hop / sr, last * hop / sr
+            local begin, finish = first * hop / sr + offset, last * hop / sr + offset
             if begin > 0.05 and finish < 3.65 and finish - begin > 0.11 then
                 return begin, finish, math.floor(pitch + 0.5) + 1
             end
