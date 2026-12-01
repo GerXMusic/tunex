@@ -1,4 +1,4 @@
-# Builds the Windows x64 VST3 with the SAME configuration as the production build:
+﻿# Builds the Windows x64 VST3 with the SAME configuration as the production build:
 # DirectML ON, bundled DirectML runtime, ARA diagnostics off, unit tests off. The
 # bundle goes up as a workflow artifact so it can be installed and listened to
 # without compiling on the developer machine.
@@ -50,7 +50,7 @@ jobs:
           -DUSE_DIRECTML=ON
           -DUSE_BUNDLED_DIRECTML_RUNTIME=ON
           -DUSE_ASIO=OFF
-          -DPITCHNET_ARA_DIAGNOSTICS=OFF
+          -DPITCHNET_ARA_DIAGNOSTICS=ON
           -DPITCHNET_TEMPO_MAP_PROBE=${{ inputs.tempo_probe || 'OFF' }}
           -DPITCHNET_BUILD_TESTS=OFF
 
