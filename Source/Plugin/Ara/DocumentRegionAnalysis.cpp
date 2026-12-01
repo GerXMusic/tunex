@@ -136,8 +136,7 @@ void PitchNetDocumentController::requestRegionCanvasAnalysis(
   if (hostEditing)
     return;
   auto *processor = getRegionCanvasProcessor();
-  if (region == nullptr || processor == nullptr ||
-      processor->isAraCanvasWorkerRunning())
+  if (region == nullptr || processor == nullptr)
     return;
 
   auto *modification = region->getAudioModification();
@@ -177,6 +176,18 @@ void PitchNetDocumentController::requestRegionCanvasAnalysis(
   // window onto the same material, so the project is stored in MODIFICATION
   // time with no leading timeline padding. Timeline placement is applied when
   // rendering and when drawing, not baked into the analysis.
+  //
+  // Hydration does not need the canvas worker, so it must not be refused while
+  // a superseded analysis is still winding down. On project load the editor
+  // asks for analysis before the host delivers the ARA archive; the restore
+  // then installs the archived project and bumps the generation, which makes
+  // that analysis inert, but its worker stays busy for a while. Refusing the
+  // hydration request here left the restored project as an empty shell forever,
+  // because nothing retried once the worker finished.
+  const bool needsHydration = processor->hasAraRegionProject(liveKey);
+  if (!needsHydration && processor->isAraCanvasWorkerRunning())
+    return;
+
   const double sourceSampleRate = source->getSampleRate();
   const auto sourceSampleCount = source->getSampleCount();
   if (sourceSampleCount <= 0 ||
@@ -200,6 +211,11 @@ void PitchNetDocumentController::requestRegionCanvasAnalysis(
     processor->showAraRegionProjectIfActive(liveKey);
     return;
   }
+
+  // Hydration failed or was not possible: only a fresh analysis remains, and it
+  // cannot share the worker with the one already running.
+  if (processor->isAraCanvasWorkerRunning())
+    return;
 
   auto *pitchModification =
       region->getAudioModification<PitchNetAudioModification>();
