@@ -11,6 +11,7 @@
 #include "../../Utils/Core/AudioResampler.h"
 #include "../../Utils/Core/Constants.h"
 #include "../../Utils/Diagnostics/AraDiagnostics.h"
+#include "../../Utils/Diagnostics/RestoreProbe.h"
 #include "../AraSourceIdentity.h"
 
 #include <algorithm>
@@ -133,6 +134,9 @@ bool PitchNetDocumentController::processPlaybackRegions(
 
 void PitchNetDocumentController::requestRegionCanvasAnalysis(
     juce::ARAPlaybackRegion *region) {
+  restoreProbe("req enter region=" +
+               juce::String(region != nullptr ? 1 : 0) +
+               " hostEditing=" + juce::String(hostEditing ? 1 : 0));
   if (hostEditing)
     return;
   auto *processor = getRegionCanvasProcessor();
@@ -142,6 +146,13 @@ void PitchNetDocumentController::requestRegionCanvasAnalysis(
 
   auto *modification = region->getAudioModification();
   auto *source = modification ? modification->getAudioSource() : nullptr;
+  restoreProbe("req key=" + pitchnetRegionKey(*region) + " src=" +
+               juce::String(source != nullptr ? 1 : 0) + " access=" +
+               juce::String(source != nullptr && source->isSampleAccessEnabled()
+                                ? 1
+                                : 0) +
+               " rate=" + juce::String(source != nullptr ? source->getSampleRate() : -1.0) +
+               " worker=" + juce::String(processor->isAraCanvasWorkerRunning() ? 1 : 0));
   if (source == nullptr || !source->isSampleAccessEnabled() ||
       source->getSampleRate() <= 0.0)
     return; // Samples not ready yet; the sample-access handler will retry.

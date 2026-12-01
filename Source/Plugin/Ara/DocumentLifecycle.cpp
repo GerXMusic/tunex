@@ -9,6 +9,7 @@
 #include "../PitchNetAudioModification.h"
 #include "../../App/Interfaces/IMainView.h"
 #include "../../Utils/Diagnostics/AraDiagnostics.h"
+#include "../../Utils/Diagnostics/RestoreProbe.h"
 
 #include <algorithm>
 #include <utility>
@@ -56,6 +57,18 @@ void PitchNetDocumentController::didEnableAudioSourceSamplesAccess(
   // whole document just because the host toggled sample access.
   if (!enable || !audioSource)
     return;
+
+  restoreProbe("samplesAccess enable=" + juce::String(enable ? 1 : 0) +
+               " curRegion=" +
+               juce::String(currentPlaybackRegion != nullptr ? 1 : 0) +
+               " sameSource=" +
+               juce::String(currentPlaybackRegion != nullptr &&
+                                    currentPlaybackRegion->getAudioModification() !=
+                                        nullptr &&
+                                    currentPlaybackRegion->getAudioModification()
+                                            ->getAudioSource() == audioSource
+                                ? 1
+                                : 0));
 
   auto *document = audioSource->getDocument();
   if (!document)
@@ -120,6 +133,7 @@ void PitchNetDocumentController::willDestroyRegionSequence(
 
 void PitchNetDocumentController::willBeginEditing(juce::ARADocument *document) {
   juce::ignoreUnused(document);
+  restoreProbe("editBegin");
   hostEditing = true;
   deferredRegionUpdates.clear();
 
@@ -152,8 +166,20 @@ void PitchNetDocumentController::didEndEditing(juce::ARADocument *document) {
   if (auto *processor = getRegionCanvasProcessor();
       processor != nullptr && processor->getMainComponent() != nullptr &&
       currentPlaybackRegion != nullptr) {
+    restoreProbe("editEnd retry editor=1");
     processor->setActiveAraRegion(currentPlaybackRegion);
     requestRegionCanvasAnalysis(currentPlaybackRegion);
+  } else {
+    restoreProbe("editEnd noRetry processor=" +
+                 juce::String(getRegionCanvasProcessor() != nullptr ? 1 : 0) +
+                 " editor=" +
+                 juce::String(getRegionCanvasProcessor() != nullptr &&
+                                      getRegionCanvasProcessor()
+                                              ->getMainComponent() != nullptr
+                                  ? 1
+                                  : 0) +
+                 " curRegion=" +
+                 juce::String(currentPlaybackRegion != nullptr ? 1 : 0));
   }
 }
 

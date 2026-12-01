@@ -10,6 +10,7 @@
 #include "../../Utils/Core/Constants.h"
 #include "../../Utils/Core/Localization.h"
 #include "../../Utils/Diagnostics/AraDiagnostics.h"
+#include "../../Utils/Diagnostics/RestoreProbe.h"
 #include "../PitchNetAudioModification.h"
 #include "../ARADocumentController.h"
 #include "AraProjectCoverage.h"
@@ -138,6 +139,10 @@ void PitchNetAudioProcessor::analyzeAraRegionForCanvas(
   if (regionKey.isEmpty() || buffer.getNumSamples() <= 0 || sampleRate <= 0.0)
     return;
 
+  restoreProbe("analyze enter key=" + regionKey +
+               " samples=" + juce::String(buffer.getNumSamples()) +
+               " rate=" + juce::String(sampleRate));
+
   // No audio is published at analysis time (unedited regions play their raw
   // source), but the editable analysis project is cached on the ARA
   // modification so Cubase can archive it using the same object-level model as
@@ -188,6 +193,11 @@ void PitchNetAudioProcessor::analyzeAraRegionForCanvas(
           return;
         auto *project = regionCanvasController->getProject();
         if (!project || !projectHasRestorableAnalysisData(*project)) {
+          restoreProbe("analyze FAIL noProject key=" + regionKey +
+                       " notes=" +
+                       juce::String(project != nullptr
+                                        ? (int)project->getNotes().size()
+                                        : -1));
           pendingRegionCanvasAnalysisKey.clear();
           regionCanvasAnalysisPending.store(false);
           if (trackAnalysisRunning) {
@@ -261,6 +271,10 @@ void PitchNetAudioProcessor::analyzeAraRegionForCanvas(
         }
 
         // Paint it onto the canvas if it is still the active region.
+        restoreProbe("analyze done key=" + regionKey + " active=" +
+                     juce::String(regionKey == activeRegionKey ? 1 : 0) +
+                     " editor=" + juce::String(mainComponent != nullptr ? 1 : 0) +
+                     " notes=" + juce::String((int)project->getNotes().size()));
         if (regionKey == activeRegionKey && mainComponent) {
           // The canvas is in modification time; the placement is host time.
           const auto latestSpan = activeRegionSpanInModificationTime();
