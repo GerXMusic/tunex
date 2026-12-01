@@ -146,7 +146,7 @@ local function captureParameter(track, fx)
     return param
 end
 
-local function capture(project, track, fx, session, guid, stopAt, accept, finished)
+local function capture(project, track, fx, session, guid, stopAt, accept, finished, during)
     local before = commit(session, guid)
     assert(r.GetPlayStateEx(project) == 0)
     assert(r.GetSetRepeatEx(project, 0) == 0)
@@ -158,8 +158,14 @@ local function capture(project, track, fx, session, guid, stopAt, accept, finish
         assert(r.TrackFX_GetParamNormalized(track, fx, param) > 0.5, "capture did not arm")
         local beforePlayRevision = r.GetProjectStateChangeCount(project)
         r.OnPlayButtonEx(project)
+        local ranDuring = false
         wait("playback reaches stop position", function()
-            return r.GetPlayPositionEx(project) >= stopAt
+            local position = r.GetPlayPositionEx(project)
+            if during and not ranDuring and position > 0.3 then
+                ranDuring = true
+                during(param)
+            end
+            return position >= stopAt
         end, function()
             local beforeStopRevision = r.GetProjectStateChangeCount(project)
             r.OnStopButtonEx(project)
@@ -180,6 +186,28 @@ local function capture(project, track, fx, session, guid, stopAt, accept, finish
     end)
 end
 
+-- Keep the sequence of capture scenarios readable while the host runs one
+-- step at a time on its defer loop.
+local function performCapture(project, track, fx, session, guid, stopAt, accept, during)
+    local scenario = coroutine.running()
+    capture(project, track, fx, session, guid, stopAt, accept, function(value)
+        local ok, err = coroutine.resume(scenario, value)
+        if not ok then error(debug.traceback(scenario, err)) end
+    end, during)
+    return coroutine.yield()
+end
+
+local function awaitRoute(project, name)
+    local scenario = coroutine.running()
+    wait("document " .. name .. " route", function() return projectRoute(project) end, function(session)
+        delay(0.40, function()
+            local ok, err = coroutine.resume(scenario, session)
+            if not ok then error(debug.traceback(scenario, err)) end
+        end)
+    end)
+    return coroutine.yield()
+end
+
 run(function()
     assert(r.GetResourcePath():lower():find("c3-midi-guide", 1, true), "requires isolated C3 profile")
     local a = r.EnumProjects(-1, "")
@@ -198,48 +226,55 @@ run(function()
     addMidiTrack(a, 90, 0) -- concurrent MIDI on a different homonymous track
     local guidA = r.GetTrackGUID(midiA):upper()
     r.TrackFX_Show(audioA, 0, 3)
-    wait("document A route", function() return projectRoute(a) end, function(sessionA)
-        delay(0.40, function()
-            capture(a, midiA, 0, sessionA, guidA, 1.63, true, function(first)
-                compareReference(a, midiA, first, "a-first", 3)
-                local firstInstance = assert(first:match('"instance"%s*:%s*"([^"]+)"'))
-                assert(r.MIDI_DeleteNote(takesA[1], 1))
-                assert(r.MIDI_SetNote(takesA[1], 0, nil, nil, nil, nil, nil, 66, nil, false))
-                capture(a, midiA, 1, sessionA, guidA, 1.63, true, function(second)
-                    compareReference(a, midiA, second, "a-recapture", 2)
-                    assert(not second:find(firstInstance, 1, true), "second FX used the first instance ID")
-                    capture(a, midiA, 0, sessionA, guidA, 0.35, false, function()
-                        log("early stop preserved prior commit")
-                        r.Main_OnCommand(41929, 0)
-                        local b = r.EnumProjects(-1, "")
-                        assert(b ~= a)
-                        r.SetTempoTimeSigMarker(b, -1, 0.72, -1, -1, 145, 0, 0, false)
-                        local audioB = addAudio(b)
-                        local midiB = addMidiTrack(b, 73, 1)
-                        local guidB = r.GetTrackGUID(midiB):upper()
-                        r.TrackFX_Show(audioB, 0, 3)
-                        wait("document B route", function() return projectRoute(b) end, function(sessionB)
-                            assert(sessionB ~= sessionA and commit(sessionB, guidA) == "")
-                            delay(0.40, function()
-                                capture(b, midiB, 0, sessionB, guidB, 1.63, true, function(other)
-                                    compareReference(b, midiB, other, "b-first", 3)
-                                    assert(commit(sessionA, guidA) == second and commit(sessionA, guidB) == "")
-                                    for i = r.CountTrackMediaItems(midiB) - 1, 0, -1 do
-                                        assert(r.DeleteTrackMediaItem(midiB, r.GetTrackMediaItem(midiB, i)))
-                                    end
-                                    capture(b, midiB, 0, sessionB, guidB, 0.3, true, function(empty)
-                                        assert(#getNotes(empty) == 0 and empty:match('"notes"%s*:%s*%[%s*%]'))
-                                        write(root .. "/b-empty-companion.json", empty)
-                                        assert(commit(sessionA, guidA) == second)
-                                        log("B empty recapture replaced its notes with [] and left A unchanged")
-                                        log("PASS C3 playback capture")
-                                    end)
-                                end)
-                            end)
-                        end)
-                    end)
-                end)
-            end)
+    local scenario = coroutine.create(function()
+        local sessionA = awaitRoute(a, "A")
+        local first = performCapture(a, midiA, 0, sessionA, guidA, 1.63, true)
+        compareReference(a, midiA, first, "a-first", 3)
+        local firstInstance = assert(first:match('"instance"%s*:%s*"([^"]+)"'))
+
+        assert(r.MIDI_DeleteNote(takesA[1], 1))
+        assert(r.MIDI_SetNote(takesA[1], 0, nil, nil, nil, nil, nil, 66, nil, false))
+        local recapture = performCapture(a, midiA, 0, sessionA, guidA, 1.63, true)
+        compareReference(a, midiA, recapture, "a-recapture", 2)
+        assert(recapture:find(firstInstance, 1, true), "recapture changed instance ID")
+        local second = performCapture(a, midiA, 1, sessionA, guidA, 1.63, true)
+        compareReference(a, midiA, second, "a-second-instance", 2)
+        assert(not second:find(firstInstance, 1, true), "second FX used the first instance ID")
+
+        performCapture(a, midiA, 0, sessionA, guidA, 0.35, false)
+        log("early stop preserved prior commit")
+        performCapture(a, midiA, 0, sessionA, guidA, 1.63, false, function(param)
+            assert(r.TrackFX_SetParamNormalized(midiA, 0, param, 0))
         end)
+        log("explicit cancellation preserved prior commit")
+        performCapture(a, midiA, 0, sessionA, guidA, 1.63, false, function()
+            assert(r.MIDI_SetNote(takesA[1], 0, nil, nil, nil, nil, nil, 67, nil, false))
+        end)
+        log("MIDI edit during playback preserved prior commit")
+
+        r.Main_OnCommand(41929, 0)
+        local b = r.EnumProjects(-1, "")
+        assert(b ~= a)
+        r.SetTempoTimeSigMarker(b, -1, 0.72, -1, -1, 145, 0, 0, false)
+        local audioB = addAudio(b)
+        local midiB = addMidiTrack(b, 73, 1)
+        local guidB = r.GetTrackGUID(midiB):upper()
+        r.TrackFX_Show(audioB, 0, 3)
+        local sessionB = awaitRoute(b, "B")
+        assert(sessionB ~= sessionA and commit(sessionB, guidA) == "")
+        local other = performCapture(b, midiB, 0, sessionB, guidB, 1.63, true)
+        compareReference(b, midiB, other, "b-first", 3)
+        assert(commit(sessionA, guidA) == second and commit(sessionA, guidB) == "")
+        for i = r.CountTrackMediaItems(midiB) - 1, 0, -1 do
+            assert(r.DeleteTrackMediaItem(midiB, r.GetTrackMediaItem(midiB, i)))
+        end
+        local empty = performCapture(b, midiB, 0, sessionB, guidB, 0.3, true)
+        assert(#getNotes(empty) == 0 and empty:match('"notes"%s*:%s*%[%s*%]'))
+        write(root .. "/b-empty-companion.json", empty)
+        assert(commit(sessionA, guidA) == second)
+        log("B empty recapture replaced its notes with [] and left A unchanged")
+        log("PASS C3 playback capture")
     end)
+    local ok, err = coroutine.resume(scenario)
+    if not ok then error(debug.traceback(scenario, err)) end
 end)
