@@ -160,6 +160,7 @@ private:
                 if (range.valid && std::isfinite(host.quarterAt(owner.project, 0.0)))
                 {
                     playback.arm(range);
+                    captureSignature = range.signature;
                     projectRevision = currentRevision;
                     pass = Pass::waiting;
                     outcome.clear();
@@ -180,9 +181,16 @@ private:
         if (pass == Pass::waiting || pass == Pass::playing)
         {
             playback.collect();
+            bool inputChanged = currentRevision < 0;
+            if (!inputChanged && currentRevision != projectRevision)
+            {
+                const auto input = host.captureRange(owner);
+                inputChanged = !input.valid || input.signature != captureSignature;
+                projectRevision = currentRevision;
+            }
             if (!isArmed())
                 endPass(false, "Captura cancelada");
-            else if (currentRevision != projectRevision || playback.failed() ||
+            else if (inputChanged || playback.failed() ||
                      (transport != 0 && transport != 1))
                 endPass(false, "Captura descartada: cambio o salto durante la pasada");
             else if (transport == 1)
@@ -195,7 +203,8 @@ private:
         {
             if (acceptOnDrain)
             {
-                if (currentRevision != projectRevision || !playback.complete())
+                const auto input = host.captureRange(owner);
+                if (!input.valid || input.signature != captureSignature || !playback.complete())
                     outcome = "Pasada incompleta; se conserva la guia anterior";
                 else
                     publishCapture(owner, label);
@@ -242,6 +251,7 @@ private:
     mutable juce::SpinLock nameLock;
     juce::String userName, provisional, statusText, outcome;
     juce::String linkedSession, linkedTrack;
+    juce::String captureSignature;
     juce::String lastName, lastPresenceLabel;
     juce::uint32 lastHeartbeat = 0;
     juce::int64 revision = 0;

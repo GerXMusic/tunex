@@ -155,9 +155,16 @@ Client::CaptureRange Client::captureRange(const Owner& source) const
     const auto activeTake = api<MediaItem_Take* (*)(void*)>("GetActiveTake");
     const auto isMidi = api<bool (*)(MediaItem_Take*)>("TakeIsMIDI");
     const auto itemValue = api<double (*)(void*, const char*)>("GetMediaItemInfo_Value");
+    const auto takeValue = api<double (*)(MediaItem_Take*, const char*)>("GetMediaItemTakeInfo_Value");
+    const auto midiHash = api<bool (*)(MediaItem_Take*, bool, char*, int)>("MIDI_GetHash");
+    const auto tempoCount = api<int (*)(ReaProject*)>("CountTempoTimeSigMarkers");
+    const auto tempoPoint = api<bool (*)(ReaProject*, int, double*, int*, double*, double*, int*, int*, bool*)>(
+        "GetTempoTimeSigMarker");
+    const auto baseTempo = api<void (*)(ReaProject*, double, int*, int*, double*)>("TimeMap_GetTimeSigAtTime");
     if (source.track == nullptr || trackValue == nullptr || numSends == nullptr ||
         sendValue == nullptr || count == nullptr || itemAt == nullptr ||
-        activeTake == nullptr || isMidi == nullptr || itemValue == nullptr)
+        activeTake == nullptr || isMidi == nullptr || itemValue == nullptr || takeValue == nullptr ||
+        midiHash == nullptr || tempoCount == nullptr || tempoPoint == nullptr || baseTempo == nullptr)
         return {};
 
     // VST3 receives the already merged stream. Reject tracks that could inject
@@ -170,6 +177,31 @@ Client::CaptureRange Client::captureRange(const Owner& source) const
             return {};
 
     CaptureRange range;
+    const auto append = [&range](double value)
+    {
+        range.signature << juce::String(value, 17) << ';';
+    };
+    int num = 0, den = 0;
+    double bpm = 0.0;
+    baseTempo(source.project, 0.0, &num, &den, &bpm);
+    append(bpm);
+    append(num);
+    append(den);
+    append(quarterAt(source.project, 0.0));
+    for (int i = 0, n = tempoCount(source.project); i < n; ++i)
+    {
+        double time = 0.0, beat = 0.0;
+        int measure = 0;
+        bool ramp = false;
+        if (!tempoPoint(source.project, i, &time, &measure, &beat, &bpm, &num, &den, &ramp))
+            return {};
+        append(time);
+        append(bpm);
+        append(num);
+        append(den);
+        append(ramp ? 1 : 0);
+    }
+    range.signature << '|';
     bool found = false;
     for (int i = 0, n = count(source.track); i < n; ++i)
     {
@@ -177,12 +209,21 @@ Client::CaptureRange Client::captureRange(const Owner& source) const
         if (item == nullptr || itemValue(item, "B_MUTE") != 0.0)
             continue;
         auto* take = activeTake(item);
-        if (take == nullptr || !isMidi(take))
+        if (take == nullptr || !isMidi(take) || takeValue(take, "B_MUTE") != 0.0)
             continue;
         const auto start = itemValue(item, "D_POSITION");
         const auto end = start + itemValue(item, "D_LENGTH");
         if (!std::isfinite(start) || !std::isfinite(end) || end <= start)
             continue;
+        char hash[128] {};
+        if (!midiHash(take, false, hash, sizeof(hash)))
+            return {};
+        range.signature << hash << ';';
+        append(start);
+        append(end);
+        append(itemValue(item, "B_LOOPSRC"));
+        append(takeValue(take, "D_STARTOFFS"));
+        append(takeValue(take, "D_PLAYRATE"));
         range.begin = found ? std::min(range.begin, start) : start;
         range.end = found ? std::max(range.end, end) : end;
         found = true;

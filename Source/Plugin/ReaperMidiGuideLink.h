@@ -28,6 +28,7 @@ public:
         double begin = 0.0;
         double end = 0.0;
         bool valid = false;
+        juce::String signature;
     };
 
     ~Client() override;

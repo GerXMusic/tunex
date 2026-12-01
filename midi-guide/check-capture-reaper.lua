@@ -152,19 +152,25 @@ local function capture(project, track, fx, session, guid, stopAt, accept, finish
     assert(r.GetSetRepeatEx(project, 0) == 0)
     r.SetEditCurPos2(project, 0, false, false)
     local param = captureParameter(track, fx)
+    local beforeArmRevision = r.GetProjectStateChangeCount(project)
     assert(r.TrackFX_SetParamNormalized(track, fx, param, 1), "could not arm capture")
     delay(0.28, function()
         assert(r.TrackFX_GetParamNormalized(track, fx, param) > 0.5, "capture did not arm")
+        local beforePlayRevision = r.GetProjectStateChangeCount(project)
         r.OnPlayButtonEx(project)
         wait("playback reaches stop position", function()
             return r.GetPlayPositionEx(project) >= stopAt
         end, function()
+            local beforeStopRevision = r.GetProjectStateChangeCount(project)
             r.OnStopButtonEx(project)
             wait("capture settles after stop", function()
                 return r.TrackFX_GetParamNormalized(track, fx, param) < 0.5
             end, function()
                 delay(0.12, function()
                     local after = commit(session, guid)
+                    log(("pass FX %d project revisions %d/%d/%d/%d"):format(
+                        fx, beforeArmRevision, beforePlayRevision, beforeStopRevision,
+                        r.GetProjectStateChangeCount(project)))
                     assert((after ~= before) == accept, "unexpected commit after stop: " .. after ..
                         " diagnostic=" .. r.GetExtState(section, "capture-test/" .. session .. "/" .. guid))
                     finished(after)
