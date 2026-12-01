@@ -116,6 +116,15 @@ bool PlaybackCapture::complete() const
         end.load() >= range.end - sampleGridTolerance;
 }
 
+juce::String PlaybackCapture::diagnostic() const
+{
+    return " audio=" + juce::String(started() ? 1 : 0) +
+        " rejected=" + juce::String(failed() ? 1 : 0) +
+        " block=" + juce::String(first.load(), 6) + ".." + juce::String(end.load(), 6) +
+        " expected=" + juce::String(range.begin, 6) + ".." + juce::String(range.end, 6) +
+        " events=" + juce::String(events.size());
+}
+
 bool PlaybackCapture::makeNotes(const reaperMidiGuide::Client& host, ReaProject* project,
                                 GuideSource& guide) const
 {

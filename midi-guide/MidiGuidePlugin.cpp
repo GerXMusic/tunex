@@ -2,6 +2,7 @@
 #include "../Source/Plugin/ReaperMidiGuideLink.h"
 #include "../Source/Models/MidiGuideJson.h"
 #include "PlaybackCapture.h"
+#include <cstdlib>
 
 namespace
 {
@@ -14,6 +15,7 @@ public:
             {"capture", 1}, "Capturar", false,
             juce::AudioParameterBoolAttributes().withAutomatable(false));
         addParameter(captureRequested);
+        diagnostic = std::getenv("TUNEX_C3_FIXTURE_DIR") != nullptr;
         startTimerHz(20);
     }
     ~Processor() override { stopTimer(); }
@@ -198,6 +200,10 @@ private:
                 else
                     publishCapture(owner, label);
             }
+            if (diagnostic)
+                host.write("capture-test/" + linkedSession + "/" + owner.trackGuid,
+                           outcome + playback.diagnostic() + " project_rev=" +
+                           juce::String(projectRevision) + "/" + juce::String(currentRevision));
             pass = Pass::idle;
         }
         statusText = pass == Pass::waiting ? "Armada: inicia la reproduccion" :
@@ -242,6 +248,7 @@ private:
     int projectRevision = -1;
     Pass pass = Pass::idle;
     bool acceptOnDrain = false;
+    bool diagnostic = false;
     bool havePublishedName = false;
     bool linked = false;
 };

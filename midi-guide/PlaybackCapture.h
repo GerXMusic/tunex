@@ -24,6 +24,7 @@ public:
     bool started() const { return sawAudio.load(); }
     bool failed() const { return rejected.load(); }
     bool complete() const;
+    juce::String diagnostic() const;
     bool makeNotes(const reaperMidiGuide::Client&, ReaProject*, GuideSource&) const;
 
 private:
