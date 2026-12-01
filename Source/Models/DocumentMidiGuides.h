@@ -178,6 +178,8 @@ public:
     void setVerifiedGuideSession(const juce::String& session);
     bool acceptVerifiedGuideCommit(const juce::String& envelope,
                                    const juce::String& hostTrackGuid);
+    bool setCompanionPresences(juce::StringArray names);
+    const juce::StringArray& getCompanionPresences() const { return companionPresences; }
 
     // A file import into the HOST bucket: replaces the guide with that id or
     // appends it. Returns its published index, -1 if it had nothing to add.
@@ -422,6 +424,7 @@ private:
     juce::String documentProjectId;     // project id stored with the guides
     bool verifiedGuideRouteOnly = false;
     juce::String verifiedGuideSession;
+    juce::StringArray companionPresences;
     std::map<std::pair<juce::String, juce::String>, juce::int64> verifiedGuideRevisions;
     juce::int64 documentOpenedAtMs = 0; // wall clock at open (freshness)
     juce::String persistenceWarning;

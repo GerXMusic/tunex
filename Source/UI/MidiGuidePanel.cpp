@@ -72,6 +72,9 @@ MidiGuidePanel::MidiGuidePanel()
     status.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
     status.setJustificationType(juce::Justification::topLeft);
     addAndMakeVisible(status);
+    companionStatus.setFont(AppFont::getFont(12.5f));
+    companionStatus.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
+    addChildComponent(companionStatus);
 
     refreshLocalisedText();
 }
@@ -146,6 +149,19 @@ void MidiGuidePanel::setStatusText(const juce::String& text)
     status.setText(text, juce::dontSendNotification);
 }
 
+void MidiGuidePanel::setCompanionPresences(const juce::StringArray& names)
+{
+    const bool present = !names.isEmpty();
+    const auto text = present ? "TuneX MIDI Guide: " + names.joinIntoString(", ") : juce::String();
+    if (companionStatus.getText() == text)
+        return;
+    const bool heightChanged = present != companionStatus.isVisible();
+    companionStatus.setText(text, juce::dontSendNotification);
+    companionStatus.setVisible(present);
+    if (heightChanged && onRowCountChanged)
+        onRowCountChanged();
+    resized();
+}
 void MidiGuidePanel::setGhostsVisible(bool visible)
 {
     guidesVisible = visible;
@@ -204,7 +220,8 @@ int MidiGuidePanel::getPreferredHeight() const
     const int listHeight = rows * LayerRowList::rowHeight +
                            2 * LayerRowList::listInset;
     return kMarginY * 2 + kButtonRow * 2 + kRowGap + kSectionGap +
-           listHeight + kListGap + kStatusHeight;
+           listHeight + kListGap + kStatusHeight +
+           (companionStatus.isVisible() ? kButtonRow : 0);
 }
 
 void MidiGuidePanel::resized()
@@ -224,6 +241,8 @@ void MidiGuidePanel::resized()
     area.removeFromTop(kSectionGap);
     status.setBounds(area.removeFromBottom(kStatusHeight));
     area.removeFromBottom(kListGap);
+    if (companionStatus.isVisible())
+        companionStatus.setBounds(area.removeFromBottom(kButtonRow));
     listBounds = area;
     rowList.setBounds(listBounds);
 }

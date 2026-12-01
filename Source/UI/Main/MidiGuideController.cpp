@@ -348,6 +348,7 @@ void MidiGuideController::refreshMidiGuideUi()
   }
 
   owner.midiGuidePanel.setRows(rows, owner.selectedMidiGuide);
+  owner.midiGuidePanel.setCompanionPresences(owner.midiGuideStore->getCompanionPresences());
   owner.midiGuidePanel.setGhostsVisible(owner.showMidiGuideGhosts);
 
   // The canvas gets one layer per source, in publication order. The ACTIVE one

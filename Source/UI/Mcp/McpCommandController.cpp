@@ -260,6 +260,7 @@ void McpCommandController::writeViewReport(juce::DynamicObject &out)
 void McpCommandController::handleGuideDebug(MainComponent::McpCommandContext &ctx)
 {
   auto *response = &ctx.response;
+  response->setProperty("companion_presence_text", owner.midiGuidePanel.getCompanionPresenceText());
 
   // R1: the same windowing Apply uses, published read-only so the region
   // scope can be checked from outside (no keyboard/mouse scripting, D-126).

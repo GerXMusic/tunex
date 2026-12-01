@@ -147,6 +147,9 @@ void PitchNetDocumentController::releaseOwningProcessor(
   if (processor == nullptr || owningProcessor != processor)
     return;
 
+#if JUCE_WINDOWS
+  retireReaperGuideRoute(*processor);
+#endif
   if (realtimeProcessor == &processor->getRealtimeProcessor())
     setRealtimeProcessor(nullptr);
 
@@ -384,4 +387,3 @@ juce::ARAAudioModification *PitchNetDocumentController::doCreateAudioModificatio
 
 
 #endif // JucePlugin_Enable_ARA
-

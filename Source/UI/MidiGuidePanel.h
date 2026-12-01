@@ -65,6 +65,8 @@ public:
     int getRowCount() const { return static_cast<int>(rows.size()); }
     bool isRowVisible(int index) const;
     void setStatusText(const juce::String& text);
+    void setCompanionPresences(const juce::StringArray& names);
+    juce::String getCompanionPresenceText() const { return companionStatus.getText(); }
     juce::String getStatusText() const { return status.getText(); }
     // V8/D-410: the section measures itself from its rows, like the instances
     // section, so the layers panel can stack both without either eating the
@@ -123,7 +125,7 @@ private:
     juce::String applyDisabledReason;
     juce::Rectangle<int> listBounds;
     LayerRowList rowList;
-    juce::Label status;
+    juce::Label status, companionStatus;
 
     LocalisationWatcher languageWatcher{[this] {
         refreshLocalisedText();

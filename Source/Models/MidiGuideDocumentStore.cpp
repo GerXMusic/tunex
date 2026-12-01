@@ -103,6 +103,14 @@ bool DocumentMidiGuideStore::acceptVerifiedGuideCommit(const juce::String& envel
     return true;
 }
 
+bool DocumentMidiGuideStore::setCompanionPresences(juce::StringArray names)
+{
+    if (names == companionPresences)
+        return false;
+    companionPresences = std::move(names);
+    return true;
+}
+
 void DocumentMidiGuideStore::adoptVerifiedTrackSources(const juce::String& ownerKey,
                                                         const juce::String& guid)
 {

@@ -216,6 +216,9 @@ bool PitchNetDocumentController::doRestoreObjectsFromStream(
     }
     midiGuideStore.stageDocumentState(documentGuides,
                                      version >= kPitchNetAraDocumentGuidesVersion);
+#if JUCE_WINDOWS
+    reaperGuideNeedsNewSession = true;
+#endif
     // V9/D-411: guides are staged here and applied outside this callback. The
     // canvas/list is refreshed AFTER the host's restore returns; doing either
     // inline stops the document project from restoring (measured in REAPER).

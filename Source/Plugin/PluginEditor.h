@@ -55,9 +55,10 @@ private:
     void setupCallbacks();
     void setupHostTransportUiSync(bool includePlayState);
     void syncHostLoopSnapshotFromPlayHead();
-    void syncAAXARAPlayheadStateFromHost();
+  void syncAAXARAPlayheadStateFromHost();
 
 #if JucePlugin_Enable_ARA
+    void refreshHostTempoMapAndGuidePresence();
     bool syncInitialARASelectionFromHost();
     // Regions this plugin instance can edit, newest host state each call:
     // the renderer's assignment when the host made one, otherwise whatever the

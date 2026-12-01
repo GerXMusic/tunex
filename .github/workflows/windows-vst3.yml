@@ -31,6 +31,10 @@ on:
         description: "C1: with identity_probe, build the plain VST3 sender instead"
         type: boolean
         default: false
+      midi_guide:
+        description: "Build the standalone TuneX MIDI Guide alongside TuneX"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -109,5 +113,26 @@ jobs:
         with:
           name: TuneX-C1-identity-probe
           path: build-probe/TuneXIdentityProbe_artefacts/Release/VST3
+          retention-days: 7
+          if-no-files-found: error
+
+  midi-guide:
+    if: ${{ inputs.midi_guide && !inputs.identity_probe }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          submodules: recursive
+          persist-credentials: false
+      - name: Build TuneX MIDI Guide
+        run: |
+          cmake -S midi-guide -B build-midi-guide -A x64
+          cmake --build build-midi-guide --config Release --target TuneXMidiGuide_VST3 --parallel 4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+        with:
+          name: TuneX-MIDI-Guide-VST3-Windows-x64
+          path: build-midi-guide/TuneXMidiGuide_artefacts/Release/VST3
           retention-days: 7
           if-no-files-found: error

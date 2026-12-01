@@ -434,3 +434,15 @@ void PitchNetAudioProcessorEditor::setupARAMode() {
     return;
 #endif
 }
+#if JucePlugin_Enable_ARA
+void PitchNetAudioProcessorEditor::refreshHostTempoMapAndGuidePresence()
+{
+  refreshHostTempoMap();
+#if JUCE_WINDOWS
+  if (auto* document = audioProcessor.getDocumentController())
+    juce::ARADocumentControllerSpecialisation::
+        getSpecialisedDocumentController<PitchNetDocumentController>(document)
+            ->refreshReaperGuidePresence(audioProcessor);
+#endif
+}
+#endif

@@ -339,7 +339,7 @@ void PitchNetAudioProcessorEditor::timerCallback() {
     refreshAraRegionList();
     // D-310: same cadence; the ARA content reader must stay off the audio
     // thread and off the paint path.
-    refreshHostTempoMap();
+    refreshHostTempoMapAndGuidePresence();
   }
 #endif
 }

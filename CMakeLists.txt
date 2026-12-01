@@ -612,6 +612,14 @@ target_sources(PitchNetPlugin PRIVATE
     ${PLUGIN_SOURCES}
     )
 
+if(WIN32 AND ARA_AVAILABLE)
+    target_sources(PitchNetPlugin PRIVATE
+        Source/Plugin/ReaperMidiGuideLink.cpp
+        Source/Plugin/Ara/ReaperMidiGuidePresence.cpp)
+    target_include_directories(PitchNetPlugin SYSTEM PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/JUCE/modules/juce_audio_processors_headless/format_types/VST3_SDK")
+endif()
+
 # Core/UI libraries (stage 1 modularization)
 add_library(pitchnet_core STATIC ${PITCHNET_CORE_SOURCES})
 add_library(pitchnet_ui STATIC ${PITCHNET_UI_SOURCES})

@@ -8,6 +8,9 @@
 #include "HostCompatibility.h"
 #include "NonAraCaptureController.h"
 #include "RenderControllers.h"
+#if JUCE_WINDOWS && JucePlugin_Enable_ARA
+#include "ReaperMidiGuideLink.h"
+#endif
 #include <atomic>
 #include <map>
 #include <set>
@@ -162,6 +165,12 @@ public:
 
 #if JucePlugin_Enable_ARA
   juce::AudioProcessorARAExtension *getARAClientExtensions();
+#if JUCE_WINDOWS
+  juce::VST3ClientExtensions *getVST3ClientExtensions() override {
+    return &reaperGuideHost;
+  }
+  const reaperMidiGuide::Client& getReaperGuideHost() const { return reaperGuideHost; }
+#endif
 
   // Bind the realtime processor to the ARA document controller. Ownership of
   // the binding lives with the processor (not the editor) so ARA playback keeps
@@ -417,6 +426,9 @@ private:
   RealtimePitchProcessor realtimeProcessor;
 #if JucePlugin_Enable_ARA
   PitchNetDocumentController *araDocumentController = nullptr;
+#if JUCE_WINDOWS
+  reaperMidiGuide::Client reaperGuideHost;
+#endif
 #endif
   IMainView *mainComponent = nullptr;
   // Hosts commonly destroy the editor when its window closes while retaining
