@@ -11,7 +11,11 @@ en un perfil desechable de REAPER. `TuneX.vst3` de trabajo permanece instalado.
 
 Para comprobar el host, definir `TUNEX_C2_FIXTURE_DIR` en una carpeta nueva
 bajo `%TEMP%\opencode\c2-midi-guide`, copiar allí `reaper.ini` temporal con
-los artefactos en su `vstpath64` y ejecutar el REAPER existente:
+los artefactos **al final** de `vstpath64` (después de las rutas VST3
+predeterminadas) y ejecutar el REAPER existente. Usar esa misma carpeta como
+`TEMP` y `TMP` para aislar el MCP del editor de trabajo. Comprobar las rutas y
+SHA de ambos módulos del proceso: REAPER puede encontrar también el TuneX
+instalado por coincidencia de ID.
 
 ```text
 reaper.exe -newinst -nosplash -cfgfile <perfil>\reaper.ini -new <repo>\midi-guide\check-presence-reaper.lua
