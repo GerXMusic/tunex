@@ -771,6 +771,8 @@ private:
   std::unique_ptr<GridRenderer> gridRenderer;
   std::unique_ptr<TimelineRenderer> timelineRenderer;
   std::unique_ptr<WaveformBackgroundRenderer> waveformBackgroundRenderer;
+  // V3 0.2.x (D-421): the pinned tracks' own waveforms, under their notes.
+  std::unique_ptr<WaveformBackgroundRenderer> pinnedWaveformRenderer;
   double liveTimelineEndSeconds = 0.0;
   double hostTimelineEndSeconds = 0.0;
   double liveRecordingSampleRate = 0.0;

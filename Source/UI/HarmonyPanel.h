@@ -42,6 +42,10 @@ public:
     std::function<HarmonyUtils::Result(HarmonyUtils::Interval, bool)>
         onHarmonyRequested;
 
+    /** V3 0.2.x (D-421): the Harmony card opens the Layers drawer. */
+    std::function<void()> onLayersRequested;
+    juce::Button& getLayersButton() { return layersButton; }
+
 private:
     struct IntervalRow
     {
@@ -67,6 +71,7 @@ private:
     ScaleMode shownMode = ScaleMode::None;
 
     juce::Label sectionLabel;
+    juce::TextButton layersButton;
     juce::Label hintLabel;
     juce::Label statusLabel;
     std::array<IntervalRow, 5> rows;

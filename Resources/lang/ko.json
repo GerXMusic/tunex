@@ -133,6 +133,8 @@
   "panel.rendering": "렌더링",
   "panel.tracks": "트랙",
   "panel.layers": "레이어",
+  "harmony.open_layers": "레이어",
+  "layers.pending": "대기 중",
   "panel.use_daw_track_color": "DAW 트랙 색상 사용",
   "panel.time": "시간",
   "panel.ui_brightness": "UI 밝기",

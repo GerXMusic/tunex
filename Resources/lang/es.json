@@ -133,6 +133,8 @@
   "panel.rendering": "Renderizado",
   "panel.tracks": "Pistas",
   "panel.layers": "Capas",
+  "harmony.open_layers": "Capas",
+  "layers.pending": "Pendiente",
   "panel.use_daw_track_color": "Usar color de pista del DAW",
   "panel.time": "Tiempo",
   "panel.ui_brightness": "Brillo de la interfaz",

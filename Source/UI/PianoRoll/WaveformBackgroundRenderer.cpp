@@ -225,7 +225,7 @@ void WaveformBackgroundRenderer::draw(juce::Graphics &g,
 
     waveformPath.closeSubPath();
 
-    cacheGraphics.setColour(juce::Colours::white.withAlpha(0.05f));
+    cacheGraphics.setColour(juce::Colours::white.withAlpha(waveformAlpha));
     cacheGraphics.fillPath(waveformPath);
   };
 

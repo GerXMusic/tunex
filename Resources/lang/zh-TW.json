@@ -133,6 +133,8 @@
   "panel.rendering": "算繪",
   "panel.tracks": "軌道",
   "panel.layers": "圖層",
+  "harmony.open_layers": "圖層",
+  "layers.pending": "待處理",
   "panel.use_daw_track_color": "使用 DAW 軌道顏色",
   "panel.time": "時間",
   "panel.ui_brightness": "介面亮度",

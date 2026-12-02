@@ -6,6 +6,7 @@
 #include "../../UI/RegionPreview.h"
 #include <functional>
 #include <memory>
+#include <set>
 #include <vector>
 
 class Project;
@@ -52,6 +53,48 @@ struct MainViewTrackEntry {
 
 /** Track colour when the DAW sends none, or "Use DAW Track Color" is off. */
 constexpr juce::uint32 kDefaultTrackColour = 0xFFE6E6E6u;
+
+/** V3 0.2.x (D-421): the per-layer visibility rule.
+ *
+ * Pins are the eye of each row and are never touched by the active-track
+ * gesture: a track that becomes active keeps its pin, and only tracks that no
+ * longer exist lose theirs. Returning the set (instead of mutating in place)
+ * keeps the rule testable without an ARA host.
+ */
+inline std::set<juce::String>
+retainPinnedTrackKeys(const std::set<juce::String> &pinned,
+                      const std::vector<MainViewTrackEntry> &tracks) {
+  std::set<juce::String> kept;
+  for (const auto &key : pinned)
+    for (const auto &track : tracks)
+      if (track.key == key) {
+        kept.insert(key);
+        break;
+      }
+  return kept;
+}
+
+/** V3 0.2.x (D-421): the pins after the active track changes.
+ *
+ * The eye of every row is per-layer state: the switch must not toggle any of
+ * them. The track that stops being active therefore stays visible as a
+ * reference layer (pinned), and the new active track is the canvas. Only
+ * tracks that no longer exist are dropped.
+ */
+inline std::set<juce::String>
+pinsAfterActiveChange(const std::set<juce::String> &pinned,
+                      const juce::String &previousActive,
+                      const juce::String &newActive,
+                      const std::vector<MainViewTrackEntry> &tracks) {
+  std::set<juce::String> next = pinned;
+  if (previousActive.isNotEmpty() && previousActive != newActive)
+    for (const auto &track : tracks)
+      if (track.key == previousActive) {
+        next.insert(previousActive);
+        break;
+      }
+  return retainPinnedTrackKeys(next, tracks);
+}
 
 /** The colour a track is shown in, given the "Use DAW Track Color" switch. */
 inline juce::Colour resolveTrackColour(const MainViewTrackEntry &track,

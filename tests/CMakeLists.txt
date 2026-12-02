@@ -114,6 +114,8 @@ set(PITCHNET_TEST_SOURCES
     SettingsLayoutTests.cpp
     # D-258: motor por bloque; D-260: bypass con el original; T7: predicado.
     BlockEngineTests.cpp
+    # V3 0.2.x (D-421): capas, ojo, scroll y acceso desde Armonia.
+    LayersV3Tests.cpp
     BypassOriginalTests.cpp
     NoteEditPredicateTests.cpp
     # Fase 1 de la edicion: S1/S2/S3/S6 en audio contra el render completo.
@@ -173,6 +175,8 @@ target_link_libraries(BatchRenderTests PRIVATE pitchnet_ui)
 
 # V2 0.2.x (D-420): SettingsComponent/SettingsOverlay viven en pitchnet_ui.
 target_link_libraries(SettingsLayoutTests PRIVATE pitchnet_ui)
+# V3 0.2.x (D-421): las capas y el panel de Armonia viven en pitchnet_ui.
+target_link_libraries(LayersV3Tests PRIVATE pitchnet_ui)
 
 # TimingAudioTests (M4 v1): mide S1/S2 en audio con FCPE y los motores reales.
 target_compile_definitions(TimingAudioTests PRIVATE
