@@ -298,10 +298,15 @@ int DocumentMidiGuideStore::size() const
 
 bool DocumentMidiGuideStore::bindTrack(const juce::String& newTrackKey)
 {
-    if (newTrackKey.isEmpty())
-        return false; // no document published (clip mode): keep every bucket
-    if (newTrackKey == trackKey)
+    if (newTrackKey == trackKey || (newTrackKey.isEmpty() && !verifiedGuideRouteOnly))
         return false;
+    if (newTrackKey.isEmpty())
+    {
+        // No ARA selection: unbind the owner without discarding its guides.
+        trackKey.clear();
+        markDirty();
+        return true;
+    }
 
     // R5d (D-358): the key is stable (TrackIdentity.h), so the same track keeps
     // it across a RegionSequence recreation. V2/D-401: a DIFFERENT key is
@@ -309,7 +314,7 @@ bool DocumentMidiGuideStore::bindTrack(const juce::String& newTrackKey)
     // previous buckets stay, so the snapshot publishes the union.
     const bool hadHost = trackKey.isNotEmpty();
 
-    if (!hadHost)
+    if (!hadHost && !verifiedGuideRouteOnly)
     {
         // Guides that arrived before the track was known (a live sync in clip
         // mode) belong to whoever is bound first: adopt the "" bucket once.
@@ -517,10 +522,8 @@ bool DocumentMidiGuideStore::releaseProject(const Project* project)
         std::remove(importedProjects.begin(), importedProjects.end(), project),
         importedProjects.end());
 
-    // Item changes release nothing, so the guides survive them (the R5 bug was
-    // exactly the opposite). Only when the last Project of the document is
-    // gone is the document gone: every bucket is released (D-401 §2).
-    if (!observedProjects.empty())
+    // The verified ARA document owns the guides independently of its clips.
+    if (verifiedGuideRouteOnly || !observedProjects.empty())
         return false;
 
     const bool hadGuides = !empty();

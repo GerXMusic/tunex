@@ -177,7 +177,6 @@ public:
     // The token is issued by this document's host adapter, never by a sender.
     void useVerifiedGuideDelivery();
     void setVerifiedGuideSession(const juce::String& session);
-    const juce::String& getVerifiedGuideSession() const { return verifiedGuideSession; }
     bool usesVerifiedGuideDelivery() const { return verifiedGuideRouteOnly; }
     std::uint64_t getVerifiedGuideChanges() const { return verifiedGuideChanges; }
     bool acceptVerifiedGuideCommit(const juce::String& envelope,

@@ -330,6 +330,16 @@ void testVerifiedCommitIsScopedAndRankedPerGuid()
     CHECK(!v9.canApplyAt(0));
     v9.bindTrack(owner);
     CHECK(v9.canApplyAt(0));
+    v9.bindTrack({});
+    CHECK(!v9.canApplyAt(0));
+    CHECK(!v9.removeAt(0));
+    Project removedClip;
+    v9.observeProjects({&removedClip});
+    CHECK(!v9.releaseProject(&removedClip));
+    CHECK(v9.publish()->guideCount() == 1);
+    CHECK(!v9.acceptVerifiedGuideCommit(first, leftGuid));
+    v9.bindTrack(owner);
+    CHECK(v9.canApplyAt(0));
 
     auto file = makeGuide("file:local", "Coros", 1, kProjectA, 1);
     file.kind = "file";

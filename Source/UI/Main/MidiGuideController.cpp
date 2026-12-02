@@ -207,6 +207,9 @@ void MidiGuideController::revealMidiGuideInView(Project &project)
 
 void MidiGuideController::syncLiveMidiGuides()
 {
+  if (owner.midiGuideStore->usesVerifiedGuideDelivery())
+    return;
+
   const auto liveDirectory = PlatformPaths::getConfigDirectory()
                                  .getChildFile("guides")
                                  .getChildFile("live");

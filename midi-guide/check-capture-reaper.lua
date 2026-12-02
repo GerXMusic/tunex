@@ -1,4 +1,4 @@
--- C3 gate: real VST3 capture compared with the unmodified ReaScript writer.
+-- C3 gate: real VST3 capture compared with the ReaScript file writer.
 local r = reaper
 local root = assert(os.getenv("TUNEX_C3_FIXTURE_DIR"))
 local scriptPath = assert(os.getenv("TUNEX_C3_REFERENCE_SCRIPT"))
@@ -112,9 +112,16 @@ local function compareReference(project, track, actual, stage, expectedCount)
     local redirected = setmetatable({
         getenv = function(name) return name == "APPDATA" and root or os.getenv(name) end,
     }, { __index = os })
+    local legacyWriter = setmetatable({
+        GetExtState = function(sectionName, key)
+            if sectionName == section and key:match("^route/") then return "" end
+            return r.GetExtState(sectionName, key)
+        end,
+    }, { __index = r })
     r.SetOnlyTrackSelected(track)
     assert(r.EnumProjects(-1, "") == project)
-    local reference = assert(loadfile(scriptPath, "t", setmetatable({os = redirected}, {__index = _G})))()
+    local reference = assert(loadfile(scriptPath, "t", setmetatable(
+        {os = redirected, reaper = legacyWriter}, {__index = _G})))()
     assert(reference.ok, reference.error)
     local source = read(reference.path)
     write(root .. "/" .. stage .. "-reaper.json", source)

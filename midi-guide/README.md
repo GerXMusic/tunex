@@ -36,8 +36,8 @@ validado en C2. Para compilar solo el compañero, añade `-f midi_guide_only=tru
 Usa una carpeta distinta bajo `%TEMP%\opencode\c3-midi-guide` como
 `TUNEX_C3_FIXTURE_DIR` y apunta `TUNEX_C3_REFERENCE_SCRIPT` a
 `tools/reaper/tunex_send_midi_guide.lua`. Ejecuta `check-capture-reaper.lua`
-en el REAPER del perfil de prueba. La referencia `.lua` escribe sus archivos
-dentro de ese perfil; compara inicio, fin y altura por nota en dos mapas
+en el REAPER del perfil de prueba. El fixture usa la salida por archivo del
+ReaScript y la redirige al perfil; compara inicio, fin y altura por nota en dos mapas
 de tempo. El resultado y los JSON de ambas fuentes quedan junto al perfil.
 
 ## Prueba de documento (C4)

@@ -81,12 +81,14 @@ local function instances()
     return result
 end
 
-local function openEditor(track)
+local function openEditor(track, alreadyOpen)
     local old = instances()
     r.TrackFX_Show(track, 0, 3)
     local instance = await("TuneX opens and analyses a vocal clip", function()
         for id, state in pairs(instances()) do
-            if not old[id] and (readNumber(state, "project_notes") or 0) > 0 then return id end
+            if (alreadyOpen or not old[id]) and
+                state:match('"plugin_editor_open"%s*:%s*true') and
+                (readNumber(state, "project_notes") or 0) > 0 then return id end
         end
     end, 120)
     request(instance, "show_rail_panel", ',"panel":"layers"')
@@ -176,10 +178,11 @@ local function initial()
     assert(r.CountTracks(a) == 0)
     local wanted, audioItem = addAudioTrack(a)
     r.SetMediaItemSelected(audioItem, true)
+    local aSession = await("A project route without editor", function() return route(a) end)
+    log("A obtained its session before opening the editor")
     local reader = openEditor(wanted)
     local begin, finish, pitch = testNote(reader)
     local hash = assert(readString(request(reader, "probe_audio"), "publish_hash"))
-    local aSession = await("A project route", function() return route(a) end)
     local guid = r.GetTrackGUID(wanted):upper()
 
     assert(r.TrackFX_AddByName(wanted, "VST3: TuneX MIDI Guide", false, -1) == 1)
@@ -189,7 +192,10 @@ local function initial()
     assert(r.MIDI_InsertNote(take, false, false, toPpq(begin), toPpq(finish),
                             0, pitch - 2, 96, false))
     r.SetOnlyTrackSelected(wanted)
-    local report = assert(loadfile(sender))()
+    local redirected = setmetatable({
+        getenv = function(name) return name == "APPDATA" and root or os.getenv(name) end,
+    }, { __index = os })
+    local report = assert(loadfile(sender, "t", setmetatable({os = redirected}, {__index = _G})))()
     assert(report.ok and report.path == "TuneX document", tostring(report.error))
     pause(0.6)
     oneGuide(reader, "reaper", pitch - 2)
@@ -245,7 +251,7 @@ local function restore()
     assert(r.CountTracks(active()) > 0, "pass the saved .rpp before the check script")
     local track = assert(r.GetTrack(active(), 0))
     assert(r.TrackFX_GetCount(track) == 1, "companion must not be active")
-    local reader = openEditor(track)
+    local reader = openEditor(track, true) -- the fresh profile may restore the floating editor
     if stage == "restored" then
         oneGuide(reader, "companion", assert(tonumber(fileText(root .. "/expected.txt"))))
         log("READY C4 remove")
