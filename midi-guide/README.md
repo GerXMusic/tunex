@@ -20,13 +20,20 @@ Para construir los dos bundles desde la rama de trabajo:
 Descargar los artefactos en una carpeta temporal y configurar su ruta VST3
 en un perfil desechable de REAPER. `TuneX.vst3` de trabajo permanece instalado.
 
-Para comprobar el host, definir `TUNEX_C2_FIXTURE_DIR` en una carpeta nueva
-bajo `%TEMP%\opencode\c2-midi-guide`, copiar allí `reaper.ini` temporal con
-los artefactos **al final** de `vstpath64` (después de las rutas VST3
-predeterminadas) y ejecutar el REAPER existente. Usar esa misma carpeta como
-`TEMP` y `TMP` para aislar el MCP del editor de trabajo. Comprobar las rutas y
-SHA de ambos módulos del proceso: REAPER puede encontrar también el TuneX
-instalado por coincidencia de ID.
+Para comprobar el host, crear el perfil desechable con
+`tools/reaper/new-reaper-profile.ps1` (`New-ReaperTestProfile`), que lo siembra
+desde `%APPDATA%\REAPER` (licencia incluida: sin ella REAPER abre en
+evaluación, D-418) y deja los artefactos **al final** de `vstpath64` (después de
+las rutas VST3 predeterminadas). Usar esa misma carpeta como `TEMP` y `TMP` para
+aislar el MCP del editor de trabajo. Comprobar las rutas y SHA de ambos módulos
+del proceso: REAPER puede encontrar también el TuneX instalado por coincidencia
+de ID.
+
+```powershell
+. "$repo\tools\reaper\new-reaper-profile.ps1"
+$ini = New-ReaperTestProfile -Path $profile -VstPaths @(
+    '%COMMONPROGRAMFILES%\VST3', (Split-Path -Parent $bundleA), (Split-Path -Parent $bundleB)) -AudioMode 4
+```
 
 ```text
 reaper.exe -newinst -nosplash -cfgfile <perfil>\reaper.ini -new <repo>\midi-guide\check-presence-reaper.lua
