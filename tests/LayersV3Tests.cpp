@@ -166,14 +166,7 @@ void pinnedLayerStateIsExplicit() {
   CHECK(pinnedLayerContent(preview) == PinnedLayerContent::Pending);
 
   preview.hasContent = true;
-  CHECK(pinnedLayerContent(preview) == PinnedLayerContent::NotesOnly);
-
-  preview.waveformSamples = std::make_shared<const std::vector<float>>(100, 0.2f);
-  preview.waveformSampleRate = 48000.0;
-  CHECK(pinnedLayerContent(preview) == PinnedLayerContent::Waveform);
-
-  preview.waveformSamples = std::make_shared<const std::vector<float>>();
-  CHECK(pinnedLayerContent(preview) == PinnedLayerContent::NotesOnly);
+  CHECK(pinnedLayerContent(preview) == PinnedLayerContent::Ready);
 }
 
 } // namespace

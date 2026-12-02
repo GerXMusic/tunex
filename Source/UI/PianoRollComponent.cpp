@@ -164,10 +164,6 @@ PianoRollComponent::PianoRollComponent()
   waveformBackgroundRenderer->setPitchToolController(pitchToolController.get());
   // Lets the waveform renderer request a full-quality rebuild once a zoom settles.
   waveformBackgroundRenderer->onRepaintRequested = [this] { repaint(); };
-  pinnedWaveformRenderer = std::make_unique<WaveformBackgroundRenderer>();
-  pinnedWaveformRenderer->setCoordinateMapper(coordMapper.get());
-  pinnedWaveformRenderer->setWaveformAlpha(0.16f);
-  pinnedWaveformRenderer->onRepaintRequested = [this] { repaint(); };
   noteRenderer->setCoordinateMapper(coordMapper.get());
   noteRenderer->setSelectHandler(selectHandler_.get());
   noteRenderer->setSplitHandler(splitHandler_.get());
@@ -406,18 +402,6 @@ void PianoRollComponent::setRegionPreviews(MainViewRegionPreviewList previews)
   regionPreviews = std::move(previews);
   waveformBackgroundRenderer->setRegionPreviews(
       withoutPinnedRegions(regionPreviews));
-
-  // V3 0.2.x (D-421): the pinned layers keep their own waveform renderer, fed
-  // only with the pinned regions. It draws under their notes and keeps its own
-  // cache, so the active track's strip is untouched.
-  auto pinnedWaveforms = std::make_shared<std::vector<MainViewRegionPreview>>();
-  if (regionPreviews)
-    for (const auto &region : *regionPreviews)
-      if (region.pinned &&
-          pinnedLayerContent(region) == PinnedLayerContent::Waveform)
-        pinnedWaveforms->push_back(region);
-  pinnedWaveformRenderer->setRegionPreviews(
-      pinnedWaveforms->empty() ? nullptr : pinnedWaveforms);
   regionPreviewsEndSeconds = 0.0;
   if (regionPreviews)
     for (const auto &region : *regionPreviews)

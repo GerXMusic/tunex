@@ -187,16 +187,10 @@ void PianoRollComponent::drawPinnedTrackNotes(
   if (!anyPinned)
     return;
 
-  // V3 0.2.x (D-421): the other track's own waveform, dimmed under its notes.
-  // It has its own renderer and cache, so the active track's strip is not
-  // rebuilt or tinted by a pinned layer. The renderer paints in screen space,
-  // while this block works with the canvas origin scrolled.
-  if (pinnedWaveformRenderer != nullptr)
-  {
-    juce::Graphics::ScopedSaveState screenSpace(g);
-    g.setOrigin(0, 0);
-    pinnedWaveformRenderer->draw(g, mainArea);
-  }
+  // V3 0.2.x (D-421): no background waveform for a pinned layer. The other
+  // track's audio is already drawn inside its note bodies (the normal note
+  // waveform); a full-canvas band is the old KinuTune backdrop and was both a
+  // ghost the user rejected and a per-paint strip rebuild on scroll/zoom.
 
   InactiveLayerKey key;
   key.scrollX = scrollX;

@@ -70,18 +70,13 @@ using MainViewRegionPreviewList =
 
 /** V3 0.2.x (D-421): what a pinned layer of another track can draw. */
 enum class PinnedLayerContent {
-  Pending,   // the region has no analysis yet: show the pending mark only
-  Waveform,  // notes plus the region's own waveform
-  NotesOnly  // analysed, but no waveform samples were published
+  Pending, // the region has no analysis yet: show the pending mark only
+  Ready    // analysed: its notes (with the waveform inside each note)
 };
 
 inline PinnedLayerContent pinnedLayerContent(const MainViewRegionPreview &region) {
-  if (!region.hasContent)
-    return PinnedLayerContent::Pending;
-  if (region.waveformSamples && !region.waveformSamples->empty() &&
-      region.waveformSampleRate > 0.0)
-    return PinnedLayerContent::Waveform;
-  return PinnedLayerContent::NotesOnly;
+  return region.hasContent ? PinnedLayerContent::Ready
+                           : PinnedLayerContent::Pending;
 }
 
 /** N12 (D-354): true when this item is painted by the cached neighbour layer

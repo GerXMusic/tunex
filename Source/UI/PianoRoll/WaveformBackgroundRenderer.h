@@ -66,16 +66,6 @@ public:
     regionPreviews = std::move(previews);
     invalidateCache();
   }
-  /// Fill alpha of the waveform path (0.05 was tuned for the unused backdrop;
-  /// a pinned reference layer wants a little more).
-  void setWaveformAlpha(float alpha)
-  {
-    const float next = juce::jlimit(0.0f, 1.0f, alpha);
-    if (next == waveformAlpha)
-      return;
-    waveformAlpha = next;
-    invalidateCache();
-  }
   void beginLiveWaveform(double sampleRate, double timelineOffsetSeconds);
   void appendLiveWaveform(const juce::AudioBuffer<float> &buffer);
 
@@ -95,7 +85,6 @@ private:
   std::optional<std::pair<double, double>> projectDrawRange;
   PitchToolController* pitchToolController = nullptr;
   bool cachedAmplitudePreview = false;
-  float waveformAlpha = 0.05f;
 
   juce::Image waveformCache;
   // Left edge of the cached strip, in world pixels at cachedPixelsPerSecond.
