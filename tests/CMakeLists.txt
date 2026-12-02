@@ -354,6 +354,13 @@ target_link_libraries(MidiGuideDocumentStateTests PRIVATE pitchnet_core)
 target_compile_features(MidiGuideDocumentStateTests PRIVATE cxx_std_17)
 add_test(NAME MidiGuideDocumentStateTests COMMAND MidiGuideDocumentStateTests)
 
+# D-417 (C5): lectura de la toma para "Importar del proyecto": mutes, orden,
+# clave %.6f, fin mayor, offset/playrate y mapa de tempo. Modulo puro.
+add_executable(MidiGuideProjectImportTests MidiGuideProjectImportTests.cpp)
+target_link_libraries(MidiGuideProjectImportTests PRIVATE pitchnet_core)
+target_compile_features(MidiGuideProjectImportTests PRIVATE cxx_std_17)
+add_test(NAME MidiGuideProjectImportTests COMMAND MidiGuideProjectImportTests)
+
 # V3 (multi-guia, D-403): capas del canvas (painted == in_view por fuente,
 # color, oculta, orden del activo, cap de 8) y filas del panel (rol/color/ojo,
 # aplicar solo en la duena y con motivo).

@@ -15,6 +15,10 @@ public:
             {"capture", 1}, "Capturar", false,
             juce::AudioParameterBoolAttributes().withAutomatable(false));
         addParameter(captureRequested);
+        importRequested = new juce::AudioParameterBool(
+            {"import", 1}, "Importar", false,
+            juce::AudioParameterBoolAttributes().withAutomatable(false));
+        addParameter(importRequested);
         diagnostic = std::getenv("TUNEX_C3_FIXTURE_DIR") != nullptr;
         startTimerHz(20);
     }
@@ -74,8 +78,14 @@ public:
     const juce::String& status() const { return statusText; }
     const juce::String& provisionalName() const { return provisional; }
     bool canArm() const { return linked; }
+    bool canImport() const { return linked && pass == Pass::idle; }
     bool isArmed() const { return captureRequested->get(); }
     void toggleArm() { captureRequested->setValueNotifyingHost(linked && !isArmed() ? 1.0f : 0.0f); }
+    void requestImport()
+    {
+        if (linked && pass == Pass::idle)
+            importRequested->setValueNotifyingHost(1.0f);
+    }
 
 private:
     void timerCallback() override
@@ -103,6 +113,9 @@ private:
                                                  : "Esperando el TuneX de este proyecto";
             if (isArmed())
                 captureRequested->setValueNotifyingHost(0.0f);
+            if (importRequested->get())
+                importRequested->setValueNotifyingHost(0.0f);
+            lastImportRequest = false;
             if (pass == Pass::draining && playback.collect())
                 pass = Pass::idle;
             return;
@@ -135,6 +148,7 @@ private:
                        reaperMidiGuide::formatPresence(session, owner.trackGuid, instance, label, now));
         }
         updateCapture(owner, label);
+        updateImport(owner, label);
     }
 
     enum class Pass { idle, waiting, playing, draining };
@@ -148,13 +162,33 @@ private:
         captureRequested->setValueNotifyingHost(0.0f);
     }
 
+    enum class Transport { stopped, playing, paused, recording, unknown };
+
+    static Transport classify(int state)
+    {
+        if (state < 0)
+            return Transport::unknown;
+        if ((state & 4) != 0)
+            return Transport::recording;
+        if ((state & 2) != 0)
+            return Transport::paused;
+        if ((state & 1) != 0)
+            return Transport::playing;
+        return Transport::stopped;
+    }
+
+    static juce::String seconds(double value)
+    {
+        return juce::String(value, 3) + " s";
+    }
+
     void updateCapture(const reaperMidiGuide::Client::Owner& owner, const juce::String& label)
     {
-        const auto transport = host.playState(owner.project);
+        const auto transport = classify(host.playState(owner.project));
         const auto currentRevision = host.projectRevision(owner.project);
         if (pass == Pass::idle && isArmed())
         {
-            if (transport == 0 && currentRevision >= 0)
+            if (transport == Transport::stopped && currentRevision >= 0)
             {
                 const auto range = host.captureRange(owner);
                 if (range.valid && std::isfinite(host.quarterAt(owner.project, 0.0)))
@@ -167,13 +201,15 @@ private:
                 }
                 else
                 {
-                    outcome = "Desarma la pista y desconecta sus entradas MIDI";
+                    outcome = "Desarma la pista y desconecta sus entradas MIDI; no se envio ninguna guia";
                     captureRequested->setValueNotifyingHost(0.0f);
                 }
             }
             else
             {
-                outcome = "Deten la reproduccion antes de capturar";
+                outcome = transport == Transport::paused
+                    ? "Pausa no arma: deten el transporte; no se envio ninguna guia"
+                    : "Deten la reproduccion antes de capturar; no se envio ninguna guia";
                 captureRequested->setValueNotifyingHost(0.0f);
             }
         }
@@ -189,13 +225,22 @@ private:
                 projectRevision = currentRevision;
             }
             if (!isArmed())
-                endPass(false, "Captura cancelada");
-            else if (inputChanged || playback.failed() ||
-                     (transport != 0 && transport != 1))
-                endPass(false, "Captura descartada: cambio o salto durante la pasada");
-            else if (transport == 1)
+                endPass(false, "Captura cancelada; no se envio ninguna guia");
+            else if (inputChanged || playback.failed())
+                endPass(false, "Captura descartada: cambio o salto durante la pasada; no se envio ninguna guia");
+            else if (transport == Transport::recording || transport == Transport::unknown)
+                endPass(false, "Captura descartada: grabacion o estado no valido; no se envio ninguna guia");
+            else if (transport == Transport::playing)
                 pass = Pass::playing;
-            else if (pass == Pass::playing || playback.started())
+            else if (transport == Transport::paused)
+            {
+                if (pass == Pass::playing || playback.started())
+                    endPass(true, {}); // Pausa cierra la pasada; complete() decide.
+                else
+                    endPass(false, "Captura cancelada: pausa antes de la reproduccion; no se envio ninguna guia");
+            }
+            else if (transport == Transport::stopped &&
+                     (pass == Pass::playing || playback.started()))
                 endPass(true, {});
         }
 
@@ -204,11 +249,15 @@ private:
             if (acceptOnDrain)
             {
                 const auto input = host.captureRange(owner);
-                if (!input.valid || input.signature != captureSignature || !playback.complete())
-                    outcome = "Pasada incompleta; se conserva la guia anterior";
+                if (!input.valid || input.signature != captureSignature)
+                    outcome = "Cambio el rango MIDI; se conserva la guia anterior. No se envio ninguna guia";
+                else if (!playback.complete())
+                    outcome = incomplete(input) + " No se envio ninguna guia";
                 else
                     publishCapture(owner, label);
             }
+            else if (outcome.isEmpty())
+                outcome = "No se envio ninguna guia";
             if (diagnostic)
                 host.write("capture-test/" + linkedSession + "/" + owner.trackGuid,
                            outcome + playback.diagnostic() + " project_rev=" +
@@ -220,7 +269,77 @@ private:
                      outcome.isNotEmpty() ? outcome : juce::String("Enlazada - guia vacia");
     }
 
-    void publishCapture(const reaperMidiGuide::Client::Owner& owner, const juce::String& label)
+    juce::String incomplete(const reaperMidiGuide::Client::CaptureRange& input) const
+    {
+        const double expectBegin = input.noteBounded ? input.noteBegin : input.begin;
+        const double expectEnd = input.noteBounded ? input.noteEnd : input.end;
+        constexpr double tolerance = 0.001;
+        if (playback.firstTime() > expectBegin + tolerance)
+            return "La reproduccion empezo en " + seconds(playback.firstTime()) +
+                   ", despues de " + seconds(expectBegin) + ".";
+        if (playback.endTime() < expectEnd - tolerance)
+            return "La reproduccion termino en " + seconds(playback.endTime()) +
+                   ", antes de " + seconds(expectEnd) + ".";
+        return "Pasada incompleta; se conserva la guia anterior.";
+    }
+
+    void updateImport(const reaperMidiGuide::Client::Owner& owner, const juce::String& label)
+    {
+        if (!importRequested->get())
+        {
+            lastImportRequest = false;
+            return;
+        }
+        if (lastImportRequest)
+            return;
+        lastImportRequest = true;
+        performImport(owner, label);
+        importRequested->setValueNotifyingHost(0.0f);
+        if (diagnostic)
+            host.write("import-test/" + linkedSession + "/" + owner.trackGuid, outcome);
+    }
+
+    void performImport(const reaperMidiGuide::Client::Owner& owner, const juce::String& label)
+    {
+        if (pass != Pass::idle)
+        {
+            outcome = "Espera a que termine la captura; no se importo ninguna guia";
+            return;
+        }
+        const auto read = host.readTrackNotes(owner);
+        if (!read.valid)
+        {
+            outcome = read.error + "; no se importo ninguna guia";
+            return;
+        }
+        if (read.notes.empty())
+        {
+            outcome = "La pista no tiene notas MIDI sin silenciar; no se importo ninguna guia";
+            return;
+        }
+        // Revalidar dueño y sesión después de la lectura completa.
+        const auto again = host.owner();
+        const auto now = juce::Time::getMillisecondCounter();
+        const auto route = reaperMidiGuide::activeSession(host, again.project, now);
+        if (again.project != owner.project || again.trackGuid != owner.trackGuid ||
+            route != linkedSession ||
+            !host.uniqueTrackGuids(again.project).contains(again.trackGuid))
+        {
+            outcome = "Cambio el proyecto o la pista; no se importo ninguna guia";
+            return;
+        }
+        std::vector<GuideNote> notes;
+        notes.reserve(read.notes.size());
+        for (const auto& note : read.notes)
+            notes.push_back({note.startQuarter, note.endQuarter,
+                             static_cast<float>(note.pitch),
+                             static_cast<float>(note.velocity)});
+        publishNotes(again, label, std::move(notes));
+        outcome = "Guia importada: " + juce::String(read.notes.size()) + " notas";
+    }
+
+    void publishNotes(const reaperMidiGuide::Client::Owner& owner, const juce::String& label,
+                      std::vector<GuideNote> notes)
     {
         GuideSource guide;
         guide.id = ("companion:" + owner.trackGuid).toStdString();
@@ -229,11 +348,7 @@ private:
         guide.importedAt = juce::Time::getCurrentTime().toISO8601(true).toStdString();
         guide.trackName = host.trackName(owner).toStdString();
         guide.trackOrdinal = host.trackOrdinal(owner);
-        if (!playback.makeNotes(host, owner.project, guide))
-        {
-            outcome = "No se pudo validar el mapa de tempo";
-            return;
-        }
+        guide.notes = std::move(notes);
 
         using midiGuideJson::quoted;
         const auto message = "{\"format\":1,\"operation\":\"commit\",\"session\":" + quoted(linkedSession) +
@@ -241,12 +356,27 @@ private:
             ",\"revision\":" + juce::String(++revision) +
             ",\"guide\":" + midiGuideJson::guideEntry(guide) + "}";
         host.write(reaperMidiGuide::commitKey(linkedSession, owner.trackGuid, "companion"), message);
-        outcome = "Guia capturada: " + juce::String(guide.notes.size()) + " notas";
+        if (diagnostic)
+            host.write("import-test/" + linkedSession + "/" + owner.trackGuid + "/commit", message);
+    }
+
+    void publishCapture(const reaperMidiGuide::Client::Owner& owner, const juce::String& label)
+    {
+        GuideSource captured;
+        if (!playback.makeNotes(host, owner.project, captured))
+        {
+            outcome = "No se pudo validar el mapa de tempo; no se envio ninguna guia";
+            return;
+        }
+        const auto count = captured.notes.size();
+        publishNotes(owner, label, std::move(captured.notes));
+        outcome = "Guia capturada: " + juce::String(count) + " notas";
     }
 
     reaperMidiGuide::Client host;
     midiGuideCapture::PlaybackCapture playback;
     juce::AudioParameterBool* captureRequested = nullptr;
+    juce::AudioParameterBool* importRequested = nullptr;
     const juce::String instance = juce::Uuid().toString();
     mutable juce::SpinLock nameLock;
     juce::String userName, provisional, statusText, outcome;
@@ -261,6 +391,7 @@ private:
     bool diagnostic = false;
     bool havePublishedName = false;
     bool linked = false;
+    bool lastImportRequest = false;
 };
 
 class Editor final : public juce::AudioProcessorEditor, private juce::Timer
@@ -273,9 +404,11 @@ public:
         name.setInputRestrictions(80);
         name.onTextChange = [this] { processor.setName(name.getText()); };
         capture.onClick = [this] { processor.toggleArm(); };
-        for (auto* element : std::initializer_list<juce::Component*>{&title, &name, &status, &capture})
+        importButton.onClick = [this] { processor.requestImport(); };
+        for (auto* element : std::initializer_list<juce::Component*>{
+                 &title, &name, &status, &importButton, &capture})
             addAndMakeVisible(*element);
-        setSize(320, 152);
+        setSize(360, 200);
         startTimerHz(5);
     }
 
@@ -286,8 +419,11 @@ public:
         auto area = getLocalBounds().reduced(12);
         title.setBounds(area.removeFromTop(22));
         name.setBounds(area.removeFromTop(30));
-        status.setBounds(area.removeFromTop(36));
-        capture.setBounds(area.removeFromTop(32).removeFromRight(120));
+        status.setBounds(area.removeFromTop(56));
+        auto buttons = area.removeFromTop(34);
+        importButton.setBounds(buttons.removeFromLeft(180));
+        buttons.removeFromLeft(8);
+        capture.setBounds(buttons.removeFromLeft(140));
     }
 
 private:
@@ -299,11 +435,14 @@ private:
                                     juce::Colours::grey);
         capture.setEnabled(processor.canArm());
         capture.setButtonText(processor.isArmed() ? "Cancelar" : "Capturar");
+        importButton.setEnabled(processor.canImport());
+        importButton.setButtonText("Importar del proyecto");
     }
 
     Processor& processor;
     juce::Label title, status;
     juce::TextEditor name;
+    juce::TextButton importButton{"Importar del proyecto"};
     juce::TextButton capture{"Capturar"};
 };
 

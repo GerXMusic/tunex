@@ -111,17 +111,24 @@ void PlaybackCapture::process(juce::AudioPlayHead* playhead, int samples, double
 bool PlaybackCapture::complete() const
 {
     constexpr double sampleGridTolerance = 0.001;
+    // D-417: con notas legibles, la pasada se exige de la primera al fin de la
+    // última; si no se pudo inferir, rige el rango de ítems de C3.
+    const double expectedBegin = range.noteBounded ? range.noteBegin : range.begin;
+    const double expectedEnd = range.noteBounded ? range.noteEnd : range.end;
     return sawAudio.load() && !rejected.load() &&
-        first.load() <= range.begin + sampleGridTolerance &&
-        end.load() >= range.end - sampleGridTolerance;
+        first.load() <= expectedBegin + sampleGridTolerance &&
+        end.load() >= expectedEnd - sampleGridTolerance;
 }
 
 juce::String PlaybackCapture::diagnostic() const
 {
+    const double expectedBegin = range.noteBounded ? range.noteBegin : range.begin;
+    const double expectedEnd = range.noteBounded ? range.noteEnd : range.end;
     return " audio=" + juce::String(started() ? 1 : 0) +
         " rejected=" + juce::String(failed() ? 1 : 0) +
         " block=" + juce::String(first.load(), 6) + ".." + juce::String(end.load(), 6) +
-        " expected=" + juce::String(range.begin, 6) + ".." + juce::String(range.end, 6) +
+        " expected=" + juce::String(expectedBegin, 6) + ".." + juce::String(expectedEnd, 6) +
+        (range.noteBounded ? " notes" : " items") +
         " events=" + juce::String(events.size());
 }
 

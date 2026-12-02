@@ -1,5 +1,6 @@
 // TuneX - Copyright (C) 2026 Keinoaza. AGPL-3.0.
 #include "ReaperMidiGuideLink.h"
+#include "../Models/MidiGuideProjectImport.h"
 
 #if JUCE_WINDOWS
 #include <guiddef.h>
@@ -145,6 +146,91 @@ double Client::quarterAt(ReaProject* project, double seconds) const
         ? read(project, seconds) : std::numeric_limits<double>::quiet_NaN();
 }
 
+bool Client::readTakeNotes(MediaItem_Take* take, std::vector<ProjectNote>& notes,
+                           int& mutedNotes) const
+{
+    const auto count = api<int (*)(MediaItem_Take*, int*, int*, int*)>("MIDI_CountEvts");
+    const auto getNote = api<bool (*)(MediaItem_Take*, int, bool*, bool*, double*, double*,
+                                      int*, int*, int*)>("MIDI_GetNote");
+    const auto quarter = api<double (*)(MediaItem_Take*, double)>("MIDI_GetProjQNFromPPQPos");
+    if (take == nullptr || count == nullptr || getNote == nullptr || quarter == nullptr)
+        return false;
+    int noteCount = 0, ccCount = 0, textCount = 0;
+    if (count(take, &noteCount, &ccCount, &textCount) == 0 || noteCount < 0)
+        return false;
+    std::vector<midiGuideProjectImport::RawNote> raw;
+    raw.reserve(static_cast<std::size_t>(noteCount));
+    for (int index = 0; index < noteCount; ++index)
+    {
+        bool selected = false, muted = false;
+        double start = 0.0, finish = 0.0;
+        int channel = 0, pitch = 0, velocity = 0;
+        if (!getNote(take, index, &selected, &muted, &start, &finish,
+                     &channel, &pitch, &velocity))
+            return false;
+        raw.push_back({start, finish, pitch, velocity, muted});
+    }
+    const auto read = midiGuideProjectImport::fromTake(
+        raw, [take, &quarter](double ppq) { return quarter(take, ppq); });
+    if (!read.ok)
+        return false;
+    mutedNotes += read.mutedNotes;
+    notes.reserve(notes.size() + read.notes.size());
+    for (const auto& note : read.notes)
+        notes.push_back({note.startQuarter, note.endQuarter, note.pitch, note.velocity});
+    return true;
+}
+
+Client::ProjectNotes Client::readTrackNotes(const Owner& source) const
+{
+    ProjectNotes result;
+    const auto count = api<int (*)(MediaTrack*)>("CountTrackMediaItems");
+    const auto itemAt = api<void* (*)(MediaTrack*, int)>("GetTrackMediaItem");
+    const auto activeTake = api<MediaItem_Take* (*)(void*)>("GetActiveTake");
+    const auto isMidi = api<bool (*)(MediaItem_Take*)>("TakeIsMIDI");
+    const auto itemValue = api<double (*)(void*, const char*)>("GetMediaItemInfo_Value");
+    const auto takeValue = api<double (*)(MediaItem_Take*, const char*)>("GetMediaItemTakeInfo_Value");
+    if (source.track == nullptr || count == nullptr || itemAt == nullptr ||
+        activeTake == nullptr || isMidi == nullptr || itemValue == nullptr ||
+        takeValue == nullptr)
+    {
+        result.error = "API de items MIDI no disponible";
+        return result;
+    }
+
+    std::vector<ProjectNote> collected;
+    for (int index = 0, total = count(source.track); index < total; ++index)
+    {
+        auto* item = itemAt(source.track, index);
+        if (item == nullptr)
+            continue;
+        auto* take = activeTake(item);
+        if (take == nullptr || !isMidi(take))
+            continue;
+        if (itemValue(item, "B_MUTE") != 0.0 || takeValue(take, "B_MUTE") != 0.0)
+        {
+            ++result.mutedItems;
+            continue;
+        }
+        ++result.midiItems;
+        if (!readTakeNotes(take, collected, result.mutedNotes))
+        {
+            result.error = "No se pudo validar toda la toma MIDI";
+            return result;
+        }
+    }
+
+    std::vector<midiGuideProjectImport::Note> notes;
+    notes.reserve(collected.size());
+    for (const auto& note : collected)
+        notes.push_back({note.startQuarter, note.endQuarter, note.pitch,
+                         static_cast<float>(note.velocity)});
+    for (const auto& note : midiGuideProjectImport::normalise(std::move(notes)))
+        result.notes.push_back({note.startQuarter, note.endQuarter, note.pitch, note.velocity});
+    result.valid = true;
+    return result;
+}
+
 Client::CaptureRange Client::captureRange(const Owner& source) const
 {
     const auto trackValue = api<double (*)(MediaTrack*, const char*)>("GetMediaTrackInfo_Value");
@@ -161,6 +247,7 @@ Client::CaptureRange Client::captureRange(const Owner& source) const
     const auto tempoPoint = api<bool (*)(ReaProject*, int, double*, int*, double*, double*, int*, int*, bool*)>(
         "GetTempoTimeSigMarker");
     const auto baseTempo = api<void (*)(ReaProject*, double, int*, int*, double*)>("TimeMap_GetTimeSigAtTime");
+    const auto qnToTime = api<double (*)(ReaProject*, double)>("TimeMap2_QNToTime");
     if (source.track == nullptr || trackValue == nullptr || numSends == nullptr ||
         sendValue == nullptr || count == nullptr || itemAt == nullptr ||
         activeTake == nullptr || isMidi == nullptr || itemValue == nullptr || takeValue == nullptr ||
@@ -203,6 +290,8 @@ Client::CaptureRange Client::captureRange(const Owner& source) const
     }
     range.signature << '|';
     bool found = false;
+    bool notesInferable = true, haveNote = false;
+    double noteBeginQuarter = 0.0, noteEndQuarter = 0.0;
     for (int i = 0, n = count(source.track); i < n; ++i)
     {
         auto* item = itemAt(source.track, i);
@@ -227,6 +316,48 @@ Client::CaptureRange Client::captureRange(const Owner& source) const
         range.begin = found ? std::min(range.begin, start) : start;
         range.end = found ? std::max(range.end, end) : end;
         found = true;
+
+        std::vector<ProjectNote> notes;
+        int mutedNotes = 0;
+        if (itemValue(item, "B_LOOPSRC") != 0.0 ||
+            !readTakeNotes(take, notes, mutedNotes))
+        {
+            // Un ítem en loop repite su fuente: leerla no expande las
+            // repeticiones, así que el rango de notas no se puede inferir.
+            notesInferable = false;
+            continue;
+        }
+        const auto itemBeginQuarter = quarterAt(source.project, start);
+        const auto itemEndQuarter = quarterAt(source.project, end);
+        if (!std::isfinite(itemBeginQuarter) || !std::isfinite(itemEndQuarter) ||
+            itemEndQuarter <= itemBeginQuarter)
+        {
+            notesInferable = false;
+            continue;
+        }
+        for (const auto& note : notes)
+        {
+            const auto noteStart = std::max(note.startQuarter, itemBeginQuarter);
+            const auto noteFinish = std::min(note.endQuarter, itemEndQuarter);
+            if (!(noteFinish > noteStart))
+                continue;
+            noteBeginQuarter = haveNote ? std::min(noteBeginQuarter, noteStart)
+                                        : noteStart;
+            noteEndQuarter = haveNote ? std::max(noteEndQuarter, noteFinish)
+                                      : noteFinish;
+            haveNote = true;
+        }
+    }
+    if (notesInferable && haveNote && qnToTime != nullptr)
+    {
+        const auto begin = qnToTime(source.project, noteBeginQuarter);
+        const auto end = qnToTime(source.project, noteEndQuarter);
+        if (std::isfinite(begin) && std::isfinite(end) && end > begin)
+        {
+            range.noteBegin = begin;
+            range.noteEnd = end;
+            range.noteBounded = true;
+        }
     }
     range.valid = true;
     return range;

@@ -3,6 +3,8 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <vector>
+
 #if JUCE_WINDOWS
 struct ReaProject;
 struct MediaTrack;
@@ -29,6 +31,30 @@ public:
         double end = 0.0;
         bool valid = false;
         juce::String signature;
+        // Rangos D-417: primera nota al fin de la última, en segundos de
+        // proyecto. Si no se puede inferir, `noteBounded` queda falso y la
+        // regla C3 usa begin/end de los ítems.
+        double noteBegin = 0.0;
+        double noteEnd = 0.0;
+        bool noteBounded = false;
+    };
+
+    struct ProjectNote
+    {
+        double startQuarter = 0.0;
+        double endQuarter = 0.0;
+        int pitch = 60;
+        double velocity = 0.0;
+    };
+
+    struct ProjectNotes
+    {
+        std::vector<ProjectNote> notes;
+        int midiItems = 0;
+        int mutedItems = 0;
+        int mutedNotes = 0;
+        bool valid = false;
+        juce::String error;
     };
 
     ~Client() override;
@@ -40,6 +66,7 @@ public:
     int projectRevision(ReaProject*) const;
     double quarterAt(ReaProject*, double seconds) const;
     CaptureRange captureRange(const Owner&) const;
+    ProjectNotes readTrackNotes(const Owner&) const;
     juce::String trackName(const Owner&) const;
     int trackOrdinal(const Owner&) const;
 
@@ -50,6 +77,7 @@ public:
 private:
     template <typename Function> Function api(const char*) const;
     juce::String validatedGuid(ReaProject*, MediaTrack*) const;
+    bool readTakeNotes(MediaItem_Take*, std::vector<ProjectNote>&, int& mutedNotes) const;
     Steinberg::FUnknown* application = nullptr;
 };
 
