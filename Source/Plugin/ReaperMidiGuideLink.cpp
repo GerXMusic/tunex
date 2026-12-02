@@ -319,11 +319,13 @@ Client::CaptureRange Client::captureRange(const Owner& source) const
 
         std::vector<ProjectNote> notes;
         int mutedNotes = 0;
-        if (itemValue(item, "B_LOOPSRC") != 0.0 ||
-            !readTakeNotes(take, notes, mutedNotes))
+        const auto sourceLength = takeValue(take, "D_LENGTH");
+        const bool repeats = itemValue(item, "B_LOOPSRC") != 0.0 &&
+            sourceLength > 0.0 && (end - start) > sourceLength + 1.0e-6;
+        if (repeats || !readTakeNotes(take, notes, mutedNotes))
         {
-            // Un ítem en loop repite su fuente: leerla no expande las
-            // repeticiones, así que el rango de notas no se puede inferir.
+            // Un ítem que repite su fuente no permite inferir el fin de la
+            // última nota sin expandir el loop; se conserva la regla C3.
             notesInferable = false;
             continue;
         }

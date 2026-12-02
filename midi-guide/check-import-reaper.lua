@@ -162,7 +162,7 @@ local function triggerImport(project, track, fx)
 end
 
 local function published(session, guid)
-    return r.GetExtState(section, "import-test/" .. session .. "/" .. guid .. "/commit")
+    return r.GetExtState(section, "publish-test/" .. session .. "/" .. guid .. "/commit")
 end
 
 local function importGuide(project, track, fx, session, guid)

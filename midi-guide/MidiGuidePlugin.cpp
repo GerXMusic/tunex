@@ -357,7 +357,10 @@ private:
             ",\"guide\":" + midiGuideJson::guideEntry(guide) + "}";
         host.write(reaperMidiGuide::commitKey(linkedSession, owner.trackGuid, "companion"), message);
         if (diagnostic)
+        {
+            host.write("publish-test/" + linkedSession + "/" + owner.trackGuid + "/commit", message);
             host.write("import-test/" + linkedSession + "/" + owner.trackGuid + "/commit", message);
+        }
     }
 
     void publishCapture(const reaperMidiGuide::Client::Owner& owner, const juce::String& label)

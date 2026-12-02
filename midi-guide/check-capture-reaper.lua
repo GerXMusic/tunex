@@ -58,6 +58,8 @@ local function projectRoute(project)
 end
 
 local function commit(session, guid)
+    local published = r.GetExtState(section, "publish-test/" .. session .. "/" .. guid .. "/commit")
+    if published ~= "" then return published end
     return r.GetExtState(section, "commit/" .. session .. "/" .. guid .. "/companion")
 end
 
@@ -215,6 +217,66 @@ local function awaitRoute(project, name)
     return coroutine.yield()
 end
 
+local function settle(seconds)
+    local scenario = coroutine.running()
+    delay(seconds, function()
+        local ok, err = coroutine.resume(scenario)
+        if not ok then error(debug.traceback(scenario, err)) end
+    end)
+    return coroutine.yield()
+end
+
+-- D-417: item with trailing silence. The last note ends at 2.100 s, the item
+-- ends at 3.000 s, so a stop at 2.300 s exercises the note-bounded rule; the
+-- old C3 item-bounded rule would have rejected it.
+local function addTailTrack(project)
+    local t = addTrack(project)
+    assert(r.TrackFX_AddByName(t, "VST3: TuneX MIDI Guide", false, -1) == 0)
+    local item = assert(r.CreateNewMIDIItemInProj(t, 1.0, 3.0, false))
+    local take = assert(r.GetActiveTake(item))
+    local ppq = function(time) return r.MIDI_GetPPQPosFromProjTime(take, time) end
+    assert(r.MIDI_InsertNote(take, false, false, ppq(1.10), ppq(1.50), 0, 50, 96, true))
+    assert(r.MIDI_InsertNote(take, false, false, ppq(1.70), ppq(2.10), 0, 52, 96, true))
+    r.MIDI_Sort(take)
+    return t
+end
+
+local function captureTo(project, track, fx, target, finish)
+    local scenario = coroutine.running()
+    local session = assert(projectRoute(project))
+    local guid = r.GetTrackGUID(track):upper()
+    local before = commit(session, guid)
+    assert(r.GetPlayStateEx(project) == 0)
+    assert(r.GetSetRepeatEx(project, 0) == 0)
+    r.SetEditCurPos2(project, 0, false, false)
+    local param = captureParameter(track, fx)
+    assert(r.TrackFX_SetParamNormalized(track, fx, param, 1))
+    delay(0.28, function()
+        assert(r.TrackFX_GetParamNormalized(track, fx, param) > 0.5, "capture did not arm")
+        r.OnPlayButtonEx(project)
+        wait("playback reaches " .. target, function()
+            return r.GetPlayPositionEx(project) >= target
+        end, function()
+            finish()
+            wait("capture settles", function()
+                return r.TrackFX_GetParamNormalized(track, fx, param) < 0.5
+            end, function()
+                delay(0.25, function()
+                    local after = commit(session, guid)
+                    local diagnostic = r.GetExtState(section,
+                        "capture-test/" .. session .. "/" .. guid)
+                    local ok, err = coroutine.resume(scenario, {
+                        before = before, after = after, session = session,
+                        guid = guid, diagnostic = diagnostic,
+                    })
+                    if not ok then error(debug.traceback(scenario, err)) end
+                end)
+            end)
+        end)
+    end)
+    return coroutine.yield()
+end
+
 run(function()
     assert(r.GetResourcePath():lower():find("c3-midi-guide", 1, true), "requires isolated C3 profile")
     local a = r.EnumProjects(-1, "")
@@ -280,6 +342,35 @@ run(function()
         write(root .. "/b-empty-companion.json", empty)
         assert(commit(sessionA, guidA) == second)
         log("B empty recapture replaced its notes with [] and left A unchanged")
+
+        -- D-417: trailing silence, early end and Pause without a double send.
+        local tail = addTailTrack(b)
+        local green = captureTo(b, tail, 0, 2.30, function() r.OnStopButtonEx(b) end)
+        log(("trailing silence: stop 2.300 before=%d after=%d %s"):format(
+            #green.before, #green.after, green.diagnostic))
+        assert(green.after ~= green.before, "silence stop did not publish")
+        local red = captureTo(b, tail, 0, 1.60, function() r.OnStopButtonEx(b) end)
+        log(("trailing silence: stop 1.600 before=%d after=%d %s"):format(
+            #red.before, #red.after, red.diagnostic))
+        assert(red.after == green.after, "early stop replaced the guide")
+        assert(red.diagnostic:find("antes de", 1, true),
+            "no early-end explanation: " .. red.diagnostic)
+        log("trailing silence: stop 1.600 not published; " .. red.diagnostic)
+        local paused = captureTo(b, tail, 0, 2.30, function() r.OnPauseButtonEx(b) end)
+        assert(paused.after ~= green.after, "pause did not publish")
+        assert((r.GetPlayStateEx(b) & 2) ~= 0, "transport is not paused")
+        r.OnStopButtonEx(b)
+        settle(0.40)
+        assert(commit(paused.session, paused.guid) == paused.after,
+            "stop after pause published twice")
+        log("pause: one publish; stop after pause did not publish again")
+        r.OnPlayButtonEx(b)
+        settle(0.50)
+        r.OnStopButtonEx(b)
+        settle(0.40)
+        assert(commit(paused.session, paused.guid) == paused.after,
+            "resume+stop published again")
+        log("pause/resume: no joined pass and no second publish")
         log("PASS C3 playback capture")
     end)
     local ok, err = coroutine.resume(scenario)
