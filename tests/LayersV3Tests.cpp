@@ -13,12 +13,22 @@
 #include "../Source/App/Interfaces/IMainView.h"
 #include "../Source/UI/HarmonyPanel.h"
 #include "../Source/UI/LayerRowList.h"
+#include "../Source/UI/MainComponent.h"
 #include "../Source/UI/MidiGuidePanel.h"
 #include "../Source/UI/TrackListPanel.h"
 #include "../Source/Utils/Core/Localization.h"
 #include "TestAssert.h"
 
 #include <cstdio>
+
+// Friend of MainComponent (see its header), the same hook the other UI tests
+// use to reach the piano roll without a host.
+struct MainComponentTestAccess {
+  static void fit(MainComponent &mc, Project &project, bool force) {
+    mc.fitAnalyzedPitchRangeToView(project, force);
+  }
+  static PianoRollComponent &roll(MainComponent &mc) { return mc.pianoRoll; }
+};
 
 namespace {
 
@@ -169,6 +179,35 @@ void pinnedLayerStateIsExplicit() {
   CHECK(pinnedLayerContent(preview) == PinnedLayerContent::Ready);
 }
 
+void pitchViewIsSharedAcrossLayers() {
+  MainComponent mc(false);
+  mc.setSize(900, 600);
+  CHECK(MainComponentTestAccess::roll(mc).getVisibleContentHeight() > 0);
+
+  Project low;
+  low.addNote(Note(0, 100, 48.0f));
+  MainComponentTestAccess::fit(mc, low, false);
+  const float pps = MainComponentTestAccess::roll(mc).getPixelsPerSemitone();
+  const double scrollY = MainComponentTestAccess::roll(mc).getScrollY();
+
+  // Another layer must not re-frame the vertical view on its own.
+  Project high;
+  high.addNote(Note(0, 100, 84.0f));
+  MainComponentTestAccess::fit(mc, high, false);
+  CHECK(juce::approximatelyEqual(
+      MainComponentTestAccess::roll(mc).getPixelsPerSemitone(), pps));
+  CHECK(std::abs(MainComponentTestAccess::roll(mc).getScrollY() - scrollY) <
+        0.01);
+
+  // An explicit fit still works.
+  MainComponentTestAccess::fit(mc, high, true);
+  const bool moved =
+      !juce::approximatelyEqual(
+          MainComponentTestAccess::roll(mc).getPixelsPerSemitone(), pps) ||
+      std::abs(MainComponentTestAccess::roll(mc).getScrollY() - scrollY) >= 0.01;
+  CHECK(moved);
+}
+
 } // namespace
 
 int main() {
@@ -181,6 +220,7 @@ int main() {
   twentyRowsScrollToTheEndWithoutJumping();
   harmonyOpensLayers();
   pinnedLayerStateIsExplicit();
+  pitchViewIsSharedAcrossLayers();
 
   std::printf("LayersV3Tests passed\n");
   return 0;

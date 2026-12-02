@@ -537,7 +537,7 @@ private:
   // D-174: a restored document carries its own engine; apply it to the panel
   // and to the controllers after the project lands in the canvas.
   void applyProjectSynthesisEngine();
-  void fitAnalyzedPitchRangeToView(Project &project);
+  void fitAnalyzedPitchRangeToView(Project &project, bool force = false);
   // V4c: the project-explicit path, so tests and the button share one code.
   void revealMidiGuideInView(Project &project);
   // Whole timeline horizontally, the sung range vertically (Shift+F).
@@ -932,6 +932,10 @@ private:
   // the span and apply it once the canvas has a visible width.
   bool hasPendingTimelineFocus = false;
   bool hasPendingPitchFit = false;
+  // V3 0.2.x: once the first project has framed its pitch range, switching
+  // layers keeps the vertical view (like the horizontal slider) instead of
+  // re-fitting every project. Explicit fits reset/force it.
+  bool pitchViewInitialized = false;
   bool pendingViewRetryScheduled = false;
   int pendingViewRetries = 0;
   double pendingTimelineFocusStart = 0.0;

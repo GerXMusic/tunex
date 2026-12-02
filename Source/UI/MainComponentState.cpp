@@ -1,4 +1,4 @@
-// TuneX - Copyright (C) 2026 Keinoaza
+﻿// TuneX - Copyright (C) 2026 Keinoaza
 // Part of TuneX, a modified version of PitchNet. Licensed under the GNU
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 
@@ -108,7 +108,7 @@ void MainComponent::constructInitialUiState() {
   pianoRollView.onAutoZoomRequested = [this]()
   {
     if (auto *project = getProject())
-      fitAnalyzedPitchRangeToView(*project);
+      fitAnalyzedPitchRangeToView(*project, true);
   };
   pianoRoll.onZoomFullRequested = [this] { zoomToFull(); };
 
@@ -309,3 +309,4 @@ void MainComponent::constructInitialUiState() {
   parameterPanel.setUiBrightness(settingsManager->getUiBrightnessPercent());
   applyUiBrightness(settingsManager->getUiBrightnessPercent());
 }
+

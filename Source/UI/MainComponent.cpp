@@ -1292,11 +1292,14 @@ void MainComponent::zoomToFull()
   onZoomChanged(pianoRoll.getPixelsPerSecond());
   if (pianoRoll.onScrollChanged)
     pianoRoll.onScrollChanged(pianoRoll.getScrollX());
-  fitAnalyzedPitchRangeToView(*project);
+  fitAnalyzedPitchRangeToView(*project, true);
 }
 
-void MainComponent::fitAnalyzedPitchRangeToView(Project &project)
+void MainComponent::fitAnalyzedPitchRangeToView(Project &project,
+                                                bool force)
 {
+  if (pitchViewInitialized && !force)
+    return;
   if (pianoRoll.getVisibleContentHeight() <= 0)
   {
     // D-176: the initial ARA selection can attach the project before the
@@ -1365,6 +1368,7 @@ void MainComponent::fitAnalyzedPitchRangeToView(Project &project)
   {
     maxMidi = std::min(maxMidi + 1.0f, static_cast<float>(MAX_MIDI_NOTE));
     pianoRoll.fitPitchRangeToView(minMidi, maxMidi);
+    pitchViewInitialized = true;
 #if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
     ARA_DIAG("fitPitchRange applied min=" + juce::String(minMidi, 2) +
              " max=" + juce::String(maxMidi, 2));
@@ -2564,3 +2568,4 @@ void MainComponent::restoreProjectPresentation()
 {
   ProjectLifecycleController(*this).restoreProjectPresentation();
 }
+

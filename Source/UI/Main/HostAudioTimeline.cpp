@@ -63,6 +63,7 @@ void HostTransportController::setHostAudio(const juce::AudioBuffer<float> &buffe
         safeThis->toolbar.setTransportEnabled(true);
         safeThis->applyCachedHostLoopRange();
 
+        safeThis->pitchViewInitialized = false;
         safeThis->fitAnalyzedPitchRangeToView(*project);
 
         auto *vocoder = safeThis->editorController

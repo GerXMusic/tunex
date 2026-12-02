@@ -64,6 +64,9 @@ void MainComponent::openProjectFile(const juce::File &file) {
       }
     }
 
+    // A different file is a different framing: fit its pitch once. Layer
+    // switches inside the same document keep the shared vertical view.
+    pitchViewInitialized = false;
     if (hasAnalyzedProject())
       fitAnalyzedPitchRangeToView(*project);
     repaint();
@@ -370,6 +373,7 @@ void MainComponent::loadAudioFile(const juce::File &file) {
           }
         }
 
+        safeThis->pitchViewInitialized = false;
         safeThis->fitAnalyzedPitchRangeToView(*project);
 
         if (auto *vocoder = safeThis->editorController
