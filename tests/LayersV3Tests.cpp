@@ -34,25 +34,27 @@ void activeChangeKeepsEveryEye() {
                                                track("C")};
   std::set<juce::String> pins;
 
-  // A -> B: A was the active row (its eye was lit); it must stay lit.
+  // A -> B with no pins: the switch must not invent a pin for A (the ghosts
+  // the user rejected). A's row simply stops being the active one.
   pins = pinsAfterActiveChange(pins, "A", "B", tracks);
-  CHECK(pins.count("A") == 1);
+  CHECK(pins.empty());
 
-  // B -> C: B stays visible too; A is not cleared.
+  // A pin the user set survives every switch.
+  pins.insert("A");
   pins = pinsAfterActiveChange(pins, "B", "C", tracks);
   CHECK(pins.count("A") == 1);
-  CHECK(pins.count("B") == 1);
-  CHECK(pins.count("C") == 0); // the active row is the canvas, not a pin
 
-  // Republishing with the same active track changes nothing.
-  const auto same = pinsAfterActiveChange(pins, "C", "C", tracks);
-  CHECK(same == pins);
+  // A track that becomes active keeps its pin (the old code erased it).
+  pins.insert("C");
+  const auto same = pinsAfterActiveChange(pins, "C", "A", tracks);
+  CHECK(same.count("C") == 1);
+  CHECK(same.count("A") == 1);
 
   // A track that no longer exists drops out.
   const std::vector<MainViewTrackEntry> left{track("B"), track("C")};
-  const auto pruned = pinsAfterActiveChange(pins, "C", "C", left);
+  const auto pruned = pinsAfterActiveChange(pins, "A", "A", left);
   CHECK(pruned.count("A") == 0);
-  CHECK(pruned.count("B") == 1);
+  CHECK(pruned.count("C") == 1);
 }
 
 void panelShowsPinsAndKeepsTheActiveEyeInert() {

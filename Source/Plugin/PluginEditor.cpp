@@ -868,10 +868,7 @@ void PitchNetAudioProcessorEditor::publishAraTrackList(
   const juce::String activeKey =
       activeSequence != nullptr ? keyFor(activeSequence) : juce::String();
 
-  pinnedTrackKeys =
-      pinsAfterActiveChange(pinnedTrackKeys, lastPublishedActiveKey,
-                            activeKey, tracks);
-  lastPublishedActiveKey = activeKey;
+  pinnedTrackKeys = retainPinnedTrackKeys(pinnedTrackKeys, tracks);
   for (auto &track : tracks)
     track.pinned = pinnedTrackKeys.count(track.key) > 0;
   if (activeKey.isNotEmpty() && activeSelector.isNotEmpty())
