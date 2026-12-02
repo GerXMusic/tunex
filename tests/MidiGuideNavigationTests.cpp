@@ -1,4 +1,4 @@
-// V2 (guia MIDI): anclaje de la guia al cambiar de item y al hacer zoom, y el
+﻿// V2 (guia MIDI): anclaje de la guia al cambiar de item y al hacer zoom, y el
 // ajuste vertical que incluye la guia solo cuando esta en el tiempo visible.
 //
 // Se mide:
@@ -27,7 +27,7 @@ struct MainComponentTestAccess
     MainComponent &mc;
 
     PianoRollComponent &roll() { return mc.pianoRoll; }
-    void fit(Project &project) { mc.fitAnalyzedPitchRangeToView(project); }
+    void fit(Project &project) { mc.fitAnalyzedPitchRangeToView(project, true); }
 };
 
 namespace
@@ -228,3 +228,4 @@ int main()
     std::cout << "MidiGuideNavigationTests passed (V2: host anchor + fit)\n";
     return 0;
 }
+
