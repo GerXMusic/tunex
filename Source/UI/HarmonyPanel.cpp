@@ -54,6 +54,14 @@ HarmonyPanel::HarmonyPanel()
     sectionLabel.setColour(juce::Label::textColourId, juce::Colour(0xFF9B9B9Bu));
     addAndMakeVisible(sectionLabel);
 
+    // V3 0.2.x (D-421): one click from the harmony card to the layers drawer.
+    styleButton(layersButton);
+    layersButton.onClick = [this] {
+        if (onLayersRequested)
+            onLayersRequested();
+    };
+    addAndMakeVisible(layersButton);
+
     hintLabel.setFont(AppFont::getFont(13.5f));
     hintLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
     addAndMakeVisible(hintLabel);
@@ -101,6 +109,7 @@ void HarmonyPanel::refreshProject()
 void HarmonyPanel::refreshLocalisedText()
 {
     sectionLabel.setText(TR("harmony.title"), juce::dontSendNotification);
+    layersButton.setButtonText(TR("harmony.open_layers"));
     hintLabel.setText(TR("harmony.hint"), juce::dontSendNotification);
     for (auto& row : rows)
     {
@@ -202,7 +211,11 @@ void HarmonyPanel::resized()
     cardBounds = card;
 
     auto bounds = card.reduced(kInnerPadX, kInnerPadY);
-    sectionLabel.setBounds(bounds.removeFromTop(kSectionLabelHeight));
+    auto sectionRow = bounds.removeFromTop(kSectionLabelHeight);
+    const int layersButtonWidth = juce::jmin(78, sectionRow.getWidth() / 2);
+    layersButton.setBounds(sectionRow.removeFromRight(layersButtonWidth)
+                               .reduced(0, 2));
+    sectionLabel.setBounds(sectionRow);
     bounds.removeFromTop(kRowGap);
 
     for (size_t i = 0; i < rows.size(); ++i)

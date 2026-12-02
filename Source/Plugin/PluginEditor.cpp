@@ -868,17 +868,10 @@ void PitchNetAudioProcessorEditor::publishAraTrackList(
   const juce::String activeKey =
       activeSequence != nullptr ? keyFor(activeSequence) : juce::String();
 
-  // The active track's pin is always off; a track that became active loses
-  // its pin. Forget pins of tracks that no longer exist.
-  for (auto it = pinnedTrackKeys.begin(); it != pinnedTrackKeys.end();) {
-    const bool exists =
-        std::any_of(tracks.begin(), tracks.end(),
-                    [&](const MainViewTrackEntry &t) { return t.key == *it; });
-    if (!exists || *it == activeKey)
-      it = pinnedTrackKeys.erase(it);
-    else
-      ++it;
-  }
+  pinnedTrackKeys =
+      pinsAfterActiveChange(pinnedTrackKeys, lastPublishedActiveKey,
+                            activeKey, tracks);
+  lastPublishedActiveKey = activeKey;
   for (auto &track : tracks)
     track.pinned = pinnedTrackKeys.count(track.key) > 0;
   if (activeKey.isNotEmpty() && activeSelector.isNotEmpty())

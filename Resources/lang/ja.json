@@ -138,6 +138,8 @@
   "panel.rendering": "レンダリング",
   "panel.tracks": "トラック",
   "panel.layers": "レイヤー",
+  "harmony.open_layers": "レイヤー",
+  "layers.pending": "保留中",
   "panel.use_daw_track_color": "DAW のトラックカラーを使用",
   "panel.time": "タイム",
   "panel.ui_brightness": "UI の明るさ",

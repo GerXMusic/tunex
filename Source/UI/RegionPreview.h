@@ -68,6 +68,22 @@ struct MainViewRegionPreview {
 using MainViewRegionPreviewList =
     std::shared_ptr<const std::vector<MainViewRegionPreview>>;
 
+/** V3 0.2.x (D-421): what a pinned layer of another track can draw. */
+enum class PinnedLayerContent {
+  Pending,   // the region has no analysis yet: show the pending mark only
+  Waveform,  // notes plus the region's own waveform
+  NotesOnly  // analysed, but no waveform samples were published
+};
+
+inline PinnedLayerContent pinnedLayerContent(const MainViewRegionPreview &region) {
+  if (!region.hasContent)
+    return PinnedLayerContent::Pending;
+  if (region.waveformSamples && !region.waveformSamples->empty() &&
+      region.waveformSampleRate > 0.0)
+    return PinnedLayerContent::Waveform;
+  return PinnedLayerContent::NotesOnly;
+}
+
 /** N12 (D-354): true when this item is painted by the cached neighbour layer
     instead of the canvas path. The one place that asks "is this item the
     active one"; the painting itself takes no such argument, so the look of an

@@ -138,6 +138,8 @@
   "panel.rendering": "Rendering",
   "panel.tracks": "Tracks",
   "panel.layers": "Layers",
+  "harmony.open_layers": "Layers",
+  "layers.pending": "Pending",
   "panel.use_daw_track_color": "Use DAW Track Color",
   "panel.time": "Time",
   "panel.ui_brightness": "UI Brightness",

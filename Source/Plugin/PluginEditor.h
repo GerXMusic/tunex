@@ -144,6 +144,9 @@ private:
     // Tracks pinned in the track list (session-local keys). Their notes are
     // drawn on the canvas. Never contains the active track.
     std::set<juce::String> pinnedTrackKeys;
+  // V3 0.2.x (D-421): the previous active key, so switching tracks keeps the
+  // old one visible as a reference layer instead of unlighting its eye.
+  juce::String lastPublishedActiveKey;
     int regionListRefreshCountdown = 0;
     // D-310: signature of the last tempo map published (probe + map summary),
     // so the timer only republishes when the host map really changed.

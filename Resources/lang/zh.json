@@ -133,6 +133,8 @@
   "panel.rendering": "渲染",
   "panel.tracks": "轨道",
   "panel.layers": "图层",
+  "harmony.open_layers": "图层",
+  "layers.pending": "待处理",
   "panel.use_daw_track_color": "使用 DAW 轨道颜色",
   "panel.time": "时间",
   "panel.ui_brightness": "界面亮度",

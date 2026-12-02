@@ -269,6 +269,8 @@ void MainComponent::constructInitialUiState() {
   midiGuidePanel.onSelectionChanged = [this](int index)
   { setMidiGuideSelected(index); };
   railHarmonyPanel.getCurrentProject = [this] { return getProject(); };
+  railHarmonyPanel.onLayersRequested = [this]
+  { workspace.showPanel("layers", true); };
   railHarmonyPanel.onHarmonyRequested =
       [this](HarmonyUtils::Interval interval, bool up)
   { return pianoRoll.applyHarmonyInterval(interval, up); };

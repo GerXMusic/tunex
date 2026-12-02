@@ -183,9 +183,20 @@ void PianoRollComponent::drawPinnedTrackNotes(
 
   bool anyPinned = false;
   for (const auto &region : *regionPreviews)
-    anyPinned = anyPinned || (region.pinned && region.project != nullptr);
+    anyPinned = anyPinned || region.pinned;
   if (!anyPinned)
     return;
+
+  // V3 0.2.x (D-421): the other track's own waveform, dimmed under its notes.
+  // It has its own renderer and cache, so the active track's strip is not
+  // rebuilt or tinted by a pinned layer. The renderer paints in screen space,
+  // while this block works with the canvas origin scrolled.
+  if (pinnedWaveformRenderer != nullptr)
+  {
+    juce::Graphics::ScopedSaveState screenSpace(g);
+    g.setOrigin(0, 0);
+    pinnedWaveformRenderer->draw(g, mainArea);
+  }
 
   InactiveLayerKey key;
   key.scrollX = scrollX;
@@ -229,6 +240,29 @@ void PianoRollComponent::drawPinnedTrackNotes(
             region.endSeconds <= visibleHostStart ||
             region.startSeconds >= visibleHostEnd)
           continue;
+
+        // V3 0.2.x (D-421): an unanalysed track is announced as pending; the
+        // publisher republishes when its analysis lands, so the same row turns
+        // into notes and waveform without reopening anything.
+        if (pinnedLayerContent(region) == PinnedLayerContent::Pending)
+        {
+          if (outlines)
+          {
+            const double startProject =
+                coordMapper->timelineToProject(region.startSeconds);
+            const float x = static_cast<float>(startProject * pixelsPerSecond) -
+                            static_cast<float>(static_cast<int>(scrollX));
+            const juce::Rectangle<int> chip(static_cast<int>(x) + 4, 6, 82, 18);
+            juce::Graphics::ScopedSaveState state(lg);
+            lg.setColour(APP_COLOR_SURFACE_RAISED.withAlpha(0.85f));
+            lg.fillRoundedRectangle(chip.toFloat(), 4.0f);
+            lg.setColour(APP_COLOR_TEXT_MUTED);
+            lg.setFont(AppFont::getFont(12.0f));
+            lg.drawText(TR("layers.pending"), chip,
+                        juce::Justification::centred, false);
+          }
+          continue;
+        }
 
         // N10 (D-350): the same reframing rule as the inactive items, on the
         // borrowed live Project of the pinned track.
