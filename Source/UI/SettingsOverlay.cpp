@@ -1,4 +1,4 @@
-#include "SettingsOverlay.h"
+﻿#include "SettingsOverlay.h"
 #include "../Utils/Core/Localization.h"
 #include "../Utils/UI/Theme.h"
 
@@ -14,7 +14,9 @@ SettingsOverlay::SettingsOverlay(SettingsManager *settingsManager,
 
   settingsComponent =
       std::make_unique<SettingsComponent>(settingsManager, audioDeviceManager);
-  addAndMakeVisible(settingsComponent.get());
+  viewport.setScrollBarsShown(true, true);
+  viewport.setViewedComponent(settingsComponent.get(), false);
+  addAndMakeVisible(viewport);
 
   closeButton.setColour(juce::TextButton::buttonColourId,
                         APP_COLOR_SURFACE);
@@ -29,7 +31,10 @@ SettingsOverlay::SettingsOverlay(SettingsManager *settingsManager,
   addAndMakeVisible(closeButton);
 }
 
-SettingsOverlay::~SettingsOverlay() { closeButton.setLookAndFeel(nullptr); }
+SettingsOverlay::~SettingsOverlay() {
+  viewport.setViewedComponent(nullptr, false);
+  closeButton.setLookAndFeel(nullptr);
+}
 
 void SettingsOverlay::paint(juce::Graphics &g) {
   g.fillAll(APP_COLOR_OVERLAY_DIM);
@@ -41,23 +46,44 @@ void SettingsOverlay::paint(juce::Graphics &g) {
 }
 
 void SettingsOverlay::resized() {
+  if (settingsComponent == nullptr)
+    return;
+
   auto bounds = getLocalBounds();
+  const int margin = juce::jmax(8, juce::jmin(40, bounds.getWidth() / 40));
+  auto area = bounds.reduced(margin);
 
-  if (settingsComponent != nullptr) {
-    const int preferredWidth = settingsComponent->getWidth();
-    const int preferredHeight = settingsComponent->getHeight();
-    const int maxWidth = juce::jmax(420, bounds.getWidth() - 80);
-    const int maxHeight = juce::jmax(320, bounds.getHeight() - 80);
-    const int contentWidth = juce::jmin(preferredWidth, maxWidth);
-    const int contentHeight = juce::jmin(preferredHeight, maxHeight);
-    contentBounds = juce::Rectangle<int>(0, 0, contentWidth, contentHeight)
-                        .withCentre(bounds.getCentre());
-    settingsComponent->setBounds(contentBounds);
+  // V2 (D-420): the size comes from the component's own minimum/preferred
+  // sizes, never from its previous bounds (the old code read getWidth() after
+  // resizing it, so the dialog could only shrink). Below the minimum the
+  // viewport keeps the content at its legible size and scrolls.
+  const auto minimum = settingsComponent->getMinimumContentSize();
+  const auto preferred = settingsComponent->getPreferredContentSize();
+  const int contentWidth =
+      juce::jlimit(minimum.width, preferred.width, juce::jmax(1, area.getWidth()));
+  const int contentHeight =
+      juce::jlimit(minimum.height, preferred.height, juce::jmax(1, area.getHeight()));
 
-    const int buttonSize = 24;
-    closeButton.setBounds(contentBounds.getRight() - buttonSize - 10,
-                          contentBounds.getY() + 8, buttonSize, buttonSize);
-  }
+  const int viewportWidth = juce::jmin(contentWidth, area.getWidth());
+  const int viewportHeight = juce::jmin(contentHeight, area.getHeight());
+  const auto viewportBounds =
+      juce::Rectangle<int>(0, 0, viewportWidth, viewportHeight)
+          .withCentre(area.getCentre());
+
+  if (viewport.getBounds() != viewportBounds)
+    viewport.setBounds(viewportBounds);
+  if (settingsComponent->getWidth() != contentWidth ||
+      settingsComponent->getHeight() != contentHeight)
+    settingsComponent->setSize(contentWidth, contentHeight);
+
+  contentBounds = viewportBounds;
+
+  const int buttonSize = 24;
+  const auto buttonBounds = juce::Rectangle<int>(
+      contentBounds.getRight() - buttonSize - 10, contentBounds.getY() + 8,
+      buttonSize, buttonSize);
+  if (closeButton.getBounds() != buttonBounds)
+    closeButton.setBounds(buttonBounds);
 }
 
 void SettingsOverlay::mouseDown(const juce::MouseEvent &e) {
@@ -106,10 +132,10 @@ SettingsDialog::SettingsDialog(SettingsManager *settingsManager,
   setResizable(false, false);
 
   int dialogWidth = 460;
-  int dialogHeight = audioDeviceManager != nullptr ? 600 : 320;
+  int dialogHeight = audioDeviceManager != nullptr ? 740 : 560;
   if (settingsComponent != nullptr) {
-    dialogWidth = settingsComponent->getWidth();
-    dialogHeight = settingsComponent->getHeight();
+    dialogWidth = settingsComponent->getPreferredContentSize().width;
+    dialogHeight = settingsComponent->getPreferredContentSize().height;
   }
   centreWithSize(dialogWidth, dialogHeight);
 }
@@ -119,3 +145,5 @@ void SettingsDialog::closeButtonPressed() { setVisible(false); }
 void SettingsDialog::paint(juce::Graphics &g) {
   g.fillAll(APP_COLOR_BACKGROUND);
 }
+
+

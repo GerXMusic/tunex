@@ -5,6 +5,8 @@
 #include "../Utils/UI/Theme.h"
 #include "../Utils/Core/Localization.h"
 
+#include <cmath>
+
 #ifdef HAVE_ONNXRUNTIME
 #include <onnxruntime_cxx_api.h>
 #endif
@@ -52,6 +54,10 @@ SettingsComponent::SettingsComponent(
 {
   // Allow transparent corners for rounded window styling
   setOpaque(false);
+  // The settings card paints a flat background, a border and the shadow of its
+  // own card; buffering it keeps resizes/combo changes from flickering the
+  // whole dialog.
+  setBufferedToImage(true);
 
   auto configureRowLabel = [](juce::Label &label)
   {
@@ -333,11 +339,12 @@ SettingsComponent::SettingsComponent(
   updateTabButtonStyles();
   updateTabVisibility();
 
-  // Set size based on mode
+  // Set size based on mode. V2 (D-420): the preferred sizes are also the
+  // overlay's cap; the minimum sizes are what the viewport guarantees.
   if (pluginMode)
-    setSize(720, 520);
+    setSize(720, 560);
   else
-    setSize(820, 700);
+    setSize(820, 740);
 }
 
 SettingsComponent::~SettingsComponent()
@@ -426,6 +433,12 @@ void SettingsComponent::resized()
   auto bounds = getLocalBounds().reduced(16);
   tabListBounds = {};
 
+  auto place = [](juce::Component &component, juce::Rectangle<int> area)
+  {
+    if (component.getBounds() != area)
+      component.setBounds(area);
+  };
+
   const int sidebarWidth = 140;
   if (kShowSettingsTabSelector)
   {
@@ -441,11 +454,11 @@ void SettingsComponent::resized()
         tabAreaBounds.withHeight(juce::jmin(tabAreaBounds.getHeight(), tabContainerHeight));
 
     auto tabArea = tabListBounds.reduced(8, 8);
-    generalTabButton.setBounds(tabArea.removeFromTop(tabHeight));
+    place(generalTabButton, tabArea.removeFromTop(tabHeight));
     if (audioTabButton.isVisible())
     {
       tabArea.removeFromTop(tabGap);
-      audioTabButton.setBounds(tabArea.removeFromTop(tabHeight));
+      place(audioTabButton, tabArea.removeFromTop(tabHeight));
     }
 
     bounds.removeFromLeft(10);
@@ -454,31 +467,36 @@ void SettingsComponent::resized()
   {
     sidebarBounds = {};
     tabListBounds = {};
-    generalTabButton.setBounds({});
-    audioTabButton.setBounds({});
+    place(generalTabButton, {});
+    place(audioTabButton, {});
   }
 
   auto titleArea = bounds.removeFromTop(34);
-  titleLabel.setBounds(titleArea);
+  place(titleLabel, titleArea);
   bounds.removeFromTop(6);
 
   cardBounds = bounds;
   auto content = cardBounds.reduced(16, 12);
 
-  const int rowHeight = 32;
-  const int rowGap = 8;
+  // V2 0.2.x (D-420): 10 rows fit the 540 px minimum with room for the info
+  // card; the old 32 px rows + fixed 56 px info did not fit even at 720x520.
+  const int rowHeight = 30;
+  const int rowGap = 6;
+  // V2 (D-420): both widths come from the available card. The old lower bounds
+  // (label 180 + control 190) were wider than the card at the minimum size, so
+  // the control overlapped the label.
   const int controlWidth =
-      juce::jlimit(190, 300, content.getWidth() / 3);
+      juce::jlimit(150, 300, content.getWidth() / 3);
   const int labelWidth =
-      juce::jlimit(180, 320, content.getWidth() - controlWidth - 24);
+      juce::jmax(0, content.getWidth() - controlWidth - 24);
 
   auto layoutRow = [&](juce::Label &label, juce::Component &control)
   {
     auto row = content.removeFromTop(rowHeight);
     auto labelArea = row.removeFromLeft(labelWidth);
     auto controlArea = row.removeFromRight(controlWidth);
-    label.setBounds(labelArea);
-    control.setBounds(controlArea.reduced(0, 2));
+    place(label, labelArea);
+    place(control, controlArea.reduced(0, 2));
     content.removeFromTop(rowGap);
   };
 
@@ -500,7 +518,14 @@ void SettingsComponent::resized()
     layoutRow(uvInterpolationDebugLabel, uvInterpolationDebugToggle);
     layoutRow(vocoderF0DebugLabel, vocoderF0DebugToggle);
 
-    infoLabel.setBounds(content.removeFromTop(56));
+    // The height follows the text instead of a fixed 56 px, so the DirectML
+    // help cannot be cut off at the minimum size or in another language. If the
+    // card is somehow shorter than the text, keep the last available pixels
+    // rather than drawing outside the component.
+    const int wantedHeight = getInfoTextRequiredHeight();
+    const int availableHeight = juce::jmax(0, content.getHeight() - 12);
+    place(infoLabel,
+          content.removeFromTop(juce::jmin(wantedHeight, availableHeight)));
     content.removeFromTop(12);
   }
 
@@ -512,6 +537,84 @@ void SettingsComponent::resized()
     layoutRow(sampleRateLabel, sampleRateComboBox);
     layoutRow(bufferSizeLabel, bufferSizeComboBox);
     layoutRow(outputChannelsLabel, outputChannelsComboBox);
+  }
+}
+
+SettingsComponent::ContentSize SettingsComponent::getMinimumContentSize() const
+{
+  const bool audioTab = !pluginMode && deviceManager != nullptr &&
+                        activeTab == SettingsTab::Audio;
+  return audioTab ? ContentSize{kAudioMinimumWidth, kAudioMinimumHeight}
+                  : ContentSize{kGeneralMinimumWidth, kGeneralMinimumHeight};
+}
+
+SettingsComponent::ContentSize SettingsComponent::getPreferredContentSize() const
+{
+  const bool audioTab = !pluginMode && deviceManager != nullptr &&
+                        activeTab == SettingsTab::Audio;
+  return audioTab ? ContentSize{820, 740} : ContentSize{720, 560};
+}
+
+int SettingsComponent::measureWrappedTextHeight(const juce::String &text,
+                                                const juce::Font &font,
+                                                int width)
+{
+  if (text.isEmpty())
+    return 0;
+
+  const int usableWidth = juce::jmax(1, width);
+  const auto lines = juce::StringArray::fromLines(text);
+  int wrappedLines = 0;
+  for (const auto &line : lines)
+  {
+    float lineWidth = 0.0f;
+    if (line.isNotEmpty())
+    {
+      juce::GlyphArrangement arrangement;
+      arrangement.addLineOfText(font, line, 0.0f, 0.0f);
+      lineWidth = arrangement
+                      .getBoundingBox(0, arrangement.getNumGlyphs(), true)
+                      .getWidth();
+    }
+    const int roundedWidth =
+        juce::jmax(1, static_cast<int>(std::ceil(lineWidth)));
+    wrappedLines += juce::jmax(
+        1, static_cast<int>(std::ceil(static_cast<double>(roundedWidth) / usableWidth)));
+  }
+
+  const int lineHeight =
+      juce::jmax(1, static_cast<int>(std::ceil(font.getHeight())));
+  return wrappedLines * lineHeight + 4;
+}
+
+int SettingsComponent::getInfoTextRequiredHeight() const
+{
+  // Use the widest of every device description the dialog can show: the layout
+  // must fit whichever one is selected, today and after a language change.
+  const int labelWidth =
+      juce::jmax(1, cardBounds.getWidth() - 32);
+  const auto font = AppFont::getFont(15.0f);
+  const juce::StringArray candidates{
+      TR("settings.cpu_desc"), TR("settings.cuda_desc"),
+      TR("settings.directml_desc"), TR("settings.coreml_desc"),
+      infoLabel.getText()};
+  int best = 0;
+  for (const auto &candidate : candidates)
+    best = juce::jmax(best, measureWrappedTextHeight(candidate, font, labelWidth));
+  return best;
+}
+
+void SettingsComponent::updateInfoTextLayout()
+{
+  const int required = getInfoTextRequiredHeight();
+  if (infoLabel.getHeight() != required)
+  {
+    resized();
+    repaint();
+  }
+  else
+  {
+    infoLabel.repaint();
   }
 }
 
@@ -543,7 +646,7 @@ void SettingsComponent::comboBoxChanged(juce::ComboBox *comboBox)
       infoLabel.setText(TR("settings.device_locked"),
                         juce::dontSendNotification);
       updateTabVisibility();
-      resized();
+      updateInfoTextLayout();
       return;
     }
 
@@ -557,8 +660,6 @@ void SettingsComponent::comboBoxChanged(juce::ComboBox *comboBox)
       updateGPUDeviceList(currentDevice);
     }
     updateTabVisibility();
-    resized();
-
     saveSettings();
 
     // Update info label
@@ -579,6 +680,10 @@ void SettingsComponent::comboBoxChanged(juce::ComboBox *comboBox)
     {
       infoLabel.setText(TR("settings.coreml_desc"), juce::dontSendNotification);
     }
+
+    // The geometry follows the description: recompute after setting it, not
+    // before (the old order resized with the previous device's text).
+    updateInfoTextLayout();
 
     if (onSettingsChanged)
       onSettingsChanged();
@@ -1416,6 +1521,8 @@ void SettingsComponent::refreshLocalisedText()
     infoLabel.setText(TR("settings.directml_desc"), juce::dontSendNotification);
   else if (currentDevice == "CoreML")
     infoLabel.setText(TR("settings.coreml_desc"), juce::dontSendNotification);
+
+  updateInfoTextLayout();
 
   if (!pluginMode && deviceManager != nullptr)
   {
