@@ -24,6 +24,7 @@ private:
   void closeIfPossible();
 
   std::unique_ptr<SettingsComponent> settingsComponent;
+  juce::Viewport viewport;
   juce::TextButton closeButton{"X"};
   juce::Rectangle<int> contentBounds;
 

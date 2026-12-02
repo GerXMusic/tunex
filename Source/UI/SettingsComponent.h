@@ -66,6 +66,31 @@ public:
   // Get available execution providers
   static juce::StringArray getAvailableDevices();
 
+  // V2 0.2.x (D-420): the dialog never lays out below these sizes; the overlay
+  // scrolls instead of shrinking the content past them.
+  static constexpr int kGeneralMinimumWidth = 600;
+  static constexpr int kGeneralMinimumHeight = 540;
+  static constexpr int kAudioMinimumWidth = 780;
+  static constexpr int kAudioMinimumHeight = 720;
+
+  struct ContentSize {
+    int width = 0;
+    int height = 0;
+  };
+
+  ContentSize getMinimumContentSize() const;
+  ContentSize getPreferredContentSize() const;
+
+  /// Height the current info text needs at the label's real width.
+  int getInfoTextRequiredHeight() const;
+  /// Wrapped height of any text at the given width, used by the layout and the
+  /// layout test (the DirectML help must fit whole, not just the current one).
+  static int measureWrappedTextHeight(const juce::String &text,
+                                      const juce::Font &font, int width);
+
+  juce::String getInfoText() const { return infoLabel.getText(); }
+  juce::Rectangle<int> getInfoLabelBounds() const { return infoLabel.getBounds(); }
+
 private:
   class SettingsLookAndFeel : public DarkLookAndFeel
   {
@@ -198,6 +223,11 @@ private:
   SettingsTab activeTab = SettingsTab::General;
   juce::TextButton generalTabButton;
   juce::TextButton audioTabButton;
+
+  /// Recomputes the info label height from its text at the current width.
+  /// Only calls resized() when the required height actually changes.
+  void updateInfoTextLayout();
+
   juce::Rectangle<int> cardBounds;
   juce::Rectangle<int> sidebarBounds;
   juce::Rectangle<int> tabListBounds;
