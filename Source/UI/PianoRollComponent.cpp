@@ -413,7 +413,8 @@ void PianoRollComponent::setRegionPreviews(MainViewRegionPreviewList previews)
   auto pinnedWaveforms = std::make_shared<std::vector<MainViewRegionPreview>>();
   if (regionPreviews)
     for (const auto &region : *regionPreviews)
-      if (region.pinned)
+      if (region.pinned &&
+          pinnedLayerContent(region) == PinnedLayerContent::Waveform)
         pinnedWaveforms->push_back(region);
   pinnedWaveformRenderer->setRegionPreviews(
       pinnedWaveforms->empty() ? nullptr : pinnedWaveforms);
