@@ -9,6 +9,17 @@ Usa una sola instancia del compañero por pista. REAPER permite insertar dos,
 pero cada una captura por separado y la fila conserva la última pasada válida.
 La pista debe estar desarmada y sin recepciones MIDI activas.
 
+## Perfil de prueba (2026-12-02)
+
+No se crea un perfil vacío para las pruebas de host. Un perfil vacío arranca
+sin el tema, los JSFX ni las rutas VST del usuario y el proyecto muestra
+«Project Load Warning» por plugins ausentes; esa no es una prueba válida.
+`tools/reaper/new-reaper-profile.ps1` siembra el perfil desde
+`%APPDATA%\REAPER` (licencia, tema, `Effects`, presets, plantillas y caché de
+plugins), enlaza las carpetas de recursos y **añade** los artefactos de prueba
+al final de `vstpath64` sin quitar las rutas del usuario. Al terminar, cierra
+la instancia de prueba; no se dejan REAPER abiertos con proyectos de prueba.
+
 TuneX muestra las guías del proyecto aunque aún no esté guardado. En una
 pista con varias fuentes prevalece el compañero, seguido de ReaScript y del
 archivo MIDI asociado a esa pista. **Aplicar** requiere que la guía y la pista

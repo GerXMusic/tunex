@@ -5,8 +5,13 @@ cache de plugins. Asi la instancia de prueba arranca registrada (nunca en
 evaluacion) y se comporta como el REAPER del usuario, pero:
 
   - escribe solo dentro del perfil (el resource path es la carpeta del .ini);
-  - no copia Scripts\ ni reaper-extstate.ini (el puente MCP y el estado de
-    ReaLauncher son del usuario y chocarian con la instancia abierta);
+  - enlaza (junction) las subcarpetas de recursos del usuario: Effects (JSFX),
+    ColorThemes, Data, presets, FXChains, KeyMaps, OSC, sentidos de nombre MIDI,
+    MouseMaps, LangPack, ReaImGui y plantillas; sin ellas el proyecto pierde sus
+    JS y el tema;
+  - no copia Scripts\ ni reaper-extstate.ini ni UserPlugins\ (el puente MCP, el
+    estado de ReaLauncher, ReaPack y los drivers csurf son del usuario y
+    chocarian con la instancia abierta);
   - quita las superficies de control (csurf_*) para no pelear por el puerto;
   - aplica los overrides de la prueba (rutas VST3, audio dummy).
 
@@ -100,14 +105,39 @@ function New-ReaperTestProfile {
         throw "La licencia no se copio al perfil '$Path'."
     }
 
+    # JSFX, temas, iconos, presets y plantillas viven en subcarpetas del resource
+    # path. Sin ellas el proyecto pierde sus JS (p. ej. JS: DC Filter) y el tema.
+    # Se enlazan (junction) para no copiar cientos de MB por prueba.
+    $linked = @('Effects', 'ColorThemes', 'Data', 'presets', 'FXChains', 'KeyMaps',
+        'OSC', 'MIDINoteNames', 'MouseMaps', 'LangPack', 'ReaImGui',
+        'ProjectTemplates', 'TrackTemplates', 'AutomationItems', 'Cursors')
+    foreach ($name in $linked) {
+        $target = Join-Path $source $name
+        if (-not (Test-Path -LiteralPath $target)) { continue }
+        $link = Join-Path $Path $name
+        if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Recurse -Force }
+        New-Item -ItemType Junction -Path $link -Target $target | Out-Null
+    }
+
     $ini = Join-Path $Path 'reaper.ini'
 
     # El perfil de prueba nunca comparte puerto ni dispositivo con la instancia del usuario.
     Remove-ReaperIniKeys -Path $ini -Key @('csurf_cnt', 'csurf_0', 'csurf_1', 'csurf_2', 'csurf_3')
     Set-ReaperIniValue -Path $ini -Section 'REAPER' -Key 'splash' -Value '0'
     if ($VstPaths) {
-        $paths = (($VstPaths | Where-Object { $_ } | Select-Object -Unique) -join ';')
-        Set-ReaperIniValue -Path $ini -Section 'REAPER' -Key 'vstpath64' -Value $paths
+        # Conservar las rutas VST del usuario (plugins de terceros, JS, etc.) y
+        # añadir al final las del artefacto de prueba. Sustituirlas dejaba el
+        # proyecto con "Project Load Warning" por plugins no encontrados.
+        $existing = ''
+        if (Test-Path -LiteralPath $ini) {
+            $line = Get-Content -LiteralPath $ini -Encoding ascii |
+                Where-Object { $_ -match '^\s*vstpath64\s*=' } |
+                Select-Object -First 1
+            if ($line) { $existing = ($line -split '=', 2)[1] }
+        }
+        $paths = (@($VstPaths) + ($existing -split ';')) |
+            Where-Object { $_ } | Select-Object -Unique
+        Set-ReaperIniValue -Path $ini -Section 'REAPER' -Key 'vstpath64' -Value ($paths -join ';')
     }
     Set-ReaperIniValue -Path $ini -Section 'audioconfig' -Key 'mode' -Value $AudioMode
     if ($AudioMode -eq 4) {
