@@ -5,9 +5,18 @@ REAPER 7.86/x64 con carga nativa. Para capturar, detén el transporte,
 coloca el cursor antes del primer ítem MIDI de la pista, pulsa
 **Capturar**, reproduce una pasada completa y detén el transporte
 después del último ítem. El nombre provisional se puede sustituir.
+Usa una sola instancia del compañero por pista. REAPER permite insertar dos,
+pero cada una captura por separado y la fila conserva la última pasada válida.
+La pista debe estar desarmada y sin recepciones MIDI activas.
+
+TuneX muestra las guías del proyecto aunque aún no esté guardado. En una
+pista con varias fuentes prevalece el compañero, seguido de ReaScript y del
+archivo MIDI asociado a esa pista. **Aplicar** requiere que la guía y la pista
+ARA activa tengan el mismo GUID; las guías de otras pistas sirven de referencia.
+Al guardar el proyecto se guardan sus guías: se pueden reabrir sin el compañero.
 
 Para construir los dos bundles desde la rama de trabajo:
-`gh workflow run windows-vst3.yml --ref feat/midi-guide-c1-c4 -f midi_guide=true`.
+`gh workflow run windows-vst3.yml --ref feat/midi-guide-c1-c4 -f ref=<SHA-completo> -f midi_guide=true`.
 Descargar los artefactos en una carpeta temporal y configurar su ruta VST3
 en un perfil desechable de REAPER. `TuneX.vst3` de trabajo permanece instalado.
 
