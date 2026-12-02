@@ -204,6 +204,22 @@ local function initial()
     sendGuide()
     oneGuide(reader, "reaper", pitch - 2)
 
+    -- D-417: the explicit import replaces the ReaScript row and is persisted.
+    assert(r.MIDI_SetNote(take, 0, nil, nil, nil, nil, nil, pitch + 2, nil, false))
+    local importParam = -1
+    for i = 0, r.TrackFX_GetNumParams(wanted, 1) - 1 do
+        local _, name = r.TrackFX_GetParamName(wanted, 1, i)
+        if name == "Importar" then importParam = i; break end
+    end
+    assert(importParam >= 0, "no Importar parameter")
+    assert(r.TrackFX_SetParamNormalized(wanted, 1, importParam, 1))
+    await("import trigger resets", function()
+        return r.TrackFX_GetParamNormalized(wanted, 1, importParam) < 0.5
+    end, 10)
+    pause(0.6)
+    oneGuide(reader, "companion", pitch + 2)
+    log("explicit import replaced the ReaScript row")
+
     assert(r.MIDI_SetNote(take, 0, nil, nil, nil, nil, nil, pitch, nil, false))
     capture(a, wanted)
     oneGuide(reader, "companion", pitch)
