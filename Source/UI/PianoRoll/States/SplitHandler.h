@@ -15,10 +15,22 @@ public:
 
   bool mouseDown(const juce::MouseEvent &e, float worldX,
                  float worldY) override;
+  bool mouseDrag(const juce::MouseEvent &e, float worldX,
+                 float worldY) override;
+  bool mouseUp(const juce::MouseEvent &e, float worldX,
+               float worldY) override;
   void mouseMove(const juce::MouseEvent &e, float worldX,
                  float worldY) override;
-  bool isActive() const override { return false; }
+  bool isActive() const override { return spaceNote != nullptr; }
   void cancel() override;
+
+  // 0.3.0 (V6): the dragged span of Separation with space, in frames, for the
+  // canvas guide. -1 when no gesture is in progress.
+  bool isSpaceDragging() const { return spaceNote != nullptr; }
+  int getSpaceStartFrame() const { return spaceStartFrame; }
+  int getSpaceEndFrame() const { return spaceEndFrame; }
+  Note *getSpaceNote() const { return spaceNote; }
+  void clearSpaceGesture();
 
   // Accessors for rendering
   float getSplitGuideX() const { return splitGuideX; }
@@ -35,4 +47,13 @@ private:
   Note *splitGuideNote = nullptr;
   Note *mergeFirstNote = nullptr;
   Note *mergeSecondNote = nullptr;
+
+  // Separation with space: press inside one note, drag to the opposite edge.
+  Note *spaceNote = nullptr;
+  int spaceAnchorFrame = -1;
+  int spaceStartFrame = -1;
+  int spaceEndFrame = -1;
+
+  int frameAtX(float worldX) const;
+  void finishSpaceGesture();
 };

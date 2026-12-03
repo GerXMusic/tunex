@@ -536,6 +536,12 @@ target_link_libraries(TimingStretchTests PRIVATE pitchnet_ui)
 target_compile_features(TimingStretchTests PRIVATE cxx_std_17)
 add_test(NAME TimingStretchTests COMMAND TimingStretchTests)
 
+# V6 0.3.x: Separacion con espacio (lapida, fades de 2 ms, undo unico).
+add_executable(SeparationSpaceTests SeparationSpaceTests.cpp)
+target_link_libraries(SeparationSpaceTests PRIVATE pitchnet_ui)
+target_compile_features(SeparationSpaceTests PRIVATE cxx_std_17)
+add_test(NAME SeparationSpaceTests COMMAND SeparationSpaceTests)
+
 add_executable(OnnxRuntimeAvailabilityTests OnnxRuntimeAvailabilityTests.cpp)
 target_link_libraries(OnnxRuntimeAvailabilityTests PRIVATE pitchnet_ui)
 target_compile_features(OnnxRuntimeAvailabilityTests PRIVATE cxx_std_17)

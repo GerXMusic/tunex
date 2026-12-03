@@ -27,6 +27,9 @@ inline EditMode editModeForTool(EditorTool tool)
   {
   case EditorTool::CurveNodes: return EditMode::PitchDrawing;
   case EditorTool::Separation: return EditMode::Split;
+  // 0.3.0 (V6): the space variant shares the split interaction handler; the
+  // handler distinguishes the gesture by the active tool.
+  case EditorTool::SeparationWithSpace: return EditMode::Split;
   case EditorTool::Timing:     return EditMode::Timing;
   default:                     return EditMode::Select;
   }

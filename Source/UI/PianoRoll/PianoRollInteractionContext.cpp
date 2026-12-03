@@ -9,6 +9,7 @@ PianoRollInteractionContext::PianoRollInteractionContext(
       pitchToolHandles(component.pitchToolHandles),
       pitchToolController(component.pitchToolController),
       viewState(component.viewState),
+      currentEditorTool(component.currentEditorTool),
       hoveredPitchToolHandle(component.hoveredPitchToolHandle),
       pixelsPerSecond(component.pixelsPerSecond),
       pixelsPerSemitone(component.pixelsPerSemitone),

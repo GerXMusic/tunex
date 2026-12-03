@@ -165,6 +165,8 @@ inline bool isToolAvailable(EditorTool tool)
     case EditorTool::CurveNodes:
     case EditorTool::Timing:
     case EditorTool::Separation:
+    // 0.3.0 (V6): Separation with space has its drag gesture.
+    case EditorTool::SeparationWithSpace:
     // 0.3.0 (V3): the parameter tools now have their gesture.
     case EditorTool::Formant:
     case EditorTool::Amplitude:

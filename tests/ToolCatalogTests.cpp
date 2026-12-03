@@ -113,8 +113,8 @@ void catalogOrderAndVariants() {
                     EditorTool::Timing, EditorTool::Separation})
     CHECK(!isAdvancedOnlyTool(tool));
 
-  // V3: los cuatro parametros ya tienen gesto; el Lapiz nunca, y Separacion
-  // con espacio llega en V6.
+  // V3: los cuatro parametros ya tienen gesto; V6: Separacion con espacio
+  // tambien; el Lapiz nunca.
   CHECK(isToolAvailable(EditorTool::Main));
   CHECK(isToolAvailable(EditorTool::Pan));
   CHECK(isToolAvailable(EditorTool::Zoom));
@@ -127,10 +127,11 @@ void catalogOrderAndVariants() {
   CHECK(isToolAvailable(EditorTool::PitchModulation));
   CHECK(isToolAvailable(EditorTool::PitchTilt));
   CHECK(!isToolAvailable(EditorTool::Pencil));
-  CHECK(!isToolAvailable(EditorTool::SeparationWithSpace));
+  CHECK(isToolAvailable(EditorTool::SeparationWithSpace));
 
   CHECK(editModeForTool(EditorTool::CurveNodes) == EditMode::PitchDrawing);
   CHECK(editModeForTool(EditorTool::Separation) == EditMode::Split);
+  CHECK(editModeForTool(EditorTool::SeparationWithSpace) == EditMode::Split);
   CHECK(editModeForTool(EditorTool::Timing) == EditMode::Timing);
   CHECK(editModeForTool(EditorTool::Pan) == EditMode::Select);
   CHECK(editModeForTool(EditorTool::Zoom) == EditMode::Select);
@@ -239,10 +240,10 @@ void floatingCardFlyout() {
   CHECK(content.getFlyoutLabel(0).isNotEmpty());
   CHECK(!content.isFlyoutLabelEnabled(0));
 
-  // Tiempo: Separacion usable, Separacion con espacio en V6.
+  // Tiempo: Separacion y Separacion con espacio usables desde V6.
   content.hoverGroupForTest(5);
   CHECK(content.isFlyoutLabelEnabled(0));
-  CHECK(!content.isFlyoutLabelEnabled(1));
+  CHECK(content.isFlyoutLabelEnabled(1));
 
   // Basico oculta Formante y Amplitud en la misma tarjeta.
   canvasPopupMenu::Content::State basic = state;

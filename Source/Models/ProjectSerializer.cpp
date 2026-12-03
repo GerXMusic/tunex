@@ -973,6 +973,11 @@ juce::var ProjectSerializer::noteToJson(const Note& note,
     obj->setProperty("volumeDb", note.getVolumeDb());
     obj->setProperty("muted", note.isMuted());
     obj->setProperty("deleted", note.isDeleted());
+    // 0.3.0 V6: additive key. A gap is also deleted+rest, so an older reader
+    // hides it exactly as a tombstone; the key only tells the renderer which
+    // silence law to use.
+    if (note.isGap())
+        obj->setProperty("gap", true);
     obj->setProperty("sourceAmplitude", note.getSourceAmplitude());
     obj->setProperty("formantShift", note.getFormantShift());
     obj->setProperty("rest", note.isRest());
@@ -1078,6 +1083,11 @@ bool ProjectSerializer::noteFromJson(Note& note, const juce::var& json,
     // rest, so an older reader hides it instead of resurrecting it as a pitch
     // note if it ignores the key.
     note.setDeleted(json.getProperty("deleted", false));
+    note.setGap(static_cast<bool>(json.getProperty("gap", false)));
+    if (note.isGap()) {
+        // The middle of a Separation with space is always a tombstone.
+        note.setDeleted(true);
+    }
     if (note.isDeleted())
         note.setRest(true);
 

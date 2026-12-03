@@ -234,6 +234,10 @@ void silenceDeletedNoteSpans(juce::AudioBuffer<float> &waveform,
     const Note &note = notes[index];
     if (!note.isDeleted())
       continue;
+    // 0.3.0 V6: a gap has its own exact-span law (applySeparationGapShaping),
+    // not the deleted-note energy search below.
+    if (note.isGap())
+      continue;
 
     const int noteStart = note.getStartFrame() * hopSize;
     const int noteEnd = note.getEndFrame() * hopSize;
@@ -335,6 +339,116 @@ void silenceDeletedNoteSpans(juce::AudioBuffer<float> &waveform,
           gain = 1.0f - (t * t * (3.0f - 2.0f * t));
         }
         destination[i] *= gain;
+      }
+    }
+  }
+}
+
+/**
+ * 0.3.0 V6: Separacion con espacio.
+ *
+ * The middle segment is a `gap` tombstone. It is excluded from playback with
+ * its EXACT duration - [gapStart, gapEnd) is written as zeros, nothing is
+ * moved - and the two retained halves get a 2 ms linear fade on the edges that
+ * touch the hole (fade-out before it, fade-in after it). Each fade is clipped
+ * to the audio actually available in its half, so a very short half or a
+ * neighbour that is itself a gap never writes outside its own samples.
+ *
+ * Called after silenceDeletedNoteSpans so this exact-span law wins over the
+ * deleted-note energy search (gaps are skipped there).
+ */
+void applySeparationGapShaping(juce::AudioBuffer<float> &waveform,
+                               const Project &project, int startSample,
+                               int samplesToWrite, int hopSize,
+                               int sampleRate) {
+  const auto &notes = project.getNotes();
+  if (notes.empty() || sampleRate <= 0 || hopSize <= 0)
+    return;
+
+  const int passEnd = startSample + samplesToWrite;
+  const int totalSamples = waveform.getNumSamples();
+  const int fadeSamples =
+      std::max(1, static_cast<int>(std::lround(0.002 * sampleRate)));
+
+  for (size_t index = 0; index < notes.size(); ++index) {
+    const Note &gap = notes[index];
+    if (!gap.isGap())
+      continue;
+
+    const int gapStart = gap.getStartFrame() * hopSize;
+    const int gapEnd = gap.getEndFrame() * hopSize;
+    if (gapEnd <= gapStart)
+      continue;
+
+    // Audio available on each side: the duration of the half that touches the
+    // hole. Rests (including another gap) do not provide audio to fade.
+    const Note *left = nullptr;
+    const Note *right = nullptr;
+    for (size_t other = 0; other < notes.size(); ++other) {
+      if (other == index)
+        continue;
+      const Note &candidate = notes[other];
+      if (candidate.isRest())
+        continue;
+      if (candidate.getEndFrame() <= gap.getStartFrame() &&
+          (left == nullptr ||
+           candidate.getEndFrame() > left->getEndFrame()))
+        left = &candidate;
+      if (candidate.getStartFrame() >= gap.getEndFrame() &&
+          (right == nullptr ||
+           candidate.getStartFrame() < right->getStartFrame()))
+        right = &candidate;
+    }
+    const int leftAvailable =
+        left != nullptr
+            ? std::max(0, (left->getEndFrame() - left->getStartFrame()) * hopSize)
+            : 0;
+    const int rightAvailable =
+        right != nullptr ? std::max(0, (right->getEndFrame() -
+                                        right->getStartFrame()) *
+                                           hopSize)
+                         : 0;
+    const int fadeOut = std::min(fadeSamples, leftAvailable);
+    const int fadeIn = std::min(fadeSamples, rightAvailable);
+
+    // Exact hole: silence, no extension, no attack search.
+    const int silenceFirst = std::max(gapStart, startSample);
+    const int silenceLast = std::min(gapEnd, passEnd);
+    if (silenceLast > silenceFirst) {
+      for (int channel = 0; channel < waveform.getNumChannels(); ++channel) {
+        auto *destination = waveform.getWritePointer(channel);
+        std::fill(destination + silenceFirst, destination + silenceLast, 0.0f);
+      }
+    }
+
+    if (fadeOut > 0) {
+      const int regionStart = gapStart - fadeOut;
+      const int first = std::max(regionStart, startSample);
+      const int last = std::min(gapStart, passEnd);
+      const float denominator = static_cast<float>(std::max(1, fadeOut - 1));
+      for (int channel = 0; channel < waveform.getNumChannels(); ++channel) {
+        auto *destination = waveform.getWritePointer(channel);
+        for (int sample = first; sample < last; ++sample) {
+          const int offset = sample - regionStart;
+          const float gain =
+              static_cast<float>(fadeOut - 1 - offset) / denominator;
+          destination[sample] *= std::clamp(gain, 0.0f, 1.0f);
+        }
+      }
+    }
+
+    if (fadeIn > 0) {
+      const int regionEnd = gapEnd + fadeIn;
+      const int first = std::max(gapEnd, startSample);
+      const int last = std::min(regionEnd, passEnd);
+      const float denominator = static_cast<float>(std::max(1, fadeIn - 1));
+      for (int channel = 0; channel < waveform.getNumChannels(); ++channel) {
+        auto *destination = waveform.getWritePointer(channel);
+        for (int sample = first; sample < last; ++sample) {
+          const int offset = sample - gapEnd;
+          const float gain = static_cast<float>(offset) / denominator;
+          destination[sample] *= std::clamp(gain, 0.0f, 1.0f);
+        }
       }
     }
   }
@@ -2646,6 +2760,11 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
           silenceDeletedNoteSpans(audioData.waveform, silenceSource,
                                   *capturedProject, startSample, samplesToWrite,
                                   hopSize, audioData.sampleRate);
+          // 0.3.0 V6: exact hole + 2 ms linear edge fades of a Separation with
+          // space, after every other write path.
+          applySeparationGapShaping(audioData.waveform, *capturedProject,
+                                    startSample, samplesToWrite, hopSize,
+                                    audioData.sampleRate);
 
           // Persist only semantic render state. Previously this loop stored a
           // copy of the rendered samples on every note; the composite waveform

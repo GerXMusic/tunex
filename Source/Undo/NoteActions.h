@@ -496,6 +496,95 @@ private:
 };
 
 /**
+ * 0.3.0 (V6): Separacion con espacio.
+ *
+ * Two cuts plus the middle tombstone are ONE undo step: undo removes the
+ * middle and the right half and restores the parent note; redo rebuilds the
+ * three notes. The middle is a gap, not a deletion: its source frames and its
+ * duration stay where they were, so the rest of the melody does not move.
+ */
+class NoteSeparateSpaceAction : public UndoableAction
+{
+public:
+    NoteSeparateSpaceAction(Project *proj, const Note &original,
+                            const Note &left, const Note &middle,
+                            const Note &right,
+                            std::function<void()> onChanged = nullptr)
+        : project(proj), originalNote(original), leftNote(left),
+          middleNote(middle), rightNote(right), onChanged(onChanged) {}
+
+    void undo() override
+    {
+        if (!project)
+            return;
+        project->removeNoteByStartFrame(middleNote.getStartFrame());
+        project->removeNoteByStartFrame(rightNote.getStartFrame());
+        for (auto &note : project->getNotes())
+        {
+            if (note.getStartFrame() == leftNote.getStartFrame())
+            {
+                note = originalNote;
+                markForRender(note);
+                break;
+            }
+        }
+        dirtyRange(originalNote);
+        if (onChanged)
+            onChanged();
+    }
+
+    void redo() override
+    {
+        if (!project)
+            return;
+        for (auto &note : project->getNotes())
+        {
+            if (note.getStartFrame() == originalNote.getStartFrame())
+            {
+                note = leftNote;
+                markForRender(note);
+                break;
+            }
+        }
+        if (Note *middle = project->addNote(middleNote))
+            markForRender(*middle);
+        if (Note *right = project->addNote(rightNote))
+            markForRender(*right);
+        dirtyRange(originalNote);
+        if (onChanged)
+            onChanged();
+    }
+
+    juce::String getName() const override { return "Separate with Space"; }
+    bool requiresAudioResynthesis() const override { return true; }
+
+private:
+    static void markForRender(Note &note)
+    {
+        note.markDirty();
+        note.markSynthDirty();
+    }
+
+    void dirtyRange(const Note &note)
+    {
+        if (!project)
+            return;
+        const int frameCount = project->getAudioData().getNumFrames();
+        project->setF0DirtyRange(
+            std::max(0, note.getStartFrame() - 24),
+            std::min(frameCount, note.getEndFrame() + 24));
+        project->setModified(true);
+    }
+
+    Project *project;
+    Note originalNote;
+    Note leftNote;
+    Note middleNote;
+    Note rightNote;
+    std::function<void()> onChanged;
+};
+
+/**
  * Action for merging two adjacent note segments.
  */
 class NoteMergeAction : public UndoableAction

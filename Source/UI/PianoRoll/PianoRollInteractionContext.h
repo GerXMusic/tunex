@@ -32,6 +32,9 @@ public:
   std::unique_ptr<PitchToolController> &pitchToolController;
 
   PianoRollViewState &viewState;
+  // 0.3.0 (V6): Split and SeparationWithSpace share EditMode::Split; the
+  // handler reads the active tool to choose the click or the drag gesture.
+  EditorTool &currentEditorTool;
   int &hoveredPitchToolHandle;
   float &pixelsPerSecond;
   float &pixelsPerSemitone;

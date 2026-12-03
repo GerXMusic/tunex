@@ -304,12 +304,46 @@ void testSplitIsPitchNeutral() {
   }
 }
 
+// 0.3.0 (V6): el corte tiene que seguir siendo neutral con modulacion e
+// inclinacion activas. El contorno transformado del padre se cuece en las dos
+// mitades y sus parametros quedan neutros; si solo se cociera el tilt, la
+// modulacion volveria a escalar la curva ya inclinada y el corte moveria la
+// afinacion (criterio: cuerpo <= 0,5 c).
+void testSplitWithModulationAndTilt() {
+  Project project = makeProject();
+  Note &parent = project.getNotes().front();
+  parent.setVibrato(0.8f);
+  parent.setTilt(1.0f);
+  PitchCurveProcessor::rebuildBaseFromNotes(project);
+  const auto before = project.getAdjustedF0();
+
+  PitchUndoManager history(100);
+  NoteSplitter splitter;
+  splitter.setProject(&project);
+  splitter.setUndoManager(&history);
+  CHECK(splitter.splitNoteAtFrame(&project.getNotes().front(), kSplitFrame));
+  PitchCurveProcessor::rebuildBaseFromNotes(project);
+
+  const auto after = project.getAdjustedF0();
+  const auto diff = compare(before, after, kSplitFrame);
+  auto &halves = project.getNotes();
+  CHECK(halves[0].getTilt() == 0.0f);
+  CHECK(halves[1].getTilt() == 0.0f);
+  CHECK(std::abs(halves[0].getVibrato() - 1.0f) <= 1.0e-6f);
+  CHECK(std::abs(halves[1].getVibrato() - 1.0f) <= 1.0e-6f);
+  std::printf("V6 corte con modulacion 0,8 e inclinacion 1: cuerpo %.4f c "
+              "(lim 0,5) | costura %.4f c\n",
+              diff.body, diff.seam);
+  CHECK(diff.body <= 0.5f);
+}
+
 } // namespace
 
 int main() {
   juce::ScopedJuceInitialiser_GUI gui;
   testControlWithoutCut();
   testSplitIsPitchNeutral();
+  testSplitWithModulationAndTilt();
   std::printf("SplitPitchNeutralityTests: en verde\n");
   return 0;
 }

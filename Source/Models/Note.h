@@ -200,6 +200,13 @@ public:
     bool isDeleted() const { return deleted; }
     void setDeleted(bool d) { deleted = d; }
 
+    // 0.3.0 V6: tramo intermedio de una Separacion con espacio. Es una lapida
+    // (deleted + rest) que conserva su audio fuente y su duracion exacta; el
+    // render la trata como hueco con fades de 2 ms en los bordes de las mitades
+    // vecinas, no con el silencio por energia de D-299.
+    bool isGap() const { return gap; }
+    void setGap(bool g) { gap = g; }
+
     // RMS of pristine source audio; gain edits are applied separately.
     float getSourceAmplitude() const { return sourceAmplitude; }
     void setSourceAmplitude(float rms) { sourceAmplitude = rms; }
@@ -392,6 +399,7 @@ private:
     float volumeDb = 0.0f; // Per-note gain in dB (0 = unity)
     bool muted = false;    // M5 v1: nota silenciada (no toca volumeDb)
     bool deleted = false;  // M5 v2: lapida silenciosa (D-299)
+    bool gap = false;      // 0.3.0 V6: lapida de Separacion con espacio
 
     std::vector<float> deltaPitch;  // Per-frame deviation from midiNote in semitones
     std::vector<float> originalDeltaPitch;  // Pristine curve from analysis (never modified)

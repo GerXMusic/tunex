@@ -2,6 +2,7 @@
 #include "../../Domain/NoteAmplitude.h"
 #include "../../Utils/Core/Constants.h"
 #include "../../Utils/Core/CurveResampler.h"
+#include "../../Utils/Core/PitchToolOperations.h"
 #include "../../Domain/NotePitch.h"
 #include <algorithm>
 #include <cmath>
@@ -75,7 +76,8 @@ Note* NoteSplitter::findNoteAt(float x, float y) {
     return nullptr;
 }
 
-bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame) {
+bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame,
+                                    bool addUndoAction) {
     if (!note || !project)
         return false;
 
@@ -117,6 +119,20 @@ bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame) {
     if (!parentCurve.empty() &&
         static_cast<int>(parentCurve.size()) != parentFrames)
         parentCurve = CurveResampler::resampleLinear(parentCurve, parentFrames);
+    // 0.3.0 V6: bake the parent's FULL transformed contour, in the same order
+    // the curve writer applies it (modulation, drift, tilt, scale/offset), and
+    // neutralise those parameters on both halves. D-308 only baked the tilt
+    // ramps; with modulation active, re-scaling a baked contour around each
+    // half's new centre moved the cut. Baking all of it makes the cut neutral
+    // with tilt and modulation together.
+    if (!parentCurve.empty())
+    {
+        if (std::abs(note->getVibrato() - 1.0f) > 0.001f)
+            parentCurve = PitchToolOperations::scaleVibrato(
+                parentCurve, note->getVibrato());
+        parentCurve = PitchToolOperations::scalePitchDrift(
+            parentCurve, note->getPitchDrift());
+    }
     if (!parentCurve.empty() && parentCurve.size() > 1)
     {
         const float parentTilt = note->getTilt();
@@ -132,6 +148,15 @@ bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame) {
             else if (p > 0.5f)
                 parentCurve[i] += parentFineRight * (2.0f * p - 1.0f);
         }
+    }
+    if (!parentCurve.empty())
+    {
+        const float parentScale = note->getDeltaScale();
+        const float parentOffset = note->getDeltaOffset();
+        if (std::abs(parentScale - 1.0f) > 0.0001f ||
+            std::abs(parentOffset) > 0.0001f)
+            for (auto &value : parentCurve)
+                value = value * parentScale + parentOffset;
     }
     std::vector<float> leftBaked, rightBaked;
     if (!parentCurve.empty())
@@ -172,8 +197,10 @@ bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame) {
     // after the insert and the new half inherits through it
     // (inheritSelectionToNewNote, below).
     const bool inheritSelection = note->isSelected();
-    secondNote.setVibrato(note->getVibrato());
-    secondNote.setPitchDrift(note->getPitchDrift());
+    // 0.3.0 V6: each half keeps the source note's per-note engine (the block
+    // law still decides what the renderer actually uses).
+    secondNote.setEngine(note->getEngine());
+    secondNote.setBlockEngineOverride(note->getBlockEngineOverride());
     secondNote.setFormantShift(note->getFormantShift());
     secondNote.setSmoothLeftFrames(note->getSmoothLeftFrames());
     secondNote.setSmoothRightFrames(note->getSmoothRightFrames());
@@ -182,8 +209,6 @@ bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame) {
     // so the tail keeps the original value and the new inner union (first
     // part -> second part) starts at 0.
     note->setTransitionOutMs(0);
-    secondNote.setDeltaScale(note->getDeltaScale());
-    secondNote.setDeltaOffset(note->getDeltaOffset());
     secondNote.setPitchOffset(0.0f);
 
     // Split originalDeltaPitch if available.
@@ -247,6 +272,16 @@ bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame) {
     secondNote.setTilt(0.0f);
     secondNote.setTiltFineLeft(0.0f);
     secondNote.setTiltFineRight(0.0f);
+    // 0.3.0 V6: the contour is already baked above; these parameters must not
+    // transform it a second time on either half.
+    note->setVibrato(1.0f);
+    note->setPitchDrift(1.0f);
+    note->setDeltaScale(1.0f);
+    note->setDeltaOffset(0.0f);
+    secondNote.setVibrato(1.0f);
+    secondNote.setPitchDrift(1.0f);
+    secondNote.setDeltaScale(1.0f);
+    secondNote.setDeltaOffset(0.0f);
 
     const auto& f0Values = note->getF0Values();
     if (!f0Values.empty()) {
@@ -311,9 +346,89 @@ bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame) {
 
     // Create undo action - don't pass callback to avoid lifetime issues
     // UI refresh is handled by UndoManager's onUndoRedo callback
-    if (undoManager) {
+    if (addUndoAction && undoManager) {
         auto action = std::make_unique<NoteSplitAction>(
             project, originalNote, firstNote, secondNote, nullptr);
+        undoManager->addAction(std::move(action));
+    }
+
+    if (onNoteSplit)
+        onNoteSplit();
+
+    return true;
+}
+
+bool NoteSplitter::splitNoteWithSpace(Note* note, int holeStartFrame,
+                                      int holeEndFrame) {
+    if (!note || !project || note->isRest())
+        return false;
+
+    const int noteStart = note->getStartFrame();
+    const int noteEnd = note->getEndFrame();
+    // The two edges must be strictly inside ONE note. If the drag crossed a
+    // frontier the gesture is rejected without editing anything.
+    if (holeStartFrame <= noteStart || holeEndFrame >= noteEnd ||
+        holeEndFrame - holeStartFrame < 2)
+        return false;
+
+    const Note originalNote = *note;
+
+    // First cut at the right edge of the hole: [start, holeEnd) + [holeEnd, end).
+    if (!splitNoteAtFrame(note, holeEndFrame, /*addUndoAction=*/false))
+        return false;
+
+    // The vector may have moved: re-find the left part by its start frame.
+    Note *leftPart = nullptr;
+    for (auto &candidate : project->getNotes())
+        if (candidate.getStartFrame() == noteStart)
+        {
+            leftPart = &candidate;
+            break;
+        }
+    if (leftPart == nullptr || leftPart->getEndFrame() != holeEndFrame)
+        return false;
+
+    // Second cut at the left edge of the hole: [start, holeStart) + middle.
+    if (!splitNoteAtFrame(leftPart, holeStartFrame, /*addUndoAction=*/false))
+        return false;
+
+    // Re-find the three parts (addNote kept the vector sorted and may have
+    // reallocated it).
+    Note *leftNote = project->getNoteAtFrame(noteStart);
+    Note *middleNote = project->getNoteAtFrame(holeStartFrame);
+    Note *rightNote = project->getNoteAtFrame(holeEndFrame);
+    if (leftNote == nullptr || middleNote == nullptr || rightNote == nullptr ||
+        leftNote->getStartFrame() != noteStart ||
+        leftNote->getEndFrame() != holeStartFrame ||
+        middleNote->getStartFrame() != holeStartFrame ||
+        middleNote->getEndFrame() != holeEndFrame ||
+        rightNote->getStartFrame() != holeEndFrame ||
+        rightNote->getEndFrame() != noteEnd)
+        return false;
+
+    // The middle is a tombstone, not a deletion: deleted + rest (so the UI
+    // hides it and the existing archive path persists it) plus `gap` so the
+    // renderer knows to cut the exact span with 2 ms edge fades instead of
+    // running the deleted-note energy search.
+    middleNote->setGap(true);
+    middleNote->setDeleted(true);
+    middleNote->setRest(true);
+    DocumentNoteSelection::setNoteSelected(*project, *middleNote, false);
+    middleNote->markDirty();
+    middleNote->markSynthDirty();
+    leftNote->markDirty();
+    leftNote->markSynthDirty();
+    rightNote->markDirty();
+    rightNote->markSynthDirty();
+
+    const int frameCount = project->getAudioData().getNumFrames();
+    project->setF0DirtyRange(std::max(0, noteStart - 24),
+                             std::min(frameCount, noteEnd + 24));
+    project->setModified(true);
+
+    if (undoManager) {
+        auto action = std::make_unique<NoteSeparateSpaceAction>(
+            project, originalNote, *leftNote, *middleNote, *rightNote, nullptr);
         undoManager->addAction(std::move(action));
     }
 
