@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 
 TimingHandler::TimingHandler(PianoRollComponent& owner)
@@ -342,7 +343,57 @@ bool TimingHandler::mouseDown(const juce::MouseEvent& e, float worldX,
     return false;
 
   const auto boundaries = buildBoundaries();
-  const int index = findBoundary(worldX, worldY, boundaries);
+  int index = findBoundary(worldX, worldY, boundaries);
+
+  // 0.3.0 (V6): Stretch contextual. Off the edge hit zone, pressing inside a
+  // note takes its nearest edge (within half the note) and drags it with the
+  // existing boundary mapping; the opposite end stays where it was. The edge
+  // zones keep priority, so the boundary gesture is untouched.
+  if (index < 0 && owner_.project != nullptr)
+  {
+    const float frameAtPointer =
+        worldX / std::max(1.0f, owner_.pixelsPerSecond) * SAMPLE_RATE /
+        static_cast<float>(HOP_SIZE);
+    Note* under = nullptr;
+    for (auto& note : owner_.project->getNotes())
+    {
+      if (note.isRest() || note.isDeleted())
+        continue;
+      const float startX =
+          static_cast<float>(framesToSeconds(note.getVisualStartFrame()) *
+                             owner_.pixelsPerSecond);
+      const float endX =
+          static_cast<float>(framesToSeconds(note.getVisualEndFrame()) *
+                             owner_.pixelsPerSecond);
+      const float noteY =
+          (MAX_MIDI_NOTE - note.getAdjustedMidiNote()) * owner_.pixelsPerSemitone;
+      if (worldX >= startX && worldX <= endX && worldY >= noteY &&
+          worldY <= noteY + owner_.pixelsPerSemitone)
+      {
+        under = &note;
+        break;
+      }
+    }
+    if (under != nullptr)
+    {
+      const float startX =
+          static_cast<float>(framesToSeconds(under->getVisualStartFrame()) *
+                             owner_.pixelsPerSecond);
+      const float endX =
+          static_cast<float>(framesToSeconds(under->getVisualEndFrame()) *
+                             owner_.pixelsPerSecond);
+      const float edgeFrame = (worldX - startX <= endX - worldX)
+                                  ? static_cast<float>(under->getVisualStartFrame())
+                                  : static_cast<float>(under->getVisualEndFrame());
+      for (size_t i = 0; i < boundaries.size(); ++i)
+        if (std::abs(boundaries[i].frame - edgeFrame) < 0.5f)
+        {
+          index = static_cast<int>(i);
+          break;
+        }
+    }
+  }
+
   if (index < 0)
   {
     selecting = true;

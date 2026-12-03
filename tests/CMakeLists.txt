@@ -530,6 +530,12 @@ target_link_libraries(TransitionStrengthTests PRIVATE pitchnet_core)
 target_compile_features(TransitionStrengthTests PRIVATE cxx_std_17)
 add_test(NAME TransitionStrengthTests COMMAND TransitionStrengthTests)
 
+# 0.3.0 (V6): Stretch contextual dentro de la nota (extremo opuesto fijo).
+add_executable(TimingStretchTests TimingStretchTests.cpp)
+target_link_libraries(TimingStretchTests PRIVATE pitchnet_ui)
+target_compile_features(TimingStretchTests PRIVATE cxx_std_17)
+add_test(NAME TimingStretchTests COMMAND TimingStretchTests)
+
 add_executable(OnnxRuntimeAvailabilityTests OnnxRuntimeAvailabilityTests.cpp)
 target_link_libraries(OnnxRuntimeAvailabilityTests PRIVATE pitchnet_ui)
 target_compile_features(OnnxRuntimeAvailabilityTests PRIVATE cxx_std_17)
