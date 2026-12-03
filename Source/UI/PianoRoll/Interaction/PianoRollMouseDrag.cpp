@@ -93,6 +93,13 @@ void PianoRollComponent::mouseDrag(const juce::MouseEvent &e)
     updateParamGestureAt(worldY);
     return;
   }
+  if (isTransitionJoinDragActive())
+  {
+    const float worldX =
+        e.x - pianoKeysWidth + static_cast<float>(scrollX);
+    updateTransitionJoinGestureAt(worldX);
+    return;
+  }
   if (middlePanActive)
   {
     const auto delta = e.position - middlePanLastPosition;
@@ -203,6 +210,12 @@ void PianoRollComponent::mouseUp(const juce::MouseEvent &e)
     return;
   }
 
+  if (isTransitionJoinDragActive())
+  {
+    endTransitionJoinGesture();
+    return;
+  }
+
   if (middlePanActive)
   {
     middlePanActive = false;
@@ -259,6 +272,18 @@ void PianoRollComponent::mouseMove(const juce::MouseEvent &e)
       e.x - pianoKeysWidth + static_cast<float>(scrollX);
   const float adjustedY =
       e.y - headerHeight + static_cast<float>(scrollY);
+
+  // 0.3.0 (V4): hovering a join shows Transition + cursor and never edits.
+  if (isCanvasPoint(e))
+  {
+    setTransitionJoinHover(adjustedX, adjustedY);
+    if (hoveredTransitionJoinIndex >= 0)
+      return;
+  }
+  else
+  {
+    hoveredTransitionJoinIndex = -1;
+  }
 
   Note *noteAtPointer = nullptr;
   if (e.y >= headerHeight && e.x >= pianoKeysWidth)

@@ -132,6 +132,12 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
     return;
   }
 
+  // 0.3.0 (V4): the connector of an editable join takes the press before the
+  // normal pitch drag.
+  if (isCanvasPoint(e) && e.mods.isLeftButtonDown() &&
+      beginTransitionJoinGestureAt(adjustedX, adjustedY))
+    return;
+
   // 0.3.0 (V2): Mano and Lupa are view tools. They run before any note handler
   // and never touch the selection, the history or the notes.
   if (isCanvasPoint(e) && e.mods.isLeftButtonDown())

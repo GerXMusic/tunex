@@ -517,6 +517,12 @@ target_link_libraries(ParamToolsTests PRIVATE pitchnet_ui)
 target_compile_features(ParamToolsTests PRIVATE cxx_std_17)
 add_test(NAME ParamToolsTests COMMAND ParamToolsTests)
 
+# 0.3.0 (V4): conector Bezier de las uniones y Transicion contextual.
+add_executable(TransitionContextTests TransitionContextTests.cpp)
+target_link_libraries(TransitionContextTests PRIVATE pitchnet_ui)
+target_compile_features(TransitionContextTests PRIVATE cxx_std_17)
+add_test(NAME TransitionContextTests COMMAND TransitionContextTests)
+
 add_executable(OnnxRuntimeAvailabilityTests OnnxRuntimeAvailabilityTests.cpp)
 target_link_libraries(OnnxRuntimeAvailabilityTests PRIVATE pitchnet_ui)
 target_compile_features(OnnxRuntimeAvailabilityTests PRIVATE cxx_std_17)

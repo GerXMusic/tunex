@@ -124,7 +124,11 @@ public:
   // The Basic/Advanced choice also decides whether the Formant and Amplitude
   // tools appear in the unified context menu.
   void setEditorUiMode(EditorUiMode mode) { editorUiMode = mode; }
-  void setCurrentEditorTool(EditorTool tool) { currentEditorTool = tool; }
+  void setCurrentEditorTool(EditorTool tool)
+  {
+    currentEditorTool = tool;
+    hoveredTransitionJoinIndex = -1;
+  }
   EditorTool getCurrentEditorTool() const { return currentEditorTool; }
 
   // 0.3.0 (V3): vertical drag of the active tool (Formant, Amplitude, Pitch
@@ -136,6 +140,26 @@ public:
   bool beginParamGestureAt(float worldX, float worldY);
   void updateParamGestureAt(float worldY);
   void endParamGesture();
+
+  // 0.3.0 (V4): contextual Transition over the editable joins. The painter and
+  // the hit test share joinConnectorBounds().
+  struct TransitionJoin
+  {
+    int leftIndex = -1;
+  };
+  bool isEditableJoinBetween(const Note &left, const Note &right) const;
+  juce::Rectangle<float> joinConnectorBounds(const Note &left,
+                                             const Note &right) const;
+  std::optional<TransitionJoin> transitionJoinAt(float worldX,
+                                                 float worldY) const;
+  int getEditableJoinCountForTest() const;
+  int findTransitionJoinAtForTest(float worldX, float worldY) const;
+  void setTransitionJoinHover(float worldX, float worldY);
+  bool beginTransitionJoinGestureAt(float worldX, float worldY);
+  void updateTransitionJoinGestureAt(float worldX);
+  void endTransitionJoinGesture();
+  bool isTransitionJoinDragActive() const { return transitionJoinDragActive; }
+  int getHoveredTransitionJoin() const { return hoveredTransitionJoinIndex; }
 
   // Glue a selected note with its contiguous neighbour (VariAudio
   // smart-control glue, moved from the note overlay to the inspector). It
@@ -607,6 +631,9 @@ private:
   void drawSelectionRect(juce::Graphics &g); // Box selection rectangle
   // 0.3.0 (V3): per-note drag rectangle in the Formant tool.
   void drawFormantBoxes(juce::Graphics &g);
+  // 0.3.0 (V4): the transition connectors of the editable joins.
+  void drawTransitionConnectors(juce::Graphics &g);
+
   void drawAudioSourceRegionOverlay(juce::Graphics &g);
   void drawRegionPreviews(juce::Graphics &g);
   // Track mode: inactive regions' notes and pitch curves, drawn with the same
@@ -999,6 +1026,12 @@ private:
   float paramGestureStartY = 0.0f;
   float paramGestureBaseValue = 0.0f;
   bool paramGestureUsesPixelDrag = false;
+  // 0.3.0 (V4): contextual transition join.
+  int hoveredTransitionJoinIndex = -1;
+  int transitionJoinIndex = -1;
+  bool transitionJoinDragActive = false;
+  float transitionDragStartX = 0.0f;
+  float transitionDragBaseMs = 0.0f;
   MainViewRegionPreviewList regionPreviews;
   bool trackViewMode = false;
   double regionPreviewsEndSeconds = 0.0;

@@ -179,6 +179,9 @@ void PianoRollComponent::paint(juce::Graphics &g)
       currentHandler_->draw(g);
     if (!bypassView)
       drawNotes(g, NoteRenderPass::Overlay);
+    // 0.3.0 (V4): the transition connectors of the editable joins.
+    if (!bypassView)
+      drawTransitionConnectors(g);
     // V2/D-373: outline of a ghost covered by an ACTIVE note, above the notes
     // and without touching their body (outline only, no fill).
     drawMidiGuideGhostOutlines(g);
