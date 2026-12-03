@@ -262,6 +262,20 @@ public:
     {
         transitionOutMs = juce::jlimit(0, 250, ms);
     }
+    // 0.3.0 (V5): the share of the requested ramp that replaces the natural
+    // contour was an engine law of 0.50. New transitions use a slightly more
+    // marked share; 0.0 means "legacy 0.50", so projects saved before 0.3.0
+    // keep their exact sound when reopened.
+    static constexpr float kNewTransitionBlendShare = 0.55f;
+    float getTransitionMix() const { return transitionMix; }
+    void setTransitionMix(float share)
+    {
+        transitionMix = juce::jlimit(0.0f, 1.0f, share);
+    }
+    float effectiveTransitionMix() const
+    {
+        return transitionMix > 0.0f ? transitionMix : 0.50f;
+    }
     // D-223: how much of the transition replaces the natural contour is an
     // engine law, not a per-note control (Melodyne exposes one duration).
 
@@ -393,6 +407,7 @@ private:
     int smoothLeftFrames = 0;        // Smoothing transition length at left boundary
     int smoothRightFrames = 0;       // Smoothing transition length at right boundary
     int transitionOutMs = 0;         // D-225: union transition out to the next note
+    float transitionMix = 0.0f;      // 0.3.0 (V5): 0 = legacy 0.50 share
 
     // Post-transformation scale/offset from delta control handles
     float deltaScale = 1.0f;        // Applied after all other transformations (1.0=unchanged)

@@ -428,6 +428,12 @@ void PianoRollComponent::setInspectorEditValue(float value)
         break;
       case InspectorParam::Transition:
         note->setTransitionOutMs(juce::roundToInt(value));
+        // 0.3.0 (V5): a transition edited now uses the more marked share;
+        // clearing it drops back to the legacy law. Projects that were only
+        // opened keep mix 0 and therefore their exact old sound.
+        note->setTransitionMix(value > 0.0f
+                                   ? Note::kNewTransitionBlendShare
+                                   : 0.0f);
         break;
       case InspectorParam::TiltLeft:
         // D-308: each control writes only its own layer. The left fine moves

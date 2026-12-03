@@ -19,6 +19,7 @@ struct TransformParams
     int smoothLeftFrames = 0;
     int smoothRightFrames = 0;
     int transitionOutMs = 0;
+    float transitionMix = 0.0f;
     float midiNote = 0.0f;
     float deltaScale = 1.0f;
     float deltaOffset = 0.0f;
@@ -41,6 +42,7 @@ struct TransformParams
         p.smoothLeftFrames = note.getSmoothLeftFrames();
         p.smoothRightFrames = note.getSmoothRightFrames();
         p.transitionOutMs = note.getTransitionOutMs();
+        p.transitionMix = note.getTransitionMix();
         p.midiNote = note.getMidiNote();
         p.deltaScale = note.getDeltaScale();
         p.deltaOffset = note.getDeltaOffset();
@@ -62,6 +64,7 @@ struct TransformParams
         note.setSmoothLeftFrames(smoothLeftFrames);
         note.setSmoothRightFrames(smoothRightFrames);
         note.setTransitionOutMs(transitionOutMs);
+        note.setTransitionMix(transitionMix);
         note.setDeltaScale(deltaScale);
         note.setDeltaOffset(deltaOffset);
     }
@@ -78,7 +81,7 @@ struct TransformParams
                smoothLeftFrames == other.smoothLeftFrames &&
                smoothRightFrames == other.smoothRightFrames &&
                transitionOutMs == other.transitionOutMs &&
-               midiNote == other.midiNote &&
+               transitionMix == other.transitionMix &&               midiNote == other.midiNote &&
                deltaScale == other.deltaScale &&
                deltaOffset == other.deltaOffset &&
                correctionSource == other.correctionSource;
@@ -101,6 +104,7 @@ struct TransformParams
                smoothLeftFrames == 0 &&
                smoothRightFrames == 0 &&
                transitionOutMs == 0 &&
+               transitionMix == 0.0f &&
                deltaScale == 1.0f &&
                deltaOffset == 0.0f;
     }

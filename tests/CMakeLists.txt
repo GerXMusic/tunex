@@ -523,6 +523,13 @@ target_link_libraries(TransitionContextTests PRIVATE pitchnet_ui)
 target_compile_features(TransitionContextTests PRIVATE cxx_std_17)
 add_test(NAME TransitionContextTests COMMAND TransitionContextTests)
 
+# 0.3.0 (V5): transicion 0,55 frente a la mezcla 0,50 de 0.2.4, costuras,
+# uniones vecinas y reapertura compatible.
+add_executable(TransitionStrengthTests TransitionStrengthTests.cpp)
+target_link_libraries(TransitionStrengthTests PRIVATE pitchnet_core)
+target_compile_features(TransitionStrengthTests PRIVATE cxx_std_17)
+add_test(NAME TransitionStrengthTests COMMAND TransitionStrengthTests)
+
 add_executable(OnnxRuntimeAvailabilityTests OnnxRuntimeAvailabilityTests.cpp)
 target_link_libraries(OnnxRuntimeAvailabilityTests PRIVATE pitchnet_ui)
 target_compile_features(OnnxRuntimeAvailabilityTests PRIVATE cxx_std_17)

@@ -202,6 +202,9 @@ namespace
     {
         int boundary = 0;
         int transitionMs = 0;
+        // 0.3.0 (V5): share of the ramp that replaces the baseline. 0.50 is the
+        // legacy law (saved projects, no key); new transitions carry 0.55.
+        float mix = 0.50f;
         bool oldAudible = false;
         float step = 0.0f;
         // D-205 baseline: fixed 80 ms cosine around the boundary.
@@ -270,6 +273,7 @@ namespace
             DeltaJoin join;
             join.boundary = boundary;
             join.transitionMs = ordered[i - 1]->getTransitionOutMs();
+            join.mix = ordered[i - 1]->effectiveTransitionMix();
             join.step =
                 deltaPitch[static_cast<size_t>(boundary)] -
                 deltaPitch[static_cast<size_t>(boundary - 1)];
@@ -417,7 +421,7 @@ namespace
             if (fromTarget <= 0.0f || toTarget <= 0.0f)
                 continue;
             const double span = static_cast<double>(last - first);
-            const float alpha = PitchCurveProcessor::kTransitionBlendShare;
+            const float alpha = join.mix;
             for (int frame = first; frame <= last; ++frame)
             {
                 const double t = std::clamp(

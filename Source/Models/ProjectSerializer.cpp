@@ -1014,6 +1014,10 @@ juce::var ProjectSerializer::noteToJson(const Note& note,
     obj->setProperty("smoothRightFrames", note.getSmoothRightFrames());
     if (note.getTransitionOutMs() != 0)
         obj->setProperty("transitionOutMs", note.getTransitionOutMs());
+    // 0.3.0 (V5): only written when the transition was created under the new
+    // share; an older project has no key and keeps the legacy 0.50 law.
+    if (note.getTransitionMix() > 0.0f)
+        obj->setProperty("transitionMix", note.getTransitionMix());
 
     // Per-note original delta pitch (pristine curve from analysis)
     if (includePitchData && note.hasOriginalDeltaPitch())
@@ -1132,6 +1136,8 @@ bool ProjectSerializer::noteFromJson(Note& note, const juce::var& json,
     // so it is deliberately not read here.
     note.setTransitionOutMs(
         static_cast<int>(json.getProperty("transitionOutMs", 0)));
+    note.setTransitionMix(
+        static_cast<float>(json.getProperty("transitionMix", 0.0)));
     // D-223: blendPct is no longer a user parameter; old projects may still
     // carry it and it is deliberately dropped.
 

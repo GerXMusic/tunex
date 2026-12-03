@@ -1,0 +1,162 @@
+// TuneX - Copyright (C) 2026 Keinoaza
+// Part of TuneX, a modified version of PitchNet. Licensed under the GNU
+// Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
+//
+// 0.3.0 (V5) - transicion un poco mas marcada.
+//
+// Criterio escrito ANTES de medir:
+//   - Control: la mezcla actual 0,50 (proyectos guardados sin clave nueva).
+//   - Cambio propuesto: 0,55, el menor escalon que produce una diferencia
+//     medible (limite de ruido: 0,01 cent).
+//   - Se mide: contorno dentro de la union (maximo en cents), costuras
+//     (primer/ultimo frame de la ventana) y uniones vecinas.
+//   - Reapertura: un proyecto con transitionOutMs y sin transitionMix conserva
+//     la mezcla 0,50; uno editado en 0.3.x guarda 0,55 y lo recupera.
+
+#include "../Source/Models/Project.h"
+#include "../Source/Models/ProjectSerializer.h"
+#include "../Source/Domain/PitchCurveProcessor.h"
+#include "../Source/Utils/Core/Constants.h"
+#include "TestAssert.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+namespace {
+
+float midiToFreq(float midi) {
+  return 440.0f * std::pow(2.0f, (midi - 69.0f) / 12.0f);
+}
+
+float cents(float hz) {
+  return 1200.0f * std::log2(std::max(hz, 1.0e-6f) / 440.0f);
+}
+
+Project makeChain(int transitionMs, float mix, bool thirdNote = false) {
+  Project project;
+  auto &audio = project.getAudioData();
+  audio.sampleRate = 44100;
+  const std::vector<int> lengths{200, 200, 200};
+  const std::vector<float> midis{60.0f, 62.0f, 64.0f};
+  int total = 0;
+  for (size_t i = 0; i < lengths.size(); ++i)
+    if (i < 2 || thirdNote)
+      total += lengths[i];
+  audio.melSpectrogram.resize(static_cast<size_t>(total));
+  audio.denseF0.assign(static_cast<size_t>(total), 0.0f);
+
+  int start = 0;
+  for (size_t n = 0; n < lengths.size(); ++n) {
+    if (n == 2 && !thirdNote)
+      break;
+    const int end = start + lengths[n];
+    Note note(start, end, midis[n]);
+    note.setOriginalMidiNote(midis[n]);
+    note.setOriginalDeltaPitch(
+        std::vector<float>(static_cast<size_t>(lengths[n]), 0.0f));
+    note.setTransitionOutMs(transitionMs);
+    note.setTransitionMix(mix);
+    project.addNote(note);
+    for (int i = start; i < end; ++i)
+      audio.denseF0[static_cast<size_t>(i)] = midiToFreq(midis[n]);
+    start = end;
+  }
+  PitchCurveProcessor::rebuildBaseFromNotes(project);
+  return project;
+}
+
+std::vector<float> contourCents(const Project &project) {
+  auto f0 = project.getAdjustedF0();
+  std::vector<float> out(f0.size());
+  for (size_t i = 0; i < f0.size(); ++i)
+    out[i] = cents(f0[i]);
+  return out;
+}
+
+void rebuild(Project &project) {
+  std::vector<Note *> all;
+  for (auto &n : project.getNotes())
+    all.push_back(&n);
+  PitchCurveProcessor::rebuildDeltaForNotes(project, all);
+}
+
+float maxDiff(const std::vector<float> &a, const std::vector<float> &b,
+              int first, int last) {
+  float worst = 0.0f;
+  for (int i = std::max(0, first);
+       i <= last && i < static_cast<int>(a.size()); ++i)
+    worst = std::max(worst, std::abs(a[static_cast<size_t>(i)] -
+                                     b[static_cast<size_t>(i)]));
+  return worst;
+}
+
+} // namespace
+
+int main() {
+  juce::ScopedJuceInitialiser_GUI gui;
+
+  const int kTransitionMs = 200;
+  const int boundary = 200; // frames; notes of 200 frames each
+  const int half = kTransitionMs / 2 * 44100 / 1000 / HOP_SIZE + 1;
+  const int first = boundary - half;
+  const int last = boundary + half;
+  const int total = 400;
+
+  Project control = makeChain(kTransitionMs, 0.0f);  // legacy 0.50
+  Project marked = makeChain(kTransitionMs, Note::kNewTransitionBlendShare);
+  rebuild(control);
+  rebuild(marked);
+
+  const auto a = contourCents(control);
+  const auto b = contourCents(marked);
+
+  // 1. Efecto medible dentro de la union.
+  const float inside = maxDiff(a, b, first, last);
+  CHECK(inside > 1.0f); // cents: muy por encima del ruido
+  // 2. Costuras sin cambio: la mezcla no mueve los extremos de la ventana.
+  CHECK(maxDiff(a, b, first, first) == 0.0f);
+  CHECK(maxDiff(a, b, last, last) == 0.0f);
+  // 3. Fuera de la ventana, nada.
+  CHECK(maxDiff(a, b, 0, first - 1) == 0.0f);
+  CHECK(maxDiff(a, b, last + 1, total - 1) == 0.0f);
+
+  std::printf("V5: control 0.50 vs nuevo 0.55 -> contorno dentro %.2f c, "
+              "costuras 0.00 c\n", inside);
+
+  // 4. Uniones vecinas intactas: con tres notas, marcar la primera union no
+  //    toca la segunda.
+  Project control3 = makeChain(kTransitionMs, 0.0f, true);
+  Project marked3 = makeChain(kTransitionMs, Note::kNewTransitionBlendShare, true);
+  marked3.getNotes()[0].setTransitionMix(Note::kNewTransitionBlendShare);
+  marked3.getNotes()[1].setTransitionMix(0.0f); // segunda union: legado
+  rebuild(control3);
+  rebuild(marked3);
+  const auto c3 = contourCents(control3);
+  const auto m3 = contourCents(marked3);
+  const int boundary2 = 400;
+  CHECK(maxDiff(c3, m3, boundary2 - half, boundary2 + half) == 0.0f);
+
+  // 5. Reapertura compatible.
+  Project legacy = makeChain(kTransitionMs, 0.0f);
+  const auto json = ProjectSerializer::toJson(legacy);
+  Project reopened;
+  CHECK(ProjectSerializer::fromJson(reopened, json));
+  CHECK(reopened.getNotes().front().getTransitionOutMs() == kTransitionMs);
+  CHECK(reopened.getNotes().front().getTransitionMix() == 0.0f);
+  rebuild(reopened);
+  const float reopenDiff = maxDiff(a, contourCents(reopened), 0, total - 1);
+  CHECK(reopenDiff <= 0.01f);
+
+  Project edited = makeChain(kTransitionMs, Note::kNewTransitionBlendShare);
+  const auto jsonNew = ProjectSerializer::toJson(edited);
+  Project reopenedNew;
+  CHECK(ProjectSerializer::fromJson(reopenedNew, jsonNew));
+  CHECK(std::abs(reopenedNew.getNotes().front().getTransitionMix() -
+                 Note::kNewTransitionBlendShare) < 1.0e-6f);
+
+  std::printf("V5: union vecina intacta, reapertura 0.50/0.55 conservada\n");
+  std::printf("TransitionStrengthTests passed\n");
+  return 0;
+}
