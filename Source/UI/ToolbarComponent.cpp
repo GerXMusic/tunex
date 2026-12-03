@@ -186,6 +186,8 @@ ToolbarComponent::ToolbarComponent()
     addAndMakeVisible(scaleButton);
     addAndMakeVisible(tempoButton);
     addAndMakeVisible(gridButton);
+    // 0.3.0 (V1): Bypass restaurado en la barra, a la derecha de Rejilla (D-270).
+    addAndMakeVisible(bypassButton);
 
     // The engine summary chip was removed: the engine in use is chosen in the
     // Motor drawer, and the top bar no longer announces it.
@@ -373,6 +375,9 @@ void ToolbarComponent::resized()
     placeRight(undoButton, 26);
     // 2026-11-28: se retiro el boton de vista Clip/Track de la barra; el
     // cambio de vista queda en los comandos/menus del editor.
+    // 0.3.0 (V1): Bypass a la derecha de Rejilla, icono cuadrado estilo
+    // Melodyne (D-270).
+    placeRight(bypassButton, 36);
     placeRight(gridButton, 48);
 
     tempoButton.setVisible(showTempo);

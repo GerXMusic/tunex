@@ -114,17 +114,31 @@ int main() {
     CHECK(checked >= 6);
   }
 
-  // ---------------- T2: bypass retirado de la barra ------------------------
+  // ---------------- T2: bypass restaurado en la barra (0.3.0) --------------
+  // 0.3.0 (V1): el boton vuelve a la barra y va a la DERECHA de Rejilla,
+  // en la posicion de D-270. El clic invoca el camino real del onClick.
   {
     ToolbarComponent bar;
     bar.setSize(1495, 60);
-    CHECK(!bar.isBypassButtonVisible());
-    CHECK(bar.getBypassButtonBounds().isEmpty());
+    bar.resized();
+    CHECK(bar.isBypassButtonVisible());
+    const auto bypassBounds = bar.getBypassButtonBounds();
+    const auto gridBounds = bar.getGridButtonBounds();
+    CHECK(!bypassBounds.isEmpty());
+    CHECK(!gridBounds.isEmpty());
+    CHECK(bypassBounds.getX() >= gridBounds.getRight());
+    CHECK(bypassBounds.getCentreY() == gridBounds.getCentreY());
+    int clicks = 0;
+    bar.onBypassClicked = [&clicks] { ++clicks; };
+    bar.clickBypassNow();
+    CHECK(clicks == 1);
     bar.setBypassState(true);
     CHECK(bar.isBypassActive());
     bar.setBypassState(false);
     CHECK(!bar.isBypassActive());
-    std::printf("T2 barra: boton Bypass retirado; estado disponible\n");
+    std::printf("T2 barra: Bypass visible a la derecha de Rejilla "
+                "(bypass x=%d, grid right=%d)\n",
+                bypassBounds.getX(), gridBounds.getRight());
   }
 
   // ---------------- T3: curva de fuente con bypass -------------------------

@@ -12,11 +12,17 @@
 #include <array>
 #include <functional>
 
+class MidiGuidePanel;
+
 // Inspector card with one-click harmony buttons. Each button moves the
 // selected notes (or every note when nothing is selected) by a scale-degree
 // interval in the editor scale, which is chosen in the card above it. The
 // work itself happens in PianoRollComponent::applyHarmonyInterval via
 // onHarmonyRequested.
+//
+// 0.3.0 (V1): the whole MIDI-guides block lives ABOVE the interval controls,
+// inside this drawer. The panel owns no guide state: MainComponent feeds
+// MidiGuidePanel, exactly as it did when the block lived in Layers.
 class HarmonyPanel : public juce::Component,
                      public PanelContent,
                      private juce::Timer
@@ -28,6 +34,12 @@ public:
     void paint(juce::Graphics& g) override;
     void resized() override;
     int getPreferredHeight() const override;
+
+    /** The guides section is owned by MainComponent and only laid out here. */
+    void setGuidesSection(MidiGuidePanel* section);
+    MidiGuidePanel* getGuidesSection() const { return guides; }
+    juce::Rectangle<int> getGuidesBounds() const { return guidesBounds; }
+    juce::Rectangle<int> getIntervalsCardBounds() const { return cardBounds; }
 
     /** Re-reads the key after the host or a file load rebinds the project. */
     void refreshProject();
@@ -41,10 +53,6 @@ public:
 
     std::function<HarmonyUtils::Result(HarmonyUtils::Interval, bool)>
         onHarmonyRequested;
-
-    /** V3 0.2.x (D-421): the Harmony card opens the Layers drawer. */
-    std::function<void()> onLayersRequested;
-    juce::Button& getLayersButton() { return layersButton; }
 
 private:
     struct IntervalRow
@@ -71,11 +79,13 @@ private:
     ScaleMode shownMode = ScaleMode::None;
 
     juce::Label sectionLabel;
-    juce::TextButton layersButton;
     juce::Label hintLabel;
     juce::Label statusLabel;
     std::array<IntervalRow, 5> rows;
     juce::Rectangle<int> cardBounds;
+    MidiGuidePanel* guides = nullptr;
+    juce::Rectangle<int> guidesCaptionBounds;
+    juce::Rectangle<int> guidesBounds;
 
     LocalisationWatcher languageWatcher{[this] { refreshLocalisedText(); }};
 

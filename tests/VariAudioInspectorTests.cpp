@@ -10,8 +10,10 @@
 #include "../Source/Domain/HarmonyUtils.h"
 #include "../Source/Domain/ScaleUtils.h"
 #include "TestAssert.h"
+#include <array>
 #include <cmath>
 #include <iostream>
+#include <utility>
 
 // Inspector sliders, double-click reset, Option zoom, drag-audition buffer
 // and the selection-aware pitch macro (docs/design.md 5.6). The editor scale
@@ -125,10 +127,12 @@ int main()
     {
         Fixture f;
         f.roll.beginInspectorEdit(Param::FlattenCurve);
+        // 0.3.0 (V1): the percent is the multiplier, so 75 % keeps 0.75 of
+        // the modulation (the old control called 75 the amount flattened).
         f.roll.setInspectorEditValue(75.0f);
         f.roll.endInspectorEdit();
         for (size_t i = 0; i < 3; ++i)
-            CHECK(near(f.note(i).getVibrato(), 0.25f));
+            CHECK(near(f.note(i).getVibrato(), 0.75f));
         CHECK(near(*f.roll.getInspectorValue(Param::FlattenCurve), 75.0f));
 
         f.roll.beginInspectorEdit(Param::PitchDrift);
@@ -150,6 +154,43 @@ int main()
             CHECK(near(f.note(i).getPitchDrift(), 1.0f));
             CHECK(near(f.note(i).getFormantShift(), 0.0f));
         }
+    }
+
+    // --- 0.3.0 (V1): modulation -500 % .. +500 %, model multiplier --------
+    {
+        Fixture f;
+        const std::array<std::pair<float, float>, 5> points{{
+            {-500.0f, -5.0f}, {-100.0f, -1.0f}, {0.0f, 0.0f},
+            {100.0f, 1.0f}, {500.0f, 5.0f}}};
+        for (const auto &point : points)
+        {
+            f.roll.beginInspectorEdit(Param::FlattenCurve);
+            f.roll.setInspectorEditValue(point.first);
+            f.roll.endInspectorEdit();
+            for (size_t i = 0; i < 3; ++i)
+                CHECK(near(f.note(i).getVibrato(), point.second));
+            CHECK(near(*f.roll.getInspectorValue(Param::FlattenCurve),
+                       point.first));
+        }
+        // Cinco gestos, cinco pasos de undo: vuelven al multiplicador inicial
+        // (1 = +100 %) y el redo los rehace.
+        for (int i = 0; i < 5; ++i)
+            f.history.undo();
+        for (size_t i = 0; i < 3; ++i)
+            CHECK(near(f.note(i).getVibrato(), 1.0f));
+        CHECK(near(*f.roll.getInspectorValue(Param::FlattenCurve), 100.0f));
+        for (int i = 0; i < 5; ++i)
+            f.history.redo();
+        for (size_t i = 0; i < 3; ++i)
+            CHECK(near(f.note(i).getVibrato(), 5.0f));
+
+        // Reapertura: el modelo guarda el multiplicador. Un proyecto anterior
+        // con vibrato 0,25 se lee como 25 % y su curva no cambia.
+        f.note(0).setVibrato(0.25f);
+        CHECK(near(*f.roll.getInspectorValue(Param::FlattenCurve), 0.25f * 100.0f));
+        CHECK(near(f.note(0).getVibrato(), 0.25f));
+        std::printf("V1 modulacion: -500/-100/0/+100/+500 % = -5/-1/0/+1/+5, "
+                    "undo/redo y reapertura OK\n");
     }
 
     // --- Volume goes through the gain-only action --------------------------

@@ -3,8 +3,10 @@
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 
 #include "HarmonyPanel.h"
+#include "MidiGuidePanel.h"
 #include "../Utils/UI/Theme.h"
 #include "Components/AppFont.h"
+#include "Workspace/DraggablePanel.h"
 
 namespace
 {
@@ -19,6 +21,10 @@ constexpr int kHintRowHeight = 20;
 constexpr int kStatusRowHeight = 20;
 constexpr int kLabelColumnWidth = 80;
 constexpr int kNumRows = 5;
+// 0.3.0 (V1): the guides block sits above the interval card. One caption line
+// and the gap that separates it from both the drawer top and the card.
+constexpr int kGuidesCaptionHeight = 18;
+constexpr int kGuidesGap = 6;
 
 constexpr int kPreferredHeight =
     kCardPadY * 2 + kInnerPadY * 2 + kSectionLabelHeight + kRowGap +
@@ -53,14 +59,6 @@ HarmonyPanel::HarmonyPanel()
     sectionLabel.setFont(AppFont::getBoldFont(17.5f));
     sectionLabel.setColour(juce::Label::textColourId, juce::Colour(0xFF9B9B9Bu));
     addAndMakeVisible(sectionLabel);
-
-    // V3 0.2.x (D-421): one click from the harmony card to the layers drawer.
-    styleButton(layersButton);
-    layersButton.onClick = [this] {
-        if (onLayersRequested)
-            onLayersRequested();
-    };
-    addAndMakeVisible(layersButton);
 
     hintLabel.setFont(AppFont::getFont(13.5f));
     hintLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
@@ -109,7 +107,6 @@ void HarmonyPanel::refreshProject()
 void HarmonyPanel::refreshLocalisedText()
 {
     sectionLabel.setText(TR("harmony.title"), juce::dontSendNotification);
-    layersButton.setButtonText(TR("harmony.open_layers"));
     hintLabel.setText(TR("harmony.hint"), juce::dontSendNotification);
     for (auto& row : rows)
     {
@@ -190,8 +187,49 @@ void HarmonyPanel::showStatus(const juce::String& text, bool isWarning)
     statusLabel.setText(text, juce::dontSendNotification);
 }
 
+void HarmonyPanel::setGuidesSection(MidiGuidePanel* section)
+{
+    if (guides == section)
+        return;
+    if (guides != nullptr)
+    {
+        guides->onRowCountChanged = nullptr;
+        removeChildComponent(guides);
+    }
+    guides = section;
+    if (guides != nullptr)
+    {
+        addAndMakeVisible(*guides);
+        // The block measures itself from its rows (one at least); the drawer
+        // re-lays it out when the count changes.
+        guides->onRowCountChanged = [this]
+        {
+            // The drawer caches the natural height at attach time; without
+            // this the guides would keep the height they had when empty (0).
+            if (auto* drawer = findParentComponentOfClass<DraggablePanel>())
+                drawer->refreshContentPreferredHeight();
+            resized();
+            repaint();
+        };
+    }
+    if (auto* drawer = findParentComponentOfClass<DraggablePanel>())
+        drawer->refreshContentPreferredHeight();
+    resized();
+    repaint();
+}
+
 void HarmonyPanel::paint(juce::Graphics& g)
 {
+    // 0.3.0 (V1): the guides caption, above their block. The card below keeps
+    // its own frame so the two blocks read as separate sections.
+    if (guides != nullptr)
+    {
+        g.setFont(AppFont::getBoldFont(11.0f));
+        g.setColour(APP_COLOR_TEXT_MUTED);
+        g.drawText(TR("layers.guides"), guidesCaptionBounds.withTrimmedLeft(2),
+                   juce::Justification::centredLeft, true);
+    }
+
     if (cardBounds.isEmpty())
         return;
 
@@ -205,16 +243,35 @@ void HarmonyPanel::paint(juce::Graphics& g)
 
 void HarmonyPanel::resized()
 {
-    auto card = getLocalBounds().reduced(kCardPadX, kCardPadY);
+    auto area = getLocalBounds();
+
+    // 0.3.0 (V1): the whole guides block goes on top. It asks for the height
+    // of its rows; when the drawer is shorter, the block keeps whatever the
+    // interval card leaves and its row list scrolls (LayerRowList).
+    guidesCaptionBounds = {};
+    guidesBounds = {};
+    if (guides != nullptr)
+    {
+        const int wanted = guides->getPreferredHeight();
+        const int available =
+            area.getHeight() - kPreferredHeight - kGuidesCaptionHeight -
+            kGuidesGap * 2;
+        const int guidesHeight = juce::jlimit(0, wanted, juce::jmax(0, available));
+
+        area.removeFromTop(kGuidesGap);
+        guidesCaptionBounds = area.removeFromTop(kGuidesCaptionHeight);
+        guidesBounds = area.removeFromTop(guidesHeight);
+        guides->setBounds(guidesBounds);
+        area.removeFromTop(kGuidesGap);
+    }
+
+    auto card = area.reduced(kCardPadX, kCardPadY);
     card.setHeight(juce::jmin(card.getHeight(),
                               kPreferredHeight - kCardPadY * 2));
     cardBounds = card;
 
     auto bounds = card.reduced(kInnerPadX, kInnerPadY);
     auto sectionRow = bounds.removeFromTop(kSectionLabelHeight);
-    const int layersButtonWidth = juce::jmin(78, sectionRow.getWidth() / 2);
-    layersButton.setBounds(sectionRow.removeFromRight(layersButtonWidth)
-                               .reduced(0, 2));
     sectionLabel.setBounds(sectionRow);
     bounds.removeFromTop(kRowGap);
 
@@ -238,5 +295,12 @@ void HarmonyPanel::resized()
 
 int HarmonyPanel::getPreferredHeight() const
 {
-    return kPreferredHeight;
+    // The guides block plus the interval card below it, so the drawer can
+    // scroll to every guide row without squeezing the card.
+    const int guidesHeight =
+        guides != nullptr ? guides->getPreferredHeight() : 0;
+    return kPreferredHeight +
+           (guides != nullptr ? kGuidesGap + kGuidesCaptionHeight +
+                                    kGuidesGap + guidesHeight
+                              : 0);
 }

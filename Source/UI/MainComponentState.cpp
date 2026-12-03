@@ -230,12 +230,14 @@ void MainComponent::constructInitialUiState() {
                          &variAudioInspector, 300);
   workspace.addRailPanel("engine", "engine.title", GuiIcon::Engine,
                          &enginePanel, 300);
-  // V6/D-407: ONE layers drawer - instances, guides and the single colour
-  // switch - instead of the two drawers of V5. The rail still draws the drawer
-  // header (title + close button), so the panel adds no second header.
-  layersPanel.setSections(&trackListPanel, &midiGuidePanel);
+  // V6/D-407: ONE layers drawer - instances and the single colour switch.
+  // 0.3.0 (V1): the MIDI-guides block moved to the Harmony drawer, whole and
+  // above its interval controls; the lateral layers access and the colour
+  // switch stay here.
+  layersPanel.setSections(&trackListPanel);
   workspace.addRailPanel("layers", "panel.layers", GuiIcon::Tracks,
                          &layersPanel, 300);
+  railHarmonyPanel.setGuidesSection(&midiGuidePanel);
   workspace.addRailPanel("harmony", "harmony.title", GuiIcon::Harmony,
                          &railHarmonyPanel, 300);
   // D-309: the engine drawer owns the block colours; while it is closed the
@@ -247,7 +249,9 @@ void MainComponent::constructInitialUiState() {
       pianoRoll.setEngineViewActive(visible);
     // D-311: the drawer list and the ghosts are rebuilt when the user opens
     // the guides panel, so an imported project shows them without extra work.
-    if (id == "layers" && visible)
+    // 0.3.0 (V1): the guides live in the Harmony drawer now; opening it syncs
+    // them too.
+    if ((id == "layers" || id == "harmony") && visible)
     {
       syncLiveMidiGuides();
       refreshMidiGuideUi();
@@ -269,8 +273,6 @@ void MainComponent::constructInitialUiState() {
   midiGuidePanel.onSelectionChanged = [this](int index)
   { setMidiGuideSelected(index); };
   railHarmonyPanel.getCurrentProject = [this] { return getProject(); };
-  railHarmonyPanel.onLayersRequested = [this]
-  { workspace.showPanel("layers", true); };
   railHarmonyPanel.onHarmonyRequested =
       [this](HarmonyUtils::Interval interval, bool up)
   { return pianoRoll.applyHarmonyInterval(interval, up); };

@@ -233,7 +233,10 @@ std::optional<float> PianoRollComponent::inspectorValueForTarget(
       return share ? *share * 100.0f : 0.0f;
     }
     case InspectorParam::FlattenCurve:
-      return juce::jlimit(0.0f, 100.0f, (1.0f - note.getVibrato()) * 100.0f);
+      // 0.3.0 (V1): the percent is the multiplier itself. +100 % is the
+      // original contour, 0 % flattens it, -100 % inverts it and +-500 % is
+      // 5x with the sign shown. The model keeps the same multiplier (D-225).
+      return juce::jlimit(-500.0f, 500.0f, note.getVibrato() * 100.0f);
     case InspectorParam::PitchDrift:
       return juce::jlimit(0.0f, 100.0f, (1.0f - note.getPitchDrift()) * 100.0f);
     case InspectorParam::Formant:
@@ -410,7 +413,8 @@ void PianoRollComponent::setInspectorEditValue(float value)
         break;
       }
       case InspectorParam::FlattenCurve:
-        note->setVibrato(1.0f - value / 100.0f);
+        // 0.3.0 (V1): percent/100 is the modulation multiplier.
+        note->setVibrato(value / 100.0f);
         break;
       case InspectorParam::PitchDrift:
         note->setPitchDrift(1.0f - value / 100.0f);

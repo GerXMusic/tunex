@@ -102,17 +102,16 @@ void testSinglePanelRowsEyesAndSwitch()
     LayersPanel panel;
     TrackListPanel instances;
     MidiGuidePanel guides;
-    panel.setSections(&instances, &guides);
+    // 0.3.0 (V1): el bloque de guias ya no cuelga de Capas; se prueba aparte
+    // (LayersV3Tests lo ancla a Armonia). Capas conserva instancias, ojos,
+    // scroll y el switch de color comun.
+    panel.setSections(&instances);
     panel.setSize(300, 720);
+    guides.setSize(280, 400);
 
-    // Un solo panel: las dos secciones cuelgan de el y el switch esta al pie.
-    // V8/D-410: GUIA arriba, instancias debajo; el switch, al pie de todo.
     CHECK(instances.getParentComponent() == &panel);
-    CHECK(guides.getParentComponent() == &panel);
+    CHECK(guides.getParentComponent() == nullptr);
     CHECK(!panel.getInstancesSectionBounds().isEmpty());
-    CHECK(!panel.getGuidesSectionBounds().isEmpty());
-    CHECK(panel.getGuidesSectionBounds().getBottom() <=
-          panel.getInstancesSectionBounds().getY());
     CHECK(panel.getSwitchRowBounds().getY() >
           panel.getInstancesSectionBounds().getBottom());
 
@@ -171,9 +170,10 @@ void testSinglePanelRowsEyesAndSwitch()
     CHECK(instances.getRows()[0].colour == lead.colour);
     CHECK(instances.getRows()[1].colour == harm.colour);
 
-    // Guias: mismas filas (nombre de pista) y ojo propio.
+    // Guias: mismas filas (nombre de pista) y ojo propio. El panel ya no las
+    // aloja (0.3.0/V1), asi que se comprueban sobre su propio tamano.
     guides.setRows(makeGuideRows(), 0);
-    panel.resized();
+    guides.resized();
     CHECK(guides.getRowCount() == 2);
     CHECK(guides.getRows()[0].label == "Lead");
     CHECK(guides.getRows()[1].label == "Harm 1");
@@ -220,61 +220,44 @@ void testSinglePanelRowsEyesAndSwitch()
     std::printf("single panel: 2 secciones, filas de pista, ojo y un switch\n");
 }
 
-// V8/D-410: las dos secciones se miden por sus filas. Con seis guias y una
-// instancia, las guias no se comen el resto: cada una pide lo suyo y la lista
-// que no cabe hace scroll (LayerRowList) en vez de desaparecer.
-void testSectionsMeasureTheirRows()
+// 0.3.0 (V1): las guias salieron de Capas. La seccion de instancias se mide
+// por sus filas y la lista hace scroll cuando el cajon no las muestra todas;
+// el bloque de guias y su scroll viven ahora en Armonia (LayersV3Tests).
+void testInstancesMeasureTheirRows()
 {
     LayersPanel panel;
     TrackListPanel instances;
-    MidiGuidePanel guides;
-    panel.setSections(&instances, &guides);
+    panel.setSections(&instances);
     panel.setSize(320, 780);
 
-    auto lead = makeTrack("track:Lead", "Lead", kLeadColour);
-    instances.setTracks({lead}, lead.key);
-
-    std::vector<MidiGuidePanel::Row> rows;
+    std::vector<MainViewTrackEntry> tracks;
     for (int i = 0; i < 6; ++i)
     {
-        MidiGuidePanel::Row row;
-        row.label = "Guide " + juce::String(i + 1);
-        row.id = "reaper:{G" + juce::String(i) + "}";
-        row.host = true;
-        rows.push_back(row);
+        const auto key = "track:" + juce::String(i);
+        const auto name = "Track " + juce::String(i + 1);
+        tracks.push_back(makeTrack(key.toRawUTF8(), name.toRawUTF8(),
+                                   kLeadColour));
     }
-    guides.setRows(rows, 0);
+    instances.setTracks(tracks, tracks.front().key);
     panel.resized();
 
-    // Cada seccion mide sus filas (mismo contrato que las instancias).
-    CHECK(guides.getPreferredHeight() > 6 * LayerRowList::rowHeight);
+    // La seccion mide sus filas (mismo contrato de siempre).
     CHECK(instances.getPreferredHeight() ==
-          LayerRowList::rowHeight + 2 * LayerRowList::listInset);
+          6 * LayerRowList::rowHeight + 2 * LayerRowList::listInset);
 
-    const auto guidesBox = panel.getGuidesSectionBounds();
-    const auto instancesBox = panel.getInstancesSectionBounds();
-    CHECK(guidesBox.getBottom() <= instancesBox.getY());
-    // Las guias tienen sus seis filas; las instancias, su fila. Ninguna se come
-    // el resto del cajon.
-    CHECK(guidesBox.getHeight() >= 6 * LayerRowList::rowHeight);
-    CHECK(instancesBox.getHeight() >=
-          LayerRowList::rowHeight + 2 * LayerRowList::listInset);
-    CHECK(guidesBox.getHeight() < panel.getHeight() - instancesBox.getHeight() -
-                                      panel.getSwitchRowBounds().getHeight());
+    const auto box = panel.getInstancesSectionBounds();
+    CHECK(box.getHeight() >= 6 * LayerRowList::rowHeight);
+    CHECK(box.getBottom() <= panel.getSwitchRowBounds().getY());
 
-    // Con el cajon corto ninguna desaparece y la lista de guias hace scroll.
-    panel.setSize(320, 380);
+    // Con el cajon corto la seccion se recorta y la lista hace scroll.
+    panel.setSize(320, 200);
     panel.resized();
-    const auto shortGuides = panel.getGuidesSectionBounds();
-    const auto shortInstances = panel.getInstancesSectionBounds();
-    CHECK(shortGuides.getHeight() >=
-          LayerRowList::rowHeight + 2 * LayerRowList::listInset);
-    CHECK(shortInstances.getHeight() >=
-          LayerRowList::rowHeight + 2 * LayerRowList::listInset);
-    CHECK(shortGuides.getBottom() <= shortInstances.getY());
-    CHECK(shortGuides.getHeight() < guides.getPreferredHeight());
+    const auto shortBox = panel.getInstancesSectionBounds();
+    CHECK(shortBox.getHeight() > 0);
+    CHECK(shortBox.getHeight() < instances.getPreferredHeight());
+    CHECK(shortBox.getBottom() <= panel.getSwitchRowBounds().getY());
 
-    std::printf("sections: cada una mide sus filas, corto = scroll\n");
+    std::printf("capas: seccion de instancias por filas, corto = scroll\n");
 }
 
 // V8/D-410 (B.3): las filas de guias salen en orden de pista del DAW, arriba
@@ -361,7 +344,7 @@ int main()
     juce::ScopedJuceInitialiser_GUI gui;
     Localization::getInstance().setLanguage("en");
     testSinglePanelRowsEyesAndSwitch();
-    testSectionsMeasureTheirRows();
+    testInstancesMeasureTheirRows();
     testGuideRowsFollowDawTrackOrder();
     testSwitchReachesBothSectionsInTheEditor();
 

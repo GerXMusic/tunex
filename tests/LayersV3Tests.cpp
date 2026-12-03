@@ -9,6 +9,9 @@
 //   - Con 20 filas y poca altura el scroll llega al final y no salta al
 //     republicar ni al cambiar la seleccion.
 //   - El boton de Armonia abre Capas (callback), sin tocar el proyecto.
+//     0.3.0 (V1): ese boton desaparece; el bloque de guias pasa ENTERO a la
+//     parte superior de Armonia, encima de los controles por intervalos, y
+//     sigue habiendo acceso lateral a Capas.
 
 #include "../Source/App/Interfaces/IMainView.h"
 #include "../Source/UI/HarmonyPanel.h"
@@ -160,14 +163,62 @@ void twentyRowsScrollToTheEndWithoutJumping() {
   CHECK(list.getRowBounds(0).getY() >= 0);
 }
 
-void harmonyOpensLayers() {
+void harmonyHostsTheGuidesAboveTheIntervals() {
   HarmonyPanel harmony;
-  harmony.setSize(260, 220);
-  int opens = 0;
-  harmony.onLayersRequested = [&] { ++opens; };
-  harmony.getLayersButton().triggerClick();
-  juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
-  CHECK(opens == 1);
+  MidiGuidePanel guides;
+  harmony.setGuidesSection(&guides);
+  harmony.setSize(280, 760);
+
+  // 0.3.0 (V1): el bloque entero de guias cuelga de Armonia, por encima de la
+  // tarjeta de intervalos.
+  CHECK(guides.getParentComponent() == &harmony);
+  CHECK(harmony.getGuidesSection() == &guides);
+  CHECK(!harmony.getGuidesBounds().isEmpty());
+  CHECK(!harmony.getIntervalsCardBounds().isEmpty());
+  CHECK(harmony.getGuidesBounds().getBottom() <=
+        harmony.getIntervalsCardBounds().getY());
+
+  // Sin boton "Capas": el acceso lateral sigue en el rail.
+  bool layersButtonFound = false;
+  for (auto *child : harmony.getChildren()) {
+    if (auto *button = dynamic_cast<juce::Button *>(child)) {
+      if (button->getButtonText() == TR("harmony.open_layers"))
+        layersButtonFound = true;
+    }
+  }
+  CHECK(!layersButtonFound);
+
+  // Las guias conservan Importar, Quitar, Aplicar y Mostrar/Ocultar: el bloque
+  // es el mismo MidiGuidePanel de 0.2.4, solo cambia de padre.
+
+  // Con seis filas y poca altura se llega a todas: la lista hace scroll y el
+  // cajon puede mostrar el bloque completo.
+  std::vector<MidiGuidePanel::Row> many;
+  for (int i = 0; i < 6; ++i) {
+    MidiGuidePanel::Row row;
+    row.label = "Guide " + juce::String(i + 1);
+    row.id = "reaper:{G" + juce::String(i) + "}";
+    row.host = true;
+    many.push_back(row);
+  }
+  guides.setRows(many, 0);
+  // El cajon da al contenido su altura natural (mayor que la ventana si hace
+  // falta) y el viewport hace scroll: con la altura preferida se ven las seis.
+  harmony.setSize(280, harmony.getPreferredHeight());
+  harmony.resized();
+  CHECK(guides.getPreferredHeight() > 6 * LayerRowList::rowHeight);
+  CHECK(guides.getListBounds().getHeight() >= 6 * LayerRowList::rowHeight);
+
+  // Con menos altura que el contenido natural el bloque se recorta y la lista
+  // conserva su scroll; la tarjeta de intervalos sigue por debajo.
+  harmony.setSize(280, 520);
+  harmony.resized();
+  CHECK(!harmony.getGuidesBounds().isEmpty());
+  CHECK(harmony.getGuidesBounds().getHeight() < guides.getPreferredHeight());
+  CHECK(harmony.getGuidesBounds().getBottom() <=
+        harmony.getIntervalsCardBounds().getY());
+
+  std::printf("armonia: guias encima de intervalos, scroll y sin boton Capas\n");
 }
 
 void pinnedLayerStateIsExplicit() {
@@ -218,7 +269,7 @@ int main() {
   panelShowsPinsAndKeepsTheActiveEyeInert();
   guideEyesSurviveRepublish();
   twentyRowsScrollToTheEndWithoutJumping();
-  harmonyOpensLayers();
+  harmonyHostsTheGuidesAboveTheIntervals();
   pinnedLayerStateIsExplicit();
   pitchViewIsSharedAcrossLayers();
 
