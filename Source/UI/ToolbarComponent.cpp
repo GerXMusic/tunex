@@ -55,6 +55,18 @@ void ToolbarComponent::ToolIconButton::refreshTooltip()
         setTooltip(TR(toolLabelKey(tool)));
 }
 
+void ToolbarComponent::ToolIconButton::mouseEnter(const juce::MouseEvent&)
+{
+    if (onHover)
+        onHover();
+}
+
+void ToolbarComponent::ToolIconButton::mouseExit(const juce::MouseEvent&)
+{
+    // The submenu is a popup with its own window; leaving the button for it
+    // must not cancel a selection that is already on screen.
+}
+
 void ToolbarComponent::ToolIconButton::paintButton(juce::Graphics& g, bool over,
                                                    bool down)
 {
@@ -141,18 +153,22 @@ ToolbarComponent::ToolbarComponent()
     pitchDrawingModeButton.addListener(this);
     timingModeButton.addListener(this);
 
-    // Melodyne tool row.
-    const EditorTool tools[] = {EditorTool::Main, EditorTool::Pitch,
-                                EditorTool::Formant, EditorTool::Amplitude,
-                                EditorTool::Timing, EditorTool::Separation};
+    // Melodyne tool row. 0.3.0 (V2): six GROUPS, shared with the floating
+    // menu; the ones with variants open them on hover.
+    const auto& groups = editorToolGroups();
     for (size_t i = 0; i < toolButtons.size(); ++i)
     {
-        toolButtons[i] = std::make_unique<ToolIconButton>(tools[i], iconForTool(tools[i]));
-        toolButtons[i]->setEnabled(!isAdvancedOnlyTool(tools[i]));
-        toolButtons[i]->onClick = [this, tool = tools[i]] {
-            setActiveTool(tool);
-            if (onToolSelected)
-                onToolSelected(tool);
+        const auto groupTool = groups[i].tool;
+        toolButtons[i] =
+            std::make_unique<ToolIconButton>(groupTool, iconForTool(groupTool));
+        toolButtons[i]->setEnabled(isToolAvailable(groupTool));
+        toolButtons[i]->onClick = [this, groupTool]
+        { activateTool(groupTool); };
+        const int groupIndex = static_cast<int>(i);
+        toolButtons[i]->onHover = [this, groupIndex]
+        {
+            if (toolGroupHasSubmenu(groupIndex))
+                showToolGroupSubmenu(groupIndex);
         };
         addAndMakeVisible(*toolButtons[i]);
     }
@@ -462,9 +478,91 @@ void ToolbarComponent::updateModeButtonStates()
 
 void ToolbarComponent::updateToolButtonStates()
 {
-    for (auto& button : toolButtons)
-        if (button)
-            button->setActiveState(button->getTool() == activeTool);
+    const int activeGroup = toolGroupIndexOf(activeTool);
+    for (int i = 0; i < static_cast<int>(toolButtons.size()); ++i)
+        if (toolButtons[static_cast<size_t>(i)])
+            toolButtons[static_cast<size_t>(i)]->setActiveState(i == activeGroup);
+}
+
+juce::Rectangle<int> ToolbarComponent::getToolButtonBounds(int groupIndex) const
+{
+    if (groupIndex < 0 || groupIndex >= static_cast<int>(toolButtons.size()) ||
+        toolButtons[static_cast<size_t>(groupIndex)] == nullptr)
+        return {};
+    return toolButtons[static_cast<size_t>(groupIndex)]->getBounds();
+}
+
+bool ToolbarComponent::toolGroupHasSubmenu(int groupIndex) const
+{
+    const auto& groups = editorToolGroups();
+    return groupIndex >= 0 && groupIndex < static_cast<int>(groups.size()) &&
+           groups[static_cast<size_t>(groupIndex)].submenuCount > 0;
+}
+
+juce::StringArray ToolbarComponent::getToolGroupSubmenuLabels(int groupIndex) const
+{
+    juce::StringArray labels;
+    const auto& groups = editorToolGroups();
+    if (!toolGroupHasSubmenu(groupIndex))
+        return labels;
+    const auto& group = groups[static_cast<size_t>(groupIndex)];
+    for (int i = 0; i < group.submenuCount; ++i)
+        labels.add(TR(toolLabelKey(group.submenu[static_cast<size_t>(i)])));
+    return labels;
+}
+
+bool ToolbarComponent::isToolButtonEnabled(int groupIndex) const
+{
+    if (groupIndex < 0 || groupIndex >= static_cast<int>(toolButtons.size()) ||
+        toolButtons[static_cast<size_t>(groupIndex)] == nullptr)
+        return false;
+    return toolButtons[static_cast<size_t>(groupIndex)]->isEnabled();
+}
+
+bool ToolbarComponent::isToolGroupActive(int groupIndex) const
+{
+    return toolGroupIndexOf(activeTool) == groupIndex;
+}
+
+void ToolbarComponent::activateTool(EditorTool tool)
+{
+    if (!isToolAvailable(tool))
+        return;
+    setActiveTool(tool);
+    if (onToolSelected)
+        onToolSelected(tool);
+}
+
+void ToolbarComponent::showToolGroupSubmenu(int groupIndex)
+{
+    const auto& groups = editorToolGroups();
+    if (!toolGroupHasSubmenu(groupIndex))
+        return;
+    const auto& group = groups[static_cast<size_t>(groupIndex)];
+
+    juce::PopupMenu menu;
+    for (int i = 0; i < group.submenuCount; ++i)
+    {
+        const auto subTool = group.submenu[static_cast<size_t>(i)];
+        juce::PopupMenu::Item item(TR(toolLabelKey(subTool)));
+        item.itemID = static_cast<int>(subTool) + 100;
+        item.isEnabled = isToolAvailable(subTool);
+        item.isTicked = activeTool == subTool;
+        menu.addItem(std::move(item));
+    }
+
+    auto* button = toolButtons[static_cast<size_t>(groupIndex)].get();
+    juce::Component::SafePointer<ToolbarComponent> safeThis(this);
+    menu.showMenuAsync(
+        juce::PopupMenu::Options()
+            .withTargetComponent(button)
+            .withPreferredPopupDirection(juce::PopupMenu::Options::PopupDirection::downwards),
+        [safeThis](int result)
+        {
+            if (safeThis == nullptr || result <= 100)
+                return;
+            safeThis->activateTool(static_cast<EditorTool>(result - 100));
+        });
 }
 
 void ToolbarComponent::setBypassState(bool active)
@@ -756,8 +854,7 @@ void ToolbarComponent::setToolGroupEnabled(bool enabled)
     timingModeButton.setEnabled(enabled);
     for (auto& button : toolButtons)
         if (button)
-            button->setEnabled(enabled &&
-                              !isAdvancedOnlyTool(button->getTool()));
+            button->setEnabled(enabled && isToolAvailable(button->getTool()));
     scaleButton.setEnabled(enabled);
     gridButton.setEnabled(enabled);
 }
@@ -786,8 +883,10 @@ void ToolbarComponent::setEditMode(EditMode mode)
     timingModeButton.setToggleState(mode == EditMode::Timing,
                                     juce::dontSendNotification);
     // Keep the visible Melodyne row in step with shortcut / menu changes.
+    // 0.3.0 (V2): the node curve is its own group; Pitch moves the body and
+    // stays in Select.
     const EditorTool mapped = mode == EditMode::Split          ? EditorTool::Separation
-                              : mode == EditMode::PitchDrawing ? EditorTool::Pitch
+                              : mode == EditMode::PitchDrawing ? EditorTool::CurveNodes
                               : mode == EditMode::Timing       ? EditorTool::Timing
                                                                : EditorTool::Main;
     if (!isAdvancedOnlyTool(activeTool) || uiMode != EditorUiMode::Advanced)

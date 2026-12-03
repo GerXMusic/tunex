@@ -4,6 +4,7 @@
 #pragma once
 
 #include "../../JuceHeader.h"
+#include "../GuiTypes.h"
 
 class MainComponent;
 
@@ -22,6 +23,9 @@ public:
 
 private:
   MainComponent &owner;
+
+  // 0.3.0 (V2): the tick of F1..F6 follows the active tool's group.
+  EditorTool toolGroupOfActive() const;
 
   JUCE_DECLARE_NON_COPYABLE(CommandController)
 };

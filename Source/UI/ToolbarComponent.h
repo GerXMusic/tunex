@@ -74,6 +74,10 @@ public:
         void setActiveState(bool shouldBeActive) { active = shouldBeActive; repaint(); }
         EditorTool getTool() const { return tool; }
         void refreshTooltip();
+        void mouseEnter(const juce::MouseEvent& e) override;
+        void mouseExit(const juce::MouseEvent& e) override;
+        // 0.3.0 (V2): hovering a group with variants opens its submenu.
+        std::function<void()> onHover;
 
     private:
         EditorTool tool;
@@ -123,6 +127,19 @@ public:
     void setEngineSummary(const juce::String& text);
     void setActiveTool(EditorTool tool);
     EditorTool getActiveTool() const { return activeTool; }
+
+    // 0.3.0 (V2): the same six-group catalog as the floating menu. The group
+    // button carries its own tool; its variants open on hover (top bar) or in
+    // the second row of the floating card.
+    juce::Rectangle<int> getToolButtonBounds(int groupIndex) const;
+    bool toolGroupHasSubmenu(int groupIndex) const;
+    juce::StringArray getToolGroupSubmenuLabels(int groupIndex) const;
+    /** Shows the variants of a group as a popup under its button. */
+    void showToolGroupSubmenu(int groupIndex);
+    /** Shared selection path used by the button, the submenu and the tests. */
+    void activateTool(EditorTool tool);
+    bool isToolButtonEnabled(int groupIndex) const;
+    bool isToolGroupActive(int groupIndex) const;
 
     // Plugin mode
     void setPluginMode(bool isPlugin);

@@ -132,6 +132,27 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
     return;
   }
 
+  // 0.3.0 (V2): Mano and Lupa are view tools. They run before any note handler
+  // and never touch the selection, the history or the notes.
+  if (isCanvasPoint(e) && e.mods.isLeftButtonDown())
+  {
+    if (currentEditorTool == EditorTool::Pan)
+    {
+      viewPanActive = true;
+      viewPanLastPosition = e.position;
+      setMouseCursor(juce::MouseCursor::DraggingHandCursor);
+      return;
+    }
+    if (currentEditorTool == EditorTool::Zoom)
+    {
+      modifierZoomDragActive = true;
+      modifierZoomVerticalOnly = false;
+      modifierZoomLastPosition = e.position;
+      setMouseCursor(juce::MouseCursor::CrosshairCursor);
+      return;
+    }
+  }
+
   // Cmd-click on a segment toggles its selection (VariAudio); zoom-drag
   // stays available from empty canvas.
   const bool cmdClickOnSegment =
@@ -298,7 +319,7 @@ void PianoRollComponent::showCanvasMenuAt(juce::Point<int> screenPoint, Note* no
   state.showAdvancedTools = editorUiMode == EditorUiMode::Advanced;
   state.canUndo = undoManager && undoManager->canUndo() && bool(onUndoRequested);
   state.canRedo = undoManager && undoManager->canRedo() && bool(onRedoRequested);
-  state.activeToolIndex = static_cast<int>(currentEditorTool);
+  state.activeTool = static_cast<int>(currentEditorTool);
 
   if (note != nullptr)
   {
@@ -411,7 +432,7 @@ void PianoRollComponent::showCanvasMenuAt(juce::Point<int> screenPoint, Note* no
 
 void PianoRollComponent::applyCanvasMenuChoice(int choice)
 {
-  if (choice >= 20 && choice <= 25)
+  if (choice >= 20 && choice <= 20 + 12)
   {
     const auto tool = static_cast<EditorTool>(choice - 20);
     if (onEditorToolRequested)
@@ -419,10 +440,7 @@ void PianoRollComponent::applyCanvasMenuChoice(int choice)
       onEditorToolRequested(tool);
       return;
     }
-    const EditMode mode = tool == EditorTool::Pitch        ? EditMode::PitchDrawing
-                          : tool == EditorTool::Separation ? EditMode::Split
-                          : tool == EditorTool::Timing     ? EditMode::Timing
-                                                           : EditMode::Select;
+    const EditMode mode = editModeForTool(tool);
     if (onEditModeRequested)
       onEditModeRequested(mode);
     else

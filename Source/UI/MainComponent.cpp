@@ -1966,6 +1966,21 @@ void MainComponent::setEditMode(EditMode mode)
     commandManager->commandStatusChanged();
 }
 
+void MainComponent::selectEditorTool(EditorTool tool)
+{
+  // 0.3.0 (V2): one path for the top bar, the floating menu and the F1..F6
+  // commands, so both bars always show the same active group.
+  if (!isToolAvailable(tool))
+    return;
+  if (isAdvancedOnlyTool(tool) && editorUiMode != EditorUiMode::Advanced)
+    return;
+  // Order matters: setEditMode() keeps the row in step with the canvas, then
+  // the exact tool wins so a variant (Mano, Lupa, Separacion...) survives.
+  setEditMode(editModeForTool(tool));
+  toolbar.setActiveTool(tool);
+  pianoRollView.setCurrentTool(tool);
+}
+
 void MainComponent::setToolGroupEnabled(bool enabled)
 {
   toolGroupEnabled = enabled;

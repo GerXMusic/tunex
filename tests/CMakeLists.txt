@@ -503,6 +503,13 @@ target_link_libraries(BypassUiTests PRIVATE pitchnet_ui)
 target_compile_features(BypassUiTests PRIVATE cxx_std_17)
 add_test(NAME BypassUiTests COMMAND BypassUiTests)
 
+# 0.3.0 (V2): catalogo de herramientas compartido por la barra superior y la
+# tarjeta flotante, submenu al pasar el raton y Mano/Lupa sin editar.
+add_executable(ToolCatalogTests ToolCatalogTests.cpp)
+target_link_libraries(ToolCatalogTests PRIVATE pitchnet_ui)
+target_compile_features(ToolCatalogTests PRIVATE cxx_std_17)
+add_test(NAME ToolCatalogTests COMMAND ToolCatalogTests)
+
 add_executable(OnnxRuntimeAvailabilityTests OnnxRuntimeAvailabilityTests.cpp)
 target_link_libraries(OnnxRuntimeAvailabilityTests PRIVATE pitchnet_ui)
 target_compile_features(OnnxRuntimeAvailabilityTests PRIVATE cxx_std_17)

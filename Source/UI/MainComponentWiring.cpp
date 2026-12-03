@@ -219,35 +219,9 @@ void MainComponent::constructWireCallbacks() {
   toolbar.onEditModeChanged = [this](EditMode mode)
   { setEditMode(mode); };
   pianoRollView.onToolSelected = [this](EditorTool tool)
-  {
-    toolbar.setActiveTool(tool);
-    if (isAdvancedOnlyTool(tool) && editorUiMode != EditorUiMode::Advanced)
-    {
-      // Basic does not expose these tools; keep the canvas on Main.
-      setEditMode(EditMode::Select);
-      return;
-    }
-    switch (tool)
-    {
-    case EditorTool::Pitch:      setEditMode(EditMode::PitchDrawing); break;
-    case EditorTool::Separation: setEditMode(EditMode::Split); break;
-    case EditorTool::Timing:     setEditMode(EditMode::Timing); break;
-    default:                     setEditMode(EditMode::Select); break;
-    }
-  };
+  { selectEditorTool(tool); };
   toolbar.onToolSelected = [this](EditorTool tool)
-  {
-    if (isAdvancedOnlyTool(tool) && editorUiMode != EditorUiMode::Advanced)
-      return;
-    switch (tool)
-    {
-    case EditorTool::Pitch:      setEditMode(EditMode::PitchDrawing); break;
-    case EditorTool::Separation: setEditMode(EditMode::Split); break;
-    case EditorTool::Timing:     setEditMode(EditMode::Timing); break;
-    default:                     setEditMode(EditMode::Select); break;
-    }
-    pianoRollView.setCurrentTool(tool);
-  };
+  { selectEditorTool(tool); };
   toolbar.onUiModeChanged = [this](EditorUiMode mode)
   { setEditorUiMode(mode); };
   toolbar.onScaleRootSelected = [this](int root)

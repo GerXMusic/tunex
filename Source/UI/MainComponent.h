@@ -610,6 +610,8 @@ private:
   void afterHistoryChange(bool requiresResynthesis);
   void setEditMode(EditMode mode);
   void setToolGroupEnabled(bool enabled);
+  /** 0.3.0 (V2): applies a catalog tool (top bar, floating menu, shortcuts). */
+  void selectEditorTool(EditorTool tool);
 
   std::unique_ptr<EditorController> ownedEditorController;
   EditorController *editorController = nullptr;

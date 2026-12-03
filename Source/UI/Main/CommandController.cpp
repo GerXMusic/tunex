@@ -10,6 +10,11 @@
 #include "../Commands.h"
 #include "../../Utils/Core/Localization.h"
 
+EditorTool CommandController::toolGroupOfActive() const
+{
+  return groupToolOf(owner.pianoRoll.getCurrentEditorTool());
+}
+
 void CommandController::getAllCommands(juce::Array<juce::CommandID> &commands)
 {
   // Register all application commands that MainComponent handles
@@ -217,16 +222,18 @@ void CommandController::getCommandInfo(juce::CommandID commandID,
     result.setActive(project != nullptr);
     break;
 
-  // Editing tools, Melodyne order. F1..F6 are Melodyne's defaults; F3 and F4
-  // stay reserved for the Formant and Amplitude tools until their engine
-  // exists, so the commands are visible but inactive (D-279).
+  // Editing tools, Melodyne order. F1..F6 map to the six groups (Mouse,
+  // Pitch, Formant, Amplitude, Time, Separation). 0.3.0 (V2): the tick follows
+  // the ACTIVE tool's group, so a variant (Mano, Lupa, Modulation, Tilt,
+  // Separation with space) keeps its group ticked. Formant and Amplitude stay
+  // inactive until V3 connects their gesture; Pencil never activates.
   case CommandIDs::activateMainTool:
     result.setInfo(TR("command.main_tool"), TR("command.main_tool.desp"),
                    TR("category.edit_mode"), 0);
     result.addDefaultKeypress(juce::KeyPress::F1Key,
                               juce::ModifierKeys::noModifiers);
     result.setActive(project != nullptr && owner.toolGroupEnabled);
-    result.setTicked(owner.pianoRoll.getEditMode() == EditMode::Select);
+    result.setTicked(toolGroupOfActive() == EditorTool::Main);
     break;
 
   case CommandIDs::activatePitchTool:
@@ -235,7 +242,7 @@ void CommandController::getCommandInfo(juce::CommandID commandID,
     result.addDefaultKeypress(juce::KeyPress::F2Key,
                               juce::ModifierKeys::noModifiers);
     result.setActive(project != nullptr && owner.toolGroupEnabled);
-    result.setTicked(owner.pianoRoll.getEditMode() == EditMode::PitchDrawing);
+    result.setTicked(toolGroupOfActive() == EditorTool::Pitch);
     break;
 
   case CommandIDs::activateFormantTool:
@@ -261,7 +268,7 @@ void CommandController::getCommandInfo(juce::CommandID commandID,
     result.addDefaultKeypress(juce::KeyPress::F5Key,
                               juce::ModifierKeys::noModifiers);
     result.setActive(project != nullptr && owner.toolGroupEnabled);
-    result.setTicked(owner.pianoRoll.getEditMode() == EditMode::Timing);
+    result.setTicked(toolGroupOfActive() == EditorTool::Timing);
     break;
 
   case CommandIDs::activateSeparationTool:
@@ -270,7 +277,7 @@ void CommandController::getCommandInfo(juce::CommandID commandID,
     result.addDefaultKeypress(juce::KeyPress::F6Key,
                               juce::ModifierKeys::noModifiers);
     result.setActive(project != nullptr && owner.toolGroupEnabled);
-    result.setTicked(owner.pianoRoll.getEditMode() == EditMode::Split);
+    result.setTicked(toolGroupOfActive() == EditorTool::Timing);
     break;
 
   // Melodyne macros.
@@ -495,22 +502,22 @@ bool CommandController::perform(const juce::ApplicationCommandTarget::Invocation
   // Editing tools, Melodyne order.
   case CommandIDs::activateMainTool:
     if (owner.toolGroupEnabled)
-      owner.setEditMode(EditMode::Select);
+      owner.selectEditorTool(EditorTool::Main);
     return true;
 
   case CommandIDs::activatePitchTool:
     if (owner.toolGroupEnabled)
-      owner.setEditMode(EditMode::PitchDrawing);
+      owner.selectEditorTool(EditorTool::Pitch);
     return true;
 
   case CommandIDs::activateTimingTool:
     if (owner.toolGroupEnabled)
-      owner.setEditMode(EditMode::Timing);
+      owner.selectEditorTool(EditorTool::Timing);
     return true;
 
   case CommandIDs::activateSeparationTool:
     if (owner.toolGroupEnabled)
-      owner.setEditMode(EditMode::Split);
+      owner.selectEditorTool(EditorTool::Separation);
     return true;
 
   case CommandIDs::activateFormantTool:

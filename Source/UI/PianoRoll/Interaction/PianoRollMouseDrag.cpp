@@ -78,6 +78,14 @@ void PianoRollComponent::mouseDrag(const juce::MouseEvent &e)
     return;
   if (swallowGestureUntilMouseUp)
     return;
+  if (viewPanActive)
+  {
+    const auto delta = e.position - viewPanLastPosition;
+    viewPanLastPosition = e.position;
+    setScrollX(scrollX - delta.x);
+    setScrollY(scrollY - delta.y);
+    return;
+  }
   if (middlePanActive)
   {
     const auto delta = e.position - middlePanLastPosition;
@@ -172,6 +180,13 @@ void PianoRollComponent::mouseUp(const juce::MouseEvent &e)
   if (middleButtonScrubActive)
   {
     middleButtonScrubActive = false;
+    return;
+  }
+
+  if (viewPanActive)
+  {
+    viewPanActive = false;
+    updateMouseCursorForEditMode();
     return;
   }
 

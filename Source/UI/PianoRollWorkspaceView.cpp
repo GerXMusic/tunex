@@ -612,12 +612,7 @@ void PianoRollWorkspaceView::setCurrentTool(EditorTool tool)
 void PianoRollWorkspaceView::applyEditorTool(EditorTool tool)
 {
   setCurrentTool(tool);
-  const EditMode mode = tool == EditorTool::Formant || tool == EditorTool::Amplitude
-                            ? EditMode::Select
-                            : tool == EditorTool::Pitch      ? EditMode::PitchDrawing
-                            : tool == EditorTool::Separation ? EditMode::Split
-                            : tool == EditorTool::Timing     ? EditMode::Timing
-                                                             : EditMode::Select;
+  const EditMode mode = editModeForTool(tool);
   if (pianoRoll.onEditModeRequested)
     pianoRoll.onEditModeRequested(mode);
   else

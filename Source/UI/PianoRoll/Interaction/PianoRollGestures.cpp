@@ -446,6 +446,17 @@ bool PianoRollComponent::handleSmartControlClick(float worldX, float worldY,
 
 void PianoRollComponent::updateMouseCursorForEditMode()
 {
+  // 0.3.0 (V2): the view tools own the cursor.
+  if (currentEditorTool == EditorTool::Pan)
+  {
+    setMouseCursor(juce::MouseCursor::DraggingHandCursor);
+    return;
+  }
+  if (currentEditorTool == EditorTool::Zoom)
+  {
+    setMouseCursor(juce::MouseCursor::CrosshairCursor);
+    return;
+  }
   if (editMode == EditMode::Split)
   {
     setMouseCursor(juce::MouseCursor::NormalCursor);

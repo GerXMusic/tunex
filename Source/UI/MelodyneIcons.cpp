@@ -208,6 +208,91 @@ void drawGuiIcon(juce::Graphics& g, GuiIcon icon, juce::Rectangle<float> bounds,
                           .withCentre(at(0.50f, 0.50f)));
         break;
     }
+    case GuiIcon::PanTool:
+    {
+        // Four-way move glyph: a cross with an open hand's fingers implied by
+        // the arrowheads.
+        g.drawLine({ at(0.50f, 0.16f), at(0.50f, 0.84f) }, strokeWidth);
+        g.drawLine({ at(0.16f, 0.50f), at(0.84f, 0.50f) }, strokeWidth);
+        g.drawLine({ at(0.38f, 0.28f), at(0.50f, 0.16f) }, strokeWidth);
+        g.drawLine({ at(0.62f, 0.28f), at(0.50f, 0.16f) }, strokeWidth);
+        g.drawLine({ at(0.38f, 0.72f), at(0.50f, 0.84f) }, strokeWidth);
+        g.drawLine({ at(0.62f, 0.72f), at(0.50f, 0.84f) }, strokeWidth);
+        g.drawLine({ at(0.28f, 0.38f), at(0.16f, 0.50f) }, strokeWidth);
+        g.drawLine({ at(0.28f, 0.62f), at(0.16f, 0.50f) }, strokeWidth);
+        g.drawLine({ at(0.72f, 0.38f), at(0.84f, 0.50f) }, strokeWidth);
+        g.drawLine({ at(0.72f, 0.62f), at(0.84f, 0.50f) }, strokeWidth);
+        break;
+    }
+    case GuiIcon::ZoomTool:
+    {
+        g.drawEllipse(juce::Rectangle<float>(0.0f, 0.0f, 0.56f * w, 0.56f * h)
+                          .withCentre(at(0.44f, 0.44f)),
+                      strokeWidth);
+        g.drawLine({ at(0.66f, 0.68f), at(0.86f, 0.88f) }, strokeWidth * 1.4f);
+        g.drawLine({ at(0.26f, 0.44f), at(0.62f, 0.44f) }, strokeWidth);
+        g.drawLine({ at(0.44f, 0.26f), at(0.44f, 0.62f) }, strokeWidth);
+        break;
+    }
+    case GuiIcon::CurveNodesTool:
+    {
+        // The node editor: a polyline with its draggable points.
+        juce::Path p;
+        p.startNewSubPath(at(0.12f, 0.72f));
+        p.lineTo(at(0.38f, 0.34f));
+        p.lineTo(at(0.62f, 0.58f));
+        p.lineTo(at(0.88f, 0.22f));
+        g.strokePath(p, juce::PathStrokeType(strokeWidth));
+        const juce::Point<float> nodes[] = {at(0.12f, 0.72f), at(0.38f, 0.34f),
+                                            at(0.62f, 0.58f), at(0.88f, 0.22f)};
+        for (const auto &node : nodes)
+            g.fillEllipse(juce::Rectangle<float>(0.0f, 0.0f, 0.16f * w, 0.16f * w)
+                              .withCentre(node));
+        break;
+    }
+    case GuiIcon::PencilTool:
+    {
+        juce::Path body;
+        body.startNewSubPath(at(0.22f, 0.78f));
+        body.lineTo(at(0.30f, 0.60f));
+        body.lineTo(at(0.72f, 0.18f));
+        body.lineTo(at(0.86f, 0.32f));
+        body.lineTo(at(0.44f, 0.74f));
+        body.closeSubPath();
+        g.strokePath(body, juce::PathStrokeType(strokeWidth));
+        g.drawLine({ at(0.30f, 0.60f), at(0.44f, 0.74f) }, strokeWidth);
+        break;
+    }
+    case GuiIcon::PitchModulationTool:
+    {
+        juce::Path p;
+        p.startNewSubPath(at(0.10f, 0.50f));
+        p.cubicTo(at(0.22f, 0.14f), at(0.34f, 0.14f), at(0.46f, 0.50f));
+        p.cubicTo(at(0.58f, 0.86f), at(0.70f, 0.86f), at(0.82f, 0.50f));
+        p.lineTo(at(0.92f, 0.50f));
+        g.strokePath(p, juce::PathStrokeType(strokeWidth,
+                                             juce::PathStrokeType::curved,
+                                             juce::PathStrokeType::rounded));
+        break;
+    }
+    case GuiIcon::PitchTiltTool:
+    {
+        g.drawLine({ at(0.16f, 0.74f), at(0.84f, 0.26f) }, strokeWidth);
+        g.fillEllipse(juce::Rectangle<float>(0.0f, 0.0f, 0.14f * w, 0.14f * w)
+                          .withCentre(at(0.16f, 0.74f)));
+        g.fillEllipse(juce::Rectangle<float>(0.0f, 0.0f, 0.14f * w, 0.14f * w)
+                          .withCentre(at(0.84f, 0.26f)));
+        break;
+    }
+    case GuiIcon::SeparationSpaceTool:
+    {
+        // Two halves with a gap: the removed span in the middle.
+        g.drawLine({ at(0.20f, 0.18f), at(0.20f, 0.82f) }, strokeWidth);
+        g.drawLine({ at(0.80f, 0.18f), at(0.80f, 0.82f) }, strokeWidth);
+        g.drawLine({ at(0.38f, 0.50f), at(0.46f, 0.50f) }, strokeWidth);
+        g.drawLine({ at(0.54f, 0.50f), at(0.62f, 0.50f) }, strokeWidth);
+        break;
+    }
     case GuiIcon::Menu:
     {
         for (int i = 0; i < 3; ++i)

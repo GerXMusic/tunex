@@ -2,6 +2,7 @@
 
 #include "../../Models/Project.h"
 #include "../../Utils/Core/Constants.h"
+#include "../GuiTypes.h"
 
 #include <optional>
 
@@ -13,6 +14,23 @@ enum class EditMode
   PitchDrawing = 3,
   Timing = 4
 };
+
+/** 0.3.0 (V2): the canvas mode each catalog tool switches to.
+ *
+ * Mano and Lupa keep the canvas in Select (their gesture is view-only and is
+ * handled before the interaction handlers); the node curve reuses the pitch
+ * drawing editor; Separation is the split tool and Time the timing one.
+ */
+inline EditMode editModeForTool(EditorTool tool)
+{
+  switch (tool)
+  {
+  case EditorTool::CurveNodes: return EditMode::PitchDrawing;
+  case EditorTool::Separation: return EditMode::Split;
+  case EditorTool::Timing:     return EditMode::Timing;
+  default:                     return EditMode::Select;
+  }
+}
 
 struct PianoRollViewState
 {

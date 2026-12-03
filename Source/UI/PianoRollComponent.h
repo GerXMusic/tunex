@@ -125,6 +125,7 @@ public:
   // tools appear in the unified context menu.
   void setEditorUiMode(EditorUiMode mode) { editorUiMode = mode; }
   void setCurrentEditorTool(EditorTool tool) { currentEditorTool = tool; }
+  EditorTool getCurrentEditorTool() const { return currentEditorTool; }
 
   // Glue a selected note with its contiguous neighbour (VariAudio
   // smart-control glue, moved from the note overlay to the inspector). It
@@ -977,6 +978,10 @@ private:
   // Boton central sobre el lienzo: herramienta de mano (pan mientras se mantiene).
   bool middlePanActive = false;
   juce::Point<float> middlePanLastPosition;
+  // 0.3.0 (V2): the Mano tool pans with the left button; view-only, so it never
+  // reaches selection, undo or the note handlers.
+  bool viewPanActive = false;
+  juce::Point<float> viewPanLastPosition;
   MainViewRegionPreviewList regionPreviews;
   bool trackViewMode = false;
   double regionPreviewsEndSeconds = 0.0;
