@@ -1,11 +1,13 @@
 #pragma once
 
 #include "PitchPopupMenu.h"
+#include "ToolIconStrip.h"
 #include "../GuiTypes.h"
 #include "../MelodyneIcons.h"
 #include "../../Utils/Core/Localization.h"
 #include "BinaryData.h"
 #include <array>
+#include <vector>
 
 namespace canvasPopupMenu
 {
@@ -50,56 +52,6 @@ public:
     }
 };
 
-class ToolButton final : public juce::Button
-{
-public:
-    explicit ToolButton(GuiIcon iconToUse) : juce::Button({}), icon(iconToUse) {}
-
-    void setActive(bool shouldBeActive)
-    {
-        if (active == shouldBeActive)
-            return;
-        active = shouldBeActive;
-        repaint();
-    }
-
-    void mouseEnter(const juce::MouseEvent&) override
-    {
-        if (onHover)
-            onHover();
-    }
-
-    std::function<void()> onHover;
-
-    void paintButton(juce::Graphics& g, bool over, bool down) override
-    {
-        g.setOpacity(isEnabled() ? 1.0f : 0.35f);
-        const auto slot = getLocalBounds().toFloat().reduced(2.0f);
-        if (active)
-        {
-            g.setColour(APP_COLOR_PRIMARY.withAlpha(0.20f));
-            g.fillEllipse(slot);
-            g.setColour(APP_COLOR_PRIMARY);
-            g.drawEllipse(slot, 1.2f);
-        }
-        else if (over || down)
-        {
-            g.setColour(APP_COLOR_RAIL_ACTIVE);
-            g.fillEllipse(slot);
-        }
-
-        drawGuiIcon(g, icon, getLocalBounds().toFloat().reduced(9.0f),
-                    active ? APP_COLOR_PRIMARY_GLOW
-                           : (over || down ? APP_COLOR_TEXT_PRIMARY
-                                           : APP_COLOR_RAIL_ICON),
-                    1.7f);
-    }
-
-private:
-    GuiIcon icon;
-    bool active = false;
-};
-
 class Content final : public juce::PopupMenu::CustomComponent
 {
 public:
@@ -118,47 +70,41 @@ public:
         : juce::PopupMenu::CustomComponent(false), choice(std::move(result)),
           state(newState)
     {
-        // 0.3.0 (V2): the same six groups the top bar draws. A group with
-        // variants shows them in the second row of this same card, so the
+        // 0.3.2 (V2): the same six groups the top bar draws, using the shared
+        // icon strip. The hovered group's entries (primary tool first, then
+        // its variants) occupy the second row of this same card, so the
         // pointer can move down into them without the card closing.
         const auto& groups = editorToolGroups();
         const int activeGroup = toolGroupIndexOf(
             state.activeTool >= 0 ? static_cast<EditorTool>(state.activeTool)
                                   : EditorTool::Main);
-        for (int i = 0; i < 6; ++i)
-        {
-            const auto& group = groups[static_cast<size_t>(i)];
-            toolButtons[static_cast<size_t>(i)] =
-                std::make_unique<ToolButton>(iconForTool(group.tool));
-            toolButtons[static_cast<size_t>(i)]->onClick = [this, i]
-            {
-                const auto& entry = editorToolGroups()[static_cast<size_t>(i)];
-                *choice = 20 + static_cast<int>(entry.tool);
-                triggerMenuItem();
-            };
-            toolButtons[static_cast<size_t>(i)]->onHover = [this, i]
-            { setOpenFlyout(i); };
-            toolButtons[static_cast<size_t>(i)]->setActive(i == activeGroup);
-            // The gesture has to exist before the entry looks usable.
-            toolButtons[static_cast<size_t>(i)]->setEnabled(
-                isToolAvailable(group.tool));
-            toolButtons[static_cast<size_t>(i)]->setVisible(
-                !isAdvancedOnlyTool(group.tool) || state.showAdvancedTools);
-            addAndMakeVisible(*toolButtons[static_cast<size_t>(i)]);
-        }
+        const EditorTool activeTool =
+            state.activeTool >= 0 ? static_cast<EditorTool>(state.activeTool)
+                                  : EditorTool::Main;
 
-        for (int i = 0; i < 3; ++i)
+        std::vector<EditorTool> groupTools;
+        groupTools.reserve(groups.size());
+        for (const auto& group : groups)
+            groupTools.push_back(group.tool);
+        toolGroupStrip.setTools(groupTools);
+        toolGroupStrip.setAdvancedVisible(state.showAdvancedTools);
+        toolGroupStrip.setActiveTool(activeTool);
+        toolGroupStrip.onToolSelected = [this](EditorTool tool)
         {
-            auto button = std::make_unique<juce::TextButton>();
-            button->setColour(juce::TextButton::buttonColourId,
-                              APP_COLOR_SURFACE_RAISED);
-            button->setColour(juce::TextButton::textColourOffId,
-                              APP_COLOR_TEXT_PRIMARY);
-            button->onClick = [this, i] { chooseFlyout(i); };
-            button->setVisible(false);
-            addChildComponent(*button);
-            flyoutButtons[static_cast<size_t>(i)] = std::move(button);
-        }
+            *choice = kEditorToolChoiceBase + static_cast<int>(tool);
+            triggerMenuItem();
+        };
+        toolGroupStrip.onToolHovered = [this](EditorTool tool)
+        { setOpenFlyout(toolGroupIndexOf(tool)); };
+        addAndMakeVisible(toolGroupStrip);
+
+        toolVariantStrip.setActiveTool(activeTool);
+        toolVariantStrip.onToolSelected = [this](EditorTool tool)
+        {
+            *choice = kEditorToolChoiceBase + static_cast<int>(tool);
+            triggerMenuItem();
+        };
+        addAndMakeVisible(toolVariantStrip);
 
         // Top card, Melodyne's order: the three macros first, then the note
         // commands and the history. Leveling stays visible but inactive
@@ -209,16 +155,22 @@ public:
                     2 * menuPadX);
         }
         menuWidth = juce::jmax(toolRowWidth() + 2 * toolPadX, widest);
-        // 0.3.0 (V2): the variants row must fit inside the same card too.
+        // 0.3.2 (V2): the variants row must fit inside the same card too.
+        int widestVariantRow = 0;
         for (const auto& group : editorToolGroups())
         {
             const int count = group.submenuCount;
             if (count <= 0)
                 continue;
-            const int flyoutWidth = count * flyoutButtonWidth +
-                                    (count - 1) * flyoutButtonGap;
-            menuWidth = juce::jmax(menuWidth, flyoutWidth + 2 * toolPadX);
+            widestVariantRow = juce::jmax(
+                widestVariantRow,
+                count * variantButtonSize +
+                    juce::jmax(0, count - 1) * variantButtonGap);
         }
+        menuWidth = juce::jmax(menuWidth, widestVariantRow + 2 * toolPadX);
+
+        // Now that the action rows exist, open the active group's entry row.
+        setOpenFlyout(activeGroup);
     }
 
     void getIdealSize(int& width, int& height) override
@@ -267,49 +219,20 @@ public:
             place(8);
         }
 
-        const int toolX = juce::jmax(0, (width - toolRowWidth()) / 2);
-        const int toolY = menuPanelHeight() + panelGap +
-                          (toolPanelHeight - flyoutHeight - toolButtonSize) / 2;
-        int visible = 0;
-        for (int i = 0; i < 6; ++i)
-        {
-            if (!toolButtons[static_cast<size_t>(i)]->isVisible())
-                continue;
-            toolButtons[static_cast<size_t>(i)]->setBounds(
-                toolX + visible * (toolButtonSize + toolGap),
-                toolY, toolButtonSize, toolButtonSize);
-            ++visible;
-        }
-
-        // Variants row: only the open group's buttons, centred.
-        const auto& groups = editorToolGroups();
-        const int flyoutTop = menuPanelHeight() + panelGap +
-                              toolPanelHeight - flyoutHeight;
-        int flyoutCount = 0;
-        if (openFlyoutGroup >= 0 &&
-            openFlyoutGroup < static_cast<int>(groups.size()))
-            flyoutCount = groups[static_cast<size_t>(openFlyoutGroup)].submenuCount;
-        const int flyoutWidth =
-            flyoutCount * flyoutButtonWidth +
-            juce::jmax(0, flyoutCount - 1) * flyoutButtonGap;
-        int fx = juce::jmax(0, (width - flyoutWidth) / 2);
-        for (int i = 0; i < static_cast<int>(flyoutButtons.size()); ++i)
-        {
-            auto& button = flyoutButtons[static_cast<size_t>(i)];
-            const bool shown = i < flyoutCount;
-            button->setVisible(shown);
-            if (!shown)
-                continue;
-            button->setBounds(fx, flyoutTop + 3, flyoutButtonWidth,
-                              flyoutButtonHeight);
-            fx += flyoutButtonWidth + flyoutButtonGap;
-        }
+        // Two icon rows: groups on top, the open group's entries below.
+        const int panelTop = menuPanelHeight() + panelGap;
+        const int groupTop = panelTop + 6;
+        toolGroupStrip.setBounds(0, groupTop, width, toolButtonSize);
+        toolVariantStrip.setBounds(0, groupTop + toolButtonSize + 2, width,
+                                   variantButtonSize);
     }
 
 private:
-    static constexpr int toolButtonSize = 36, toolGap = 2, toolPadX = 8;    static constexpr int flyoutHeight = 30, flyoutButtonHeight = 24;
-    static constexpr int flyoutButtonWidth = 128, flyoutButtonGap = 4;
-    static constexpr int toolPanelHeight = 46 + flyoutHeight, panelGap = 4;
+    static constexpr int toolButtonSize = 36, toolGap = 2, toolPadX = 8;
+    static constexpr int variantButtonSize = 30, variantButtonGap = 4;
+    static constexpr int toolPanelHeight = 6 + toolButtonSize + 2 +
+                                           variantButtonSize + 6;
+    static constexpr int panelGap = 4;
     static constexpr int rowHeight = 26, menuPadX = 6, menuPadY = 4;
 
     int visibleGroupCount() const
@@ -338,66 +261,62 @@ private:
             return;
         openFlyoutGroup = groupIndex;
         const auto& group = groups[static_cast<size_t>(groupIndex)];
-        for (int i = 0; i < static_cast<int>(flyoutButtons.size()); ++i)
-        {
-            const bool shown = i < group.submenuCount;
-            flyoutButtons[static_cast<size_t>(i)]->setVisible(shown);
-            if (!shown)
-                continue;
-            const auto subTool = group.submenu[static_cast<size_t>(i)];
-            flyoutButtons[static_cast<size_t>(i)]->setButtonText(
-                TR(toolLabelKey(subTool)));
-            flyoutButtons[static_cast<size_t>(i)]->setEnabled(
-                isToolAvailable(subTool));
-        }
+        std::vector<EditorTool> entries;
+        entries.reserve(static_cast<size_t>(group.submenuCount));
+        for (int i = 0; i < group.submenuCount; ++i)
+            entries.push_back(group.submenu[static_cast<size_t>(i)]);
+        toolVariantStrip.setTools(entries);
+        toolVariantStrip.setAdvancedVisible(state.showAdvancedTools);
+        toolVariantStrip.setActiveTool(state.activeTool >= 0
+                                           ? static_cast<EditorTool>(state.activeTool)
+                                           : EditorTool::Main);
         resized();
     }
 
-    void chooseFlyout(int index)
-    {
-        const auto& groups = editorToolGroups();
-        if (openFlyoutGroup < 0 ||
-            openFlyoutGroup >= static_cast<int>(groups.size()))
-            return;
-        const auto& group = groups[static_cast<size_t>(openFlyoutGroup)];
-        if (index < 0 || index >= group.submenuCount)
-            return;
-        *choice = 20 + static_cast<int>(group.submenu[static_cast<size_t>(index)]);
-        triggerMenuItem();
-    }
-
-    // Test hooks: geometry and flyout are exercised without a window.
+    // Test hooks: geometry, hover and a real click are exercised without a
+    // window.
 public:
     int getOpenFlyoutGroup() const { return openFlyoutGroup; }
     int getVisibleGroupCountForTest() const { return visibleGroupCount(); }
     juce::String getFlyoutLabel(int index) const
     {
-        if (index < 0 || index >= static_cast<int>(flyoutButtons.size()))
+        if (index < 0 || index >= toolVariantStrip.getToolCount())
             return {};
-        return flyoutButtons[static_cast<size_t>(index)]->isVisible()
-                   ? flyoutButtons[static_cast<size_t>(index)]->getButtonText()
-                   : juce::String();
+        return TR(toolLabelKey(toolVariantStrip.getToolAt(index)));
     }
     bool isFlyoutLabelEnabled(int index) const
     {
-        if (index < 0 || index >= static_cast<int>(flyoutButtons.size()))
-            return false;
-        return flyoutButtons[static_cast<size_t>(index)]->isEnabled();
+        return toolVariantStrip.isButtonEnabledAt(index);
+    }
+    EditorTool getFlyoutToolAt(int index) const
+    {
+        return toolVariantStrip.getToolAt(index);
     }
     void hoverGroupForTest(int groupIndex) { setOpenFlyout(groupIndex); }
     juce::Rectangle<int> getFlyoutButtonBounds(int index) const
     {
-        if (index < 0 || index >= static_cast<int>(flyoutButtons.size()))
-            return {};
-        return flyoutButtons[static_cast<size_t>(index)]->getBounds();
+        return toolVariantStrip.getButtonBounds(index);
+    }
+    juce::Rectangle<int> getGroupButtonBounds(int index) const
+    {
+        return toolGroupStrip.getButtonBounds(index);
+    }
+    bool clickGroupAt(int index) { return toolGroupStrip.simulateClickAt(index); }
+    bool clickFlyoutAt(int index)
+    {
+        return toolVariantStrip.simulateClickAt(index);
+    }
+    bool hoverGroupIconAt(int index)
+    {
+        return toolGroupStrip.simulateHoverAt(index);
     }
 
     State state;
     int menuWidth = 0;
     int openFlyoutGroup = -1;
     std::shared_ptr<int> choice;
-    std::array<std::unique_ptr<ToolButton>, 6> toolButtons;
-    std::array<std::unique_ptr<juce::TextButton>, 3> flyoutButtons;
+    toolIconStrip::Strip toolGroupStrip;
+    toolIconStrip::Strip toolVariantStrip;
     std::array<std::unique_ptr<ActionButton>, 10> menuButtons;
 };
 }

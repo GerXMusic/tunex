@@ -501,36 +501,26 @@ bool CommandController::perform(const juce::ApplicationCommandTarget::Invocation
     }
     return true;
 
-  // Editing tools, Melodyne order.
+  // Editing tools, Melodyne order. The key -> tool mapping lives in
+  // editorToolForFunctionKey(), so F1..F6 and the icons cannot drift.
   case CommandIDs::activateMainTool:
-    if (owner.toolGroupEnabled)
-      owner.selectEditorTool(EditorTool::Main);
-    return true;
-
   case CommandIDs::activatePitchTool:
-    if (owner.toolGroupEnabled)
-      owner.selectEditorTool(EditorTool::Pitch);
-    return true;
-
-  case CommandIDs::activateTimingTool:
-    if (owner.toolGroupEnabled)
-      owner.selectEditorTool(EditorTool::Timing);
-    return true;
-
-  case CommandIDs::activateSeparationTool:
-    if (owner.toolGroupEnabled)
-      owner.selectEditorTool(EditorTool::Separation);
-    return true;
-
   case CommandIDs::activateFormantTool:
-    if (owner.toolGroupEnabled)
-      owner.selectEditorTool(EditorTool::Formant);
-    return true;
-
   case CommandIDs::activateAmplitudeTool:
-    if (owner.toolGroupEnabled)
-      owner.selectEditorTool(EditorTool::Amplitude);
+  case CommandIDs::activateTimingTool:
+  case CommandIDs::activateSeparationTool:
+  {
+    const int key = info.commandID == CommandIDs::activateMainTool         ? juce::KeyPress::F1Key
+                    : info.commandID == CommandIDs::activatePitchTool      ? juce::KeyPress::F2Key
+                    : info.commandID == CommandIDs::activateFormantTool    ? juce::KeyPress::F3Key
+                    : info.commandID == CommandIDs::activateAmplitudeTool  ? juce::KeyPress::F4Key
+                    : info.commandID == CommandIDs::activateTimingTool     ? juce::KeyPress::F5Key
+                                                                           : juce::KeyPress::F6Key;
+    EditorTool tool = EditorTool::Main;
+    if (owner.toolGroupEnabled && editorToolForFunctionKey(key, tool))
+      owner.selectEditorTool(tool);
     return true;
+  }
 
   case CommandIDs::leveling:
   case CommandIDs::cutNotes:

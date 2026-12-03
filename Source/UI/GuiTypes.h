@@ -49,10 +49,24 @@ enum class EditorTool
     SeparationWithSpace = 12
 };
 
+/** Popup choice encoding for tools: the floating card stores base + tool. */
+constexpr int kEditorToolChoiceBase = 20;
+constexpr int kEditorToolCount = 13; // EditorTool::Main .. SeparationWithSpace
+
+/** True for every tool choice, not just the old 20..25 slice. */
+inline bool isEditorToolChoice(int choice)
+{
+    return choice >= kEditorToolChoiceBase &&
+           choice < kEditorToolChoiceBase + kEditorToolCount;
+}
+
 struct EditorToolGroup
 {
     EditorTool tool;                       // the group's own tool (click)
-    std::array<EditorTool, 3> submenu{};   // variants (0 = none)
+    // Entries of the group row: the group's own tool FIRST, then its variants.
+    // Both bars draw exactly this list, so the primary tool is always reachable
+    // from the row and not only by clicking the group icon.
+    std::array<EditorTool, 3> submenu{};
     int submenuCount = 0;
 };
 
@@ -60,14 +74,15 @@ struct EditorToolGroup
 inline const std::array<EditorToolGroup, 6> &editorToolGroups()
 {
     static const std::array<EditorToolGroup, 6> groups{{
-        {EditorTool::Main, {EditorTool::Pan, EditorTool::Zoom, EditorTool::Main}, 2},
+        {EditorTool::Main, {EditorTool::Main, EditorTool::Pan, EditorTool::Zoom}, 3},
         {EditorTool::Pitch,
-         {EditorTool::PitchModulation, EditorTool::PitchTilt, EditorTool::Pitch}, 2},
-        {EditorTool::CurveNodes, {EditorTool::Pencil, EditorTool::CurveNodes, EditorTool::CurveNodes}, 1},
+         {EditorTool::Pitch, EditorTool::PitchModulation, EditorTool::PitchTilt}, 3},
+        {EditorTool::CurveNodes,
+         {EditorTool::CurveNodes, EditorTool::Pencil, EditorTool::CurveNodes}, 2},
         {EditorTool::Formant, {EditorTool::Formant, EditorTool::Formant, EditorTool::Formant}, 0},
         {EditorTool::Amplitude, {EditorTool::Amplitude, EditorTool::Amplitude, EditorTool::Amplitude}, 0},
         {EditorTool::Timing,
-         {EditorTool::Separation, EditorTool::SeparationWithSpace, EditorTool::Timing}, 2},
+         {EditorTool::Timing, EditorTool::Separation, EditorTool::SeparationWithSpace}, 3},
     }};
     return groups;
 }
@@ -139,6 +154,24 @@ inline const char *toolLabelKey(EditorTool tool)
     case EditorTool::Main:
     default:                             return "tool.main";
     }
+}
+
+/** F1..F6 map to the six groups' primary tools (Melodyne order).
+ *
+ *  Single source of truth for the command table and the tests, so the key and
+ *  the tool cannot drift apart. Returns false for any other key.
+ */
+inline bool editorToolForFunctionKey(int keyCode, EditorTool &tool)
+{
+    // KeyPress::F1Key..F6Key are runtime constants in JUCE, not constexpr, so
+    // this is an if-chain rather than a switch.
+    if (keyCode == juce::KeyPress::F1Key) { tool = EditorTool::Main;       return true; }
+    if (keyCode == juce::KeyPress::F2Key) { tool = EditorTool::Pitch;      return true; }
+    if (keyCode == juce::KeyPress::F3Key) { tool = EditorTool::Formant;    return true; }
+    if (keyCode == juce::KeyPress::F4Key) { tool = EditorTool::Amplitude;  return true; }
+    if (keyCode == juce::KeyPress::F5Key) { tool = EditorTool::Timing;     return true; }
+    if (keyCode == juce::KeyPress::F6Key) { tool = EditorTool::Separation; return true; }
+    return false;
 }
 
 /** Tools that Basic hides (gui-decision.md §5). */

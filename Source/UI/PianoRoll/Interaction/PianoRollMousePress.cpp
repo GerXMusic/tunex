@@ -413,8 +413,11 @@ void PianoRollComponent::showCanvasMenuAt(juce::Point<int> screenPoint, Note* no
         }
         if (action == 3)
           return; // Leveling is not implemented; the row is disabled.
-        // Tools, select all, undo and redo do not need the note.
-        if ((action >= 20 && action <= 25) || action == 7 || action == 8 ||
+        // Tools, select all, undo and redo do not need the note. The tool
+        // range is the whole EditorTool enum: the old 20..25 filter dropped
+        // Mano/Lupa (20+6/7) and every later variant, so those icons closed
+        // the card without selecting anything.
+        if (isEditorToolChoice(action) || action == 7 || action == 8 ||
             action == 9)
         {
           safeThis->applyCanvasMenuChoice(action);
@@ -447,9 +450,9 @@ void PianoRollComponent::showCanvasMenuAt(juce::Point<int> screenPoint, Note* no
 
 void PianoRollComponent::applyCanvasMenuChoice(int choice)
 {
-  if (choice >= 20 && choice <= 20 + 12)
+  if (isEditorToolChoice(choice))
   {
-    const auto tool = static_cast<EditorTool>(choice - 20);
+    const auto tool = static_cast<EditorTool>(choice - kEditorToolChoiceBase);
     if (onEditorToolRequested)
     {
       onEditorToolRequested(tool);

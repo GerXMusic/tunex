@@ -8,6 +8,7 @@
 #include "../Models/Project.h"
 #include "GuiTypes.h"
 #include "MelodyneIcons.h"
+#include "Components/ToolIconStrip.h"
 #include <optional>
 #include <array>
 
@@ -65,26 +66,6 @@ public:
     ToolbarComponent();
     ~ToolbarComponent() override;
 
-    // Melodyne-style tool button: vector icon, label on hover, active pill.
-    class ToolIconButton final : public juce::Button
-    {
-    public:
-        ToolIconButton(EditorTool tool, GuiIcon icon);
-        void paintButton(juce::Graphics& g, bool over, bool down) override;
-        void setActiveState(bool shouldBeActive) { active = shouldBeActive; repaint(); }
-        EditorTool getTool() const { return tool; }
-        void refreshTooltip();
-        void mouseEnter(const juce::MouseEvent& e) override;
-        void mouseExit(const juce::MouseEvent& e) override;
-        // 0.3.0 (V2): hovering a group with variants opens its submenu.
-        std::function<void()> onHover;
-
-    private:
-        EditorTool tool;
-        GuiIcon icon;
-        bool active = false;
-    };
-
     void paint(juce::Graphics &g) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent &e) override;
@@ -128,18 +109,32 @@ public:
     void setActiveTool(EditorTool tool);
     EditorTool getActiveTool() const { return activeTool; }
 
-    // 0.3.0 (V2): the same six-group catalog as the floating menu. The group
-    // button carries its own tool; its variants open on hover (top bar) or in
-    // the second row of the floating card.
+    // 0.3.2 (V2): the same six-group catalog as the floating menu. The group
+    // row carries the six groups; a second icon row under it shows the
+    // hovered group's entries (primary tool first, then its variants). Both
+    // rows use the shared ToolIconStrip, so hover and click are resolved on
+    // the icons and the pointer can travel down without the row closing.
     juce::Rectangle<int> getToolButtonBounds(int groupIndex) const;
     bool toolGroupHasSubmenu(int groupIndex) const;
     juce::StringArray getToolGroupSubmenuLabels(int groupIndex) const;
-    /** Shows the variants of a group as a popup under its button. */
+    /** Opens (and keeps open) the variant row of a group. */
     void showToolGroupSubmenu(int groupIndex);
     /** Shared selection path used by the button, the submenu and the tests. */
     void activateTool(EditorTool tool);
     bool isToolButtonEnabled(int groupIndex) const;
+    bool isToolGroupVisible(int groupIndex) const;
     bool isToolGroupActive(int groupIndex) const;
+
+    // Variant row (second line of the same tool strip).
+    int getOpenVariantGroup() const { return openVariantGroup; }
+    int getVariantToolCount() const;
+    EditorTool getVariantToolAt(int index) const;
+    juce::Rectangle<int> getVariantButtonBounds(int index) const;
+    juce::String getToolTooltipAt(int index) const;
+    /** Test hooks: hover and a real click on either row. */
+    bool hoverToolGroup(int groupIndex);
+    bool clickToolGroup(int groupIndex);
+    bool clickVariant(int index);
 
     // Plugin mode
     void setPluginMode(bool isPlugin);
@@ -232,7 +227,11 @@ private:
     void refreshTrackViewTooltip();
 
     // Melodyne/SynthV chrome.
-    std::array<std::unique_ptr<ToolIconButton>, 6> toolButtons;
+    toolIconStrip::Strip toolGroupStrip;
+    toolIconStrip::Strip toolVariantStrip;
+    int openVariantGroup = -1;
+    void refreshVariantRow();
+    void hoverGroupAt(int groupIndex);
     juce::TextButton basicModeButton { "Basic" };
     juce::TextButton advancedModeButton { "Advanced" };
     juce::TextButton scaleButton;

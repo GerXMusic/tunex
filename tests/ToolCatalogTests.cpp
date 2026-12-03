@@ -2,20 +2,26 @@
 // Part of TuneX, a modified version of PitchNet. Licensed under the GNU
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 //
-// 0.3.0 (V2) - las dos barras comparten catalogo y herramienta activa.
+// 0.3.2 (V2) - las dos barras comparten catalogo, fila de iconos y
+// herramienta activa.
 //
 // Criterio escrito antes de medir:
 //   1. Seis grupos en el orden Melodyne (Mouse, Afinacion, Curva, Formante,
-//      Amplitud, Tiempo) con sus variantes: Mano/Lupa, Modulacion/Inclinacion,
-//      Lapiz, Separacion/Separacion con espacio.
-//   2. Barra superior y tarjeta flotante marcan el MISMO grupo activo, aunque
-//      la herramienta activa sea una variante.
-//   3. El submenu del flotante se abre al pasar el raton y cabe dentro de la
-//      tarjeta (tambien con la ventana estrecha / cerca del borde).
-//   4. El Lapiz esta visible y deshabilitado; no se activa por ningun camino.
-//   5. Mano y Lupa no tocan notas, seleccion ni historial.
+//      Amplitud, Tiempo). Cada grupo con desplegable lista PRIMERO su
+//      herramienta principal y despues sus variantes:
+//      Seleccion/Mano/Lupa, Afinacion/Modulacion/Inclinacion,
+//      Curva de nodos/Lapiz, Tiempo/Separacion/Separacion con espacio.
+//   2. La barra superior dibuja dos filas de iconos con el mismo componente
+//      que la tarjeta flotante: grupos arriba y la fila del grupo hovereado
+//      abajo. No hay PopupMenu de texto: hover abre, clic activa.
+//   3. El clic real en cualquier icono (ambas barras) despacha la herramienta
+//      EXACTA. El filtro 20..25 ya no recorta Mano/Lupa ni las variantes.
+//   4. F1..F6 y los iconos usan la misma tabla (editorToolForFunctionKey).
+//   5. Basico oculta Formante y Amplitud; Avanzado las muestra. Mano y Lupa
+//      solo cambian la vista, nunca notas, seleccion ni historial.
 
 #include "../Source/UI/Components/CanvasPopupMenu.h"
+#include "../Source/UI/Components/ToolIconStrip.h"
 #include "../Source/Models/Project.h"
 #include "../Source/UI/PianoRollComponent.h"
 #include "../Source/UI/ToolbarComponent.h"
@@ -24,6 +30,7 @@
 #include "TestAssert.h"
 
 #include <cstdio>
+#include <vector>
 
 namespace {
 
@@ -82,17 +89,24 @@ void catalogOrderAndVariants() {
   CHECK(groups[4].tool == EditorTool::Amplitude);
   CHECK(groups[5].tool == EditorTool::Timing);
 
-  CHECK(groups[0].submenuCount == 2);
-  CHECK(groups[0].submenu[0] == EditorTool::Pan);
-  CHECK(groups[0].submenu[1] == EditorTool::Zoom);
-  CHECK(groups[1].submenuCount == 2);
-  CHECK(groups[1].submenu[0] == EditorTool::PitchModulation);
-  CHECK(groups[1].submenu[1] == EditorTool::PitchTilt);
-  CHECK(groups[2].submenuCount == 1);
-  CHECK(groups[2].submenu[0] == EditorTool::Pencil);
-  CHECK(groups[5].submenuCount == 2);
-  CHECK(groups[5].submenu[0] == EditorTool::Separation);
-  CHECK(groups[5].submenu[1] == EditorTool::SeparationWithSpace);
+  // La herramienta principal va PRIMERO en cada grupo con desplegable.
+  CHECK(groups[0].submenuCount == 3);
+  CHECK(groups[0].submenu[0] == EditorTool::Main);
+  CHECK(groups[0].submenu[1] == EditorTool::Pan);
+  CHECK(groups[0].submenu[2] == EditorTool::Zoom);
+  CHECK(groups[1].submenuCount == 3);
+  CHECK(groups[1].submenu[0] == EditorTool::Pitch);
+  CHECK(groups[1].submenu[1] == EditorTool::PitchModulation);
+  CHECK(groups[1].submenu[2] == EditorTool::PitchTilt);
+  CHECK(groups[2].submenuCount == 2);
+  CHECK(groups[2].submenu[0] == EditorTool::CurveNodes);
+  CHECK(groups[2].submenu[1] == EditorTool::Pencil);
+  CHECK(groups[3].submenuCount == 0);
+  CHECK(groups[4].submenuCount == 0);
+  CHECK(groups[5].submenuCount == 3);
+  CHECK(groups[5].submenu[0] == EditorTool::Timing);
+  CHECK(groups[5].submenu[1] == EditorTool::Separation);
+  CHECK(groups[5].submenu[2] == EditorTool::SeparationWithSpace);
 
   // Cada variante pertenece a su grupo.
   CHECK(groupToolOf(EditorTool::Pan) == EditorTool::Main);
@@ -136,10 +150,37 @@ void catalogOrderAndVariants() {
   CHECK(editModeForTool(EditorTool::Pan) == EditMode::Select);
   CHECK(editModeForTool(EditorTool::Zoom) == EditMode::Select);
 
-  std::printf("catalogo: 6 grupos y variantes en orden\n");
+  // El despacho acepta TODO el enum, no el tramo 20..25.
+  for (int i = 0; i < kEditorToolCount; ++i)
+    CHECK(isEditorToolChoice(kEditorToolChoiceBase + i));
+  CHECK(!isEditorToolChoice(kEditorToolChoiceBase - 1));
+  CHECK(!isEditorToolChoice(kEditorToolChoiceBase + kEditorToolCount));
+
+  // F1..F6 -> herramienta exacta del grupo.
+  struct KeyCase {
+    int key;
+    EditorTool tool;
+  };
+  const KeyCase keyCases[] = {
+      {juce::KeyPress::F1Key, EditorTool::Main},
+      {juce::KeyPress::F2Key, EditorTool::Pitch},
+      {juce::KeyPress::F3Key, EditorTool::Formant},
+      {juce::KeyPress::F4Key, EditorTool::Amplitude},
+      {juce::KeyPress::F5Key, EditorTool::Timing},
+      {juce::KeyPress::F6Key, EditorTool::Separation},
+  };
+  for (const auto &entry : keyCases) {
+    EditorTool mapped = EditorTool::CurveNodes;
+    CHECK(editorToolForFunctionKey(entry.key, mapped));
+    CHECK(mapped == entry.tool);
+  }
+  EditorTool unused = EditorTool::Main;
+  CHECK(!editorToolForFunctionKey(juce::KeyPress::F7Key, unused));
+
+  std::printf("catalogo: 6 grupos, principal primero, enum completo y F1-F6\n");
 }
 
-void topBarMarksTheActiveGroup() {
+void topBarTwoRowsAndExactDispatch() {
   ToolbarComponent bar;
   bar.setSize(1495, 60);
   bar.setUiMode(EditorUiMode::Advanced);
@@ -148,80 +189,161 @@ void topBarMarksTheActiveGroup() {
   for (int i = 0; i < 6; ++i)
     CHECK(!bar.getToolButtonBounds(i).isEmpty());
 
-  EditorTool picked = EditorTool::Main;
-  bar.onToolSelected = [&](EditorTool tool) { picked = tool; };
+  EditorTool picked = EditorTool::CurveNodes;
+  int selections = 0;
+  bar.onToolSelected = [&](EditorTool tool) {
+    picked = tool;
+    ++selections;
+  };
 
-  // Click en Afinacion: selecciona el grupo y avisa.
-  bar.activateTool(EditorTool::Pitch);
-  CHECK(picked == EditorTool::Pitch);
-  CHECK(bar.getActiveTool() == EditorTool::Pitch);
+  // Hover de Afinacion: la segunda fila cambia y muestra principal primero.
+  CHECK(bar.hoverToolGroup(1));
+  CHECK(bar.getOpenVariantGroup() == 1);
+  CHECK(bar.getVariantToolCount() == 3);
+  CHECK(bar.getVariantToolAt(0) == EditorTool::Pitch);
+  CHECK(bar.getVariantToolAt(1) == EditorTool::PitchModulation);
+  CHECK(bar.getVariantToolAt(2) == EditorTool::PitchTilt);
+  for (int i = 0; i < bar.getVariantToolCount(); ++i) {
+    CHECK(bar.getToolTooltipAt(i).isNotEmpty());
+    const auto b = bar.getVariantButtonBounds(i);
+    CHECK(!b.isEmpty());
+    CHECK(b.getX() >= 0);
+    CHECK(b.getRight() <= bar.getWidth());
+    CHECK(b.getBottom() <= bar.getHeight());
+  }
+
+  // Clic real en la variante Inclinacion.
+  CHECK(bar.clickVariant(2));
+  CHECK(picked == EditorTool::PitchTilt);
+  CHECK(bar.getActiveTool() == EditorTool::PitchTilt);
   CHECK(bar.isToolGroupActive(1));
-  CHECK(!bar.isToolGroupActive(0));
 
-  // Una variante se marca en su grupo: ambas barras leen lo mismo. En V2 las
-  // variantes utilizables son Mano/Lupa y Separacion; Modulacion/Tilt llegan
-  // en V3.
-  bar.activateTool(EditorTool::Pan);
+  // Mano/Lupa: la fila de Mouse tambien incluye la principal.
+  CHECK(bar.hoverToolGroup(0));
+  CHECK(bar.getVariantToolCount() == 3);
+  CHECK(bar.getVariantToolAt(0) == EditorTool::Main);
+  CHECK(bar.getVariantToolAt(1) == EditorTool::Pan);
+  CHECK(bar.getVariantToolAt(2) == EditorTool::Zoom);
+  CHECK(bar.clickVariant(1));
+  CHECK(picked == EditorTool::Pan);
   CHECK(bar.getActiveTool() == EditorTool::Pan);
   CHECK(bar.isToolGroupActive(0));
-  bar.activateTool(EditorTool::Zoom);
-  CHECK(bar.getActiveTool() == EditorTool::Zoom);
-  CHECK(bar.isToolGroupActive(0));
-  CHECK(!bar.isToolGroupActive(1));
+  CHECK(bar.clickVariant(2));
+  CHECK(picked == EditorTool::Zoom);
 
-  // Variantes de Tiempo.
-  bar.activateTool(EditorTool::Separation);
-  CHECK(bar.isToolGroupActive(5));
-  CHECK(bar.getActiveTool() == EditorTool::Separation);
+  // Clic real en el icono de grupo: herramienta principal exacta.
+  CHECK(bar.clickToolGroup(1));
+  CHECK(picked == EditorTool::Pitch);
+  CHECK(bar.getActiveTool() == EditorTool::Pitch);
 
-  // El Lapiz no se activa por ningun camino.
-  picked = EditorTool::Main;
+  // Tiempo: principal, Separacion y Separacion con espacio.
+  CHECK(bar.clickToolGroup(5));
+  CHECK(picked == EditorTool::Timing);
+  CHECK(bar.getVariantToolCount() == 3);
+  CHECK(bar.getVariantToolAt(1) == EditorTool::Separation);
+  CHECK(bar.getVariantToolAt(2) == EditorTool::SeparationWithSpace);
+  CHECK(bar.clickVariant(1));
+  CHECK(picked == EditorTool::Separation);
+  CHECK(bar.clickVariant(2));
+  CHECK(picked == EditorTool::SeparationWithSpace);
+  CHECK(bar.getActiveTool() == EditorTool::SeparationWithSpace);
+
+  // El Lapiz se ve pero no se activa por ningun camino.
+  CHECK(bar.hoverToolGroup(2));
+  CHECK(bar.getVariantToolCount() == 2);
+  CHECK(bar.getVariantToolAt(1) == EditorTool::Pencil);
+  CHECK(!bar.clickVariant(1)); // deshabilitado: el clic no llega
+  CHECK(bar.getActiveTool() == EditorTool::SeparationWithSpace);
   bar.activateTool(EditorTool::Pencil);
-  CHECK(bar.getActiveTool() == EditorTool::Separation);
+  CHECK(bar.getActiveTool() == EditorTool::SeparationWithSpace);
 
-  // Submenus con sus etiquetas, y el Lapiz ahi visible pero deshabilitado.
-  CHECK(bar.toolGroupHasSubmenu(0));
-  CHECK(bar.toolGroupHasSubmenu(1));
-  CHECK(bar.toolGroupHasSubmenu(2));
-  CHECK(!bar.toolGroupHasSubmenu(3));
-  const auto pitchMenu = bar.getToolGroupSubmenuLabels(1);
-  CHECK(pitchMenu.size() == 2);
-  CHECK(bar.isToolButtonEnabled(1));
-  CHECK(bar.isToolButtonEnabled(3)); // Formante: V3
-  CHECK(bar.isToolButtonEnabled(4)); // Amplitud: V3
+  // F1..F6 por el mismo camino de activacion que los iconos.
+  struct KeyCase {
+    int key;
+    EditorTool tool;
+  };
+  const KeyCase keyCases[] = {
+      {juce::KeyPress::F1Key, EditorTool::Main},
+      {juce::KeyPress::F2Key, EditorTool::Pitch},
+      {juce::KeyPress::F3Key, EditorTool::Formant},
+      {juce::KeyPress::F4Key, EditorTool::Amplitude},
+      {juce::KeyPress::F5Key, EditorTool::Timing},
+      {juce::KeyPress::F6Key, EditorTool::Separation},
+  };
+  for (const auto &entry : keyCases) {
+    EditorTool mapped = EditorTool::CurveNodes;
+    CHECK(editorToolForFunctionKey(entry.key, mapped));
+    bar.activateTool(mapped);
+    CHECK(bar.getActiveTool() == mapped);
+  }
 
-  std::printf("barra: mismo grupo activo con variantes, submenus y Lapiz "
-              "deshabilitado\n");
+  // Basico oculta Formante y Amplitud; Avanzado las muestra.
+  bar.setUiMode(EditorUiMode::Basic);
+  CHECK(!bar.isToolGroupVisible(3));
+  CHECK(!bar.isToolGroupVisible(4));
+  CHECK(bar.isToolGroupVisible(5));
+  CHECK(!bar.clickToolGroup(3));
+  CHECK(!bar.clickToolGroup(4));
+  CHECK(bar.hoverToolGroup(3));
+  CHECK(bar.getVariantToolCount() == 0); // Formante no tiene desplegable
+
+  bar.setUiMode(EditorUiMode::Advanced);
+  CHECK(bar.isToolGroupVisible(3));
+  CHECK(bar.isToolGroupVisible(4));
+  CHECK(bar.clickToolGroup(3));
+  CHECK(bar.getActiveTool() == EditorTool::Formant);
+  CHECK(bar.clickToolGroup(4));
+  CHECK(bar.getActiveTool() == EditorTool::Amplitude);
+
+  std::printf("barra: dos filas compartidas, clic exacto, F1-F6 y Basico/"
+              "Avanzado\n");
 }
 
-void floatingCardFlyout() {
+void narrowWindowAndEdge() {
+  ToolbarComponent bar;
+  bar.setSize(960, 60); // minimo real de la ventana principal
+  bar.setUiMode(EditorUiMode::Advanced);
+  bar.resized();
+
+  for (int i = 0; i < 6; ++i) {
+    const auto b = bar.getToolButtonBounds(i);
+    CHECK(!b.isEmpty());
+    CHECK(b.getX() >= 0);
+    CHECK(b.getRight() <= bar.getWidth());
+    CHECK(b.getBottom() <= bar.getHeight());
+  }
+
+  // El ultimo grupo y su fila caben cerca del borde derecho.
+  CHECK(bar.hoverToolGroup(5));
+  for (int i = 0; i < bar.getVariantToolCount(); ++i) {
+    const auto b = bar.getVariantButtonBounds(i);
+    CHECK(!b.isEmpty());
+    CHECK(b.getRight() <= bar.getWidth());
+    CHECK(b.getBottom() <= bar.getHeight());
+  }
+  CHECK(bar.clickVariant(2));
+  CHECK(bar.getActiveTool() == EditorTool::SeparationWithSpace);
+
+  // La tarjeta flotante tambien cabe entera cerca del borde.
   canvasPopupMenu::Content::State state;
   state.hasNote = true;
   state.showAdvancedTools = true;
-  state.activeTool = static_cast<int>(EditorTool::PitchTilt);
   auto choice = std::make_shared<int>(0);
   canvasPopupMenu::Content content(choice, state);
-
   int width = 0;
   int height = 0;
   content.getIdealSize(width, height);
   content.setSize(width, height);
   content.resized();
-  CHECK(content.getVisibleGroupCountForTest() == 6);
-
-  // Sin hover no hay fila de variantes.
-  CHECK(content.getOpenFlyoutGroup() == -1);
-
-  // Pasar el raton por Afinacion abre sus variantes en la misma tarjeta.
-  content.hoverGroupForTest(1);
-  CHECK(content.getOpenFlyoutGroup() == 1);
-  CHECK(content.getFlyoutLabel(0).isNotEmpty());
-  // V3: modulacion e inclinacion ya tienen gesto.
-  CHECK(content.isFlyoutLabelEnabled(0));
-  CHECK(content.isFlyoutLabelEnabled(1));
-
-  // La fila cabe entera dentro de la tarjeta (tambien cerca del borde).
-  for (int i = 0; i < 2; ++i) {
+  for (int i = 0; i < 6; ++i) {
+    const auto b = content.getGroupButtonBounds(i);
+    CHECK(!b.isEmpty());
+    CHECK(b.getX() >= 0);
+    CHECK(b.getRight() <= content.getWidth());
+    CHECK(b.getBottom() <= content.getHeight());
+  }
+  content.hoverGroupForTest(5);
+  for (int i = 0; i < 3; ++i) {
     const auto b = content.getFlyoutButtonBounds(i);
     CHECK(!b.isEmpty());
     CHECK(b.getX() >= 0);
@@ -229,32 +351,84 @@ void floatingCardFlyout() {
     CHECK(b.getBottom() <= content.getHeight());
   }
 
-  // Mouse: Mano y Lupa, ambas utilizables.
-  content.hoverGroupForTest(0);
-  CHECK(content.getOpenFlyoutGroup() == 0);
-  CHECK(content.isFlyoutLabelEnabled(0));
-  CHECK(content.isFlyoutLabelEnabled(1));
+  std::printf("estrecho: 960 px y borde derecho caben en ambas barras\n");
+}
 
-  // Curva: el Lapiz se ve y esta deshabilitado.
-  content.hoverGroupForTest(2);
-  CHECK(content.getFlyoutLabel(0).isNotEmpty());
-  CHECK(!content.isFlyoutLabelEnabled(0));
+void floatingCardDispatch() {
+  for (bool hasNote : {false, true}) {
+    canvasPopupMenu::Content::State state;
+    state.hasNote = hasNote;
+    state.showAdvancedTools = true;
+    state.activeTool = static_cast<int>(EditorTool::PitchTilt);
+    auto choice = std::make_shared<int>(0);
+    canvasPopupMenu::Content content(choice, state);
 
-  // Tiempo: Separacion y Separacion con espacio usables desde V6.
-  content.hoverGroupForTest(5);
-  CHECK(content.isFlyoutLabelEnabled(0));
-  CHECK(content.isFlyoutLabelEnabled(1));
+    int width = 0;
+    int height = 0;
+    content.getIdealSize(width, height);
+    content.setSize(width, height);
+    content.resized();
 
-  // Basico oculta Formante y Amplitud en la misma tarjeta.
-  canvasPopupMenu::Content::State basic = state;
+    CHECK(content.getVisibleGroupCountForTest() == 6);
+    // La fila del grupo activo ya esta abierta al construir.
+    CHECK(content.getOpenFlyoutGroup() == 1);
+    CHECK(content.getFlyoutLabel(0).isNotEmpty());
+    CHECK(content.getFlyoutToolAt(0) == EditorTool::Pitch);
+    CHECK(content.getFlyoutToolAt(1) == EditorTool::PitchModulation);
+    CHECK(content.getFlyoutToolAt(2) == EditorTool::PitchTilt);
+
+    // Hover real sobre el icono de Tiempo cambia la fila.
+    CHECK(content.hoverGroupIconAt(5));
+    CHECK(content.getOpenFlyoutGroup() == 5);
+    CHECK(content.getFlyoutToolAt(0) == EditorTool::Timing);
+    CHECK(content.getFlyoutToolAt(1) == EditorTool::Separation);
+    CHECK(content.getFlyoutToolAt(2) == EditorTool::SeparationWithSpace);
+
+    // Clic real en la variante Separacion con espacio: codigo completo.
+    *choice = 0;
+    CHECK(content.clickFlyoutAt(2));
+    CHECK(*choice == kEditorToolChoiceBase +
+                          static_cast<int>(EditorTool::SeparationWithSpace));
+    CHECK(isEditorToolChoice(*choice));
+
+    // Mano (grupo 0, variante 1) ya no cae fuera del filtro 20..25.
+    CHECK(content.hoverGroupIconAt(0));
+    *choice = 0;
+    CHECK(content.clickFlyoutAt(1));
+    CHECK(*choice == kEditorToolChoiceBase +
+                          static_cast<int>(EditorTool::Pan));
+
+    // Clic real en el icono de grupo: herramienta principal.
+    *choice = 0;
+    CHECK(content.clickGroupAt(1));
+    CHECK(*choice == kEditorToolChoiceBase +
+                          static_cast<int>(EditorTool::Pitch));
+
+    // El Lapiz esta visible pero deshabilitado.
+    CHECK(content.hoverGroupIconAt(2));
+    CHECK(content.getFlyoutToolAt(1) == EditorTool::Pencil);
+    CHECK(!content.isFlyoutLabelEnabled(1));
+    *choice = 0;
+    CHECK(!content.clickFlyoutAt(1));
+    CHECK(*choice == 0);
+  }
+
+  // Basico: cuatro grupos y sin Formante/Amplitud.
+  canvasPopupMenu::Content::State basic;
+  basic.hasNote = true;
   basic.showAdvancedTools = false;
+  auto choice = std::make_shared<int>(0);
   canvasPopupMenu::Content basicContent(choice, basic);
+  int width = 0;
+  int height = 0;
   basicContent.getIdealSize(width, height);
   basicContent.setSize(width, height);
+  basicContent.resized();
   CHECK(basicContent.getVisibleGroupCountForTest() == 4);
+  CHECK(!basicContent.clickGroupAt(3));
 
-  std::printf("flotante: submenu al pasar el raton, dentro de la tarjeta y "
-              "Avanzado oculta Formante/Amplitud\n");
+  std::printf("flotante: fila compartida, hover/clic reales y despacho "
+              "completo con y sin nota\n");
 }
 
 void viewToolsDoNotEdit() {
@@ -301,8 +475,9 @@ void viewToolsDoNotEdit() {
 int main() {
   juce::ScopedJuceInitialiser_GUI gui;
   catalogOrderAndVariants();
-  topBarMarksTheActiveGroup();
-  floatingCardFlyout();
+  topBarTwoRowsAndExactDispatch();
+  narrowWindowAndEdge();
+  floatingCardDispatch();
   viewToolsDoNotEdit();
   std::printf("ToolCatalogTests passed\n");
   return 0;
