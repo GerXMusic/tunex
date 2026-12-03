@@ -539,21 +539,23 @@ PsolaSynthesizer::render(const Request &request,
   // window sum is not constant. Dividing by it makes the amplitude exact for
   // any ratio - including 1.0, where this reduces to reconstructing the
   // original samples - instead of needing a gain correction afterwards.
-  // Floor the divisor rather than only guarding against zero. Lowering the
-  // pitch spreads grains until they barely overlap, and at an octave down they
-  // tile edge to edge so the envelope touches zero at every seam. Dividing by
-  // what is left there amplifies almost nothing into something audible; using
-  // a floor instead leaves a smooth amplitude dip, which is the honest
-  // consequence of asking for more periods than the source contains. Well
-  // overlapped regions sit near or above 1.0, so this never engages at
-  // moderate ratios and never touches the unity case.
+  // Floor the divisor rather than skipping samples under a threshold. Lowering
+  // the pitch spreads grains until they barely overlap, and at an octave down
+  // they tile edge to edge so the envelope touches zero at every seam. The
+  // previous code left every sample with weight <= 0.3 at exactly zero, which
+  // punched a hard dropout of up to 71 samples at each seam (measured at -7,
+  // -7.5 and -8 st, D-425). Dividing by the floor instead keeps the signal
+  // continuous: the seam becomes a smooth amplitude dip, the honest
+  // consequence of asking for more periods than the source contains, and the
+  // numerator still carries the grain content. Well overlapped regions sit
+  // near or above 1.0, so this never engages at moderate ratios and never
+  // touches the unity case.
   constexpr float kMinEnvelope = 0.3f;
   std::vector<float> output(static_cast<size_t>(numOutSamples), 0.0f);
   for (int sample = 0; sample < numOutSamples; ++sample) {
     const size_t index = static_cast<size_t>(sample + pad);
     const float weight = envelope[index];
-    if (weight > kMinEnvelope)
-      output[static_cast<size_t>(sample)] = padded[index] / weight;
+    output[static_cast<size_t>(sample)] = padded[index] / std::max(weight, kMinEnvelope);
   }
 
   // Match the source's local loudness.
