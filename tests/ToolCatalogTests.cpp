@@ -113,7 +113,8 @@ void catalogOrderAndVariants() {
                     EditorTool::Timing, EditorTool::Separation})
     CHECK(!isAdvancedOnlyTool(tool));
 
-  // V2: conectado = disponible; el Lapiz nunca, y lo que llega en V3/V6 no.
+  // V3: los cuatro parametros ya tienen gesto; el Lapiz nunca, y Separacion
+  // con espacio llega en V6.
   CHECK(isToolAvailable(EditorTool::Main));
   CHECK(isToolAvailable(EditorTool::Pan));
   CHECK(isToolAvailable(EditorTool::Zoom));
@@ -121,11 +122,11 @@ void catalogOrderAndVariants() {
   CHECK(isToolAvailable(EditorTool::CurveNodes));
   CHECK(isToolAvailable(EditorTool::Timing));
   CHECK(isToolAvailable(EditorTool::Separation));
+  CHECK(isToolAvailable(EditorTool::Formant));
+  CHECK(isToolAvailable(EditorTool::Amplitude));
+  CHECK(isToolAvailable(EditorTool::PitchModulation));
+  CHECK(isToolAvailable(EditorTool::PitchTilt));
   CHECK(!isToolAvailable(EditorTool::Pencil));
-  CHECK(!isToolAvailable(EditorTool::PitchModulation));
-  CHECK(!isToolAvailable(EditorTool::PitchTilt));
-  CHECK(!isToolAvailable(EditorTool::Formant));
-  CHECK(!isToolAvailable(EditorTool::Amplitude));
   CHECK(!isToolAvailable(EditorTool::SeparationWithSpace));
 
   CHECK(editModeForTool(EditorTool::CurveNodes) == EditMode::PitchDrawing);
@@ -185,8 +186,8 @@ void topBarMarksTheActiveGroup() {
   const auto pitchMenu = bar.getToolGroupSubmenuLabels(1);
   CHECK(pitchMenu.size() == 2);
   CHECK(bar.isToolButtonEnabled(1));
-  CHECK(!bar.isToolButtonEnabled(3)); // Formante: V3
-  CHECK(!bar.isToolButtonEnabled(4)); // Amplitud: V3
+  CHECK(bar.isToolButtonEnabled(3)); // Formante: V3
+  CHECK(bar.isToolButtonEnabled(4)); // Amplitud: V3
 
   std::printf("barra: mismo grupo activo con variantes, submenus y Lapiz "
               "deshabilitado\n");
@@ -214,9 +215,9 @@ void floatingCardFlyout() {
   content.hoverGroupForTest(1);
   CHECK(content.getOpenFlyoutGroup() == 1);
   CHECK(content.getFlyoutLabel(0).isNotEmpty());
-  // V2: modulacion e inclinacion aun no tienen gesto.
-  CHECK(!content.isFlyoutLabelEnabled(0));
-  CHECK(!content.isFlyoutLabelEnabled(1));
+  // V3: modulacion e inclinacion ya tienen gesto.
+  CHECK(content.isFlyoutLabelEnabled(0));
+  CHECK(content.isFlyoutLabelEnabled(1));
 
   // La fila cabe entera dentro de la tarjeta (tambien cerca del borde).
   for (int i = 0; i < 2; ++i) {

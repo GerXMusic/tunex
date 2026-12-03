@@ -86,6 +86,13 @@ void PianoRollComponent::mouseDrag(const juce::MouseEvent &e)
     setScrollY(scrollY - delta.y);
     return;
   }
+  if (isParamGestureActive())
+  {
+    const float worldY =
+        e.y - headerHeight + static_cast<float>(scrollY);
+    updateParamGestureAt(worldY);
+    return;
+  }
   if (middlePanActive)
   {
     const auto delta = e.position - middlePanLastPosition;
@@ -187,6 +194,12 @@ void PianoRollComponent::mouseUp(const juce::MouseEvent &e)
   {
     viewPanActive = false;
     updateMouseCursorForEditMode();
+    return;
+  }
+
+  if (isParamGestureActive())
+  {
+    endParamGesture();
     return;
   }
 

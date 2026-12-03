@@ -165,6 +165,11 @@ inline bool isToolAvailable(EditorTool tool)
     case EditorTool::CurveNodes:
     case EditorTool::Timing:
     case EditorTool::Separation:
+    // 0.3.0 (V3): the parameter tools now have their gesture.
+    case EditorTool::Formant:
+    case EditorTool::Amplitude:
+    case EditorTool::PitchModulation:
+    case EditorTool::PitchTilt:
         return true;
     default:
         return false;

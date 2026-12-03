@@ -510,6 +510,13 @@ target_link_libraries(ToolCatalogTests PRIVATE pitchnet_ui)
 target_compile_features(ToolCatalogTests PRIVATE cxx_std_17)
 add_test(NAME ToolCatalogTests COMMAND ToolCatalogTests)
 
+# 0.3.0 (V3): gesto vertical de Formante, Amplitud, Modulacion e Inclinacion
+# compartiendo el valor del inspector y un undo por gesto.
+add_executable(ParamToolsTests ParamToolsTests.cpp)
+target_link_libraries(ParamToolsTests PRIVATE pitchnet_ui)
+target_compile_features(ParamToolsTests PRIVATE cxx_std_17)
+add_test(NAME ParamToolsTests COMMAND ParamToolsTests)
+
 add_executable(OnnxRuntimeAvailabilityTests OnnxRuntimeAvailabilityTests.cpp)
 target_link_libraries(OnnxRuntimeAvailabilityTests PRIVATE pitchnet_ui)
 target_compile_features(OnnxRuntimeAvailabilityTests PRIVATE cxx_std_17)

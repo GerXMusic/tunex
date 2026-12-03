@@ -127,6 +127,16 @@ public:
   void setCurrentEditorTool(EditorTool tool) { currentEditorTool = tool; }
   EditorTool getCurrentEditorTool() const { return currentEditorTool; }
 
+  // 0.3.0 (V3): vertical drag of the active tool (Formant, Amplitude, Pitch
+  // modulation, Tilt) edits through the inspector pipeline, so the gesture and
+  // the slider share the very same value and one undo step.
+  enum class ParamGesture { None, Formant, Volume, Modulation, Tilt };
+  bool isParamGestureActive() const { return paramGesture != ParamGesture::None; }
+  ParamGesture getParamGesture() const { return paramGesture; }
+  bool beginParamGestureAt(float worldX, float worldY);
+  void updateParamGestureAt(float worldY);
+  void endParamGesture();
+
   // Glue a selected note with its contiguous neighbour (VariAudio
   // smart-control glue, moved from the note overlay to the inspector). It
   // requires a selection and the merge is undoable through NoteSplitter.
@@ -595,6 +605,8 @@ private:
   bool bypassView = false;
   void drawPianoKeys(juce::Graphics &g);
   void drawSelectionRect(juce::Graphics &g); // Box selection rectangle
+  // 0.3.0 (V3): per-note drag rectangle in the Formant tool.
+  void drawFormantBoxes(juce::Graphics &g);
   void drawAudioSourceRegionOverlay(juce::Graphics &g);
   void drawRegionPreviews(juce::Graphics &g);
   // Track mode: inactive regions' notes and pitch curves, drawn with the same
@@ -982,6 +994,11 @@ private:
   // reaches selection, undo or the note handlers.
   bool viewPanActive = false;
   juce::Point<float> viewPanLastPosition;
+  // 0.3.0 (V3): parameter gesture (Formant / Amplitude / Modulation / Tilt).
+  ParamGesture paramGesture = ParamGesture::None;
+  float paramGestureStartY = 0.0f;
+  float paramGestureBaseValue = 0.0f;
+  bool paramGestureUsesPixelDrag = false;
   MainViewRegionPreviewList regionPreviews;
   bool trackViewMode = false;
   double regionPreviewsEndSeconds = 0.0;

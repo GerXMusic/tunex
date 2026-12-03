@@ -182,6 +182,9 @@ void PianoRollComponent::paint(juce::Graphics &g)
     // V2/D-373: outline of a ghost covered by an ACTIVE note, above the notes
     // and without touching their body (outline only, no fill).
     drawMidiGuideGhostOutlines(g);
+    // 0.3.0 (V3): in the Formant tool every note shows its drag rectangle.
+    if (currentEditorTool == EditorTool::Formant && !bypassView)
+      drawFormantBoxes(g);
     drawGameValuesDebugOverlay(g);
     drawSelectionRect(g);
 
@@ -461,9 +464,39 @@ void PianoRollComponent::drawPianoKeys(juce::Graphics &g)
                               pitchReferenceHz));
 }
 
-void PianoRollComponent::drawSelectionRect(juce::Graphics &g)
+void PianoRollComponent::drawFormantBoxes(juce::Graphics &g)
 {
-  if (!boxSelector || !boxSelector->isSelecting())
+  // 0.3.0 (V3): in the Formant tool each note shows a rectangle of its own
+  // width, aligned with its start and end. It is the drag target for the
+  // formant; the note keeps its pitch and its position.
+  if (project == nullptr)
+    return;
+
+  for (const auto &note : project->getNotes())
+  {
+    if (note.isRest() || note.isDeleted())
+      continue;
+    const float x = framesToSeconds(note.getStartFrame()) * pixelsPerSecond;
+    const float w = static_cast<float>(
+        framesToSeconds(note.getEndFrame() - note.getStartFrame()) *
+        pixelsPerSecond);
+    const float y = midiToY(note.getAdjustedMidiNote());
+    const juce::Rectangle<float> box(x, y, std::max(4.0f, w),
+                                     pixelsPerSemitone);
+    const bool selected = note.isSelected();
+    g.setColour(APP_COLOR_PRIMARY.withAlpha(selected ? 0.85f : 0.45f));
+    g.drawRoundedRectangle(box.reduced(1.0f), 3.0f, selected ? 1.6f : 1.0f);
+    // The formant is shown as the box's grip: a small notch at the centre,
+    // above or below the body depending on the sign.
+    const float gripOffset = juce::jlimit(-1.0f, 1.0f, note.getFormantShift() / 12.0f);
+    const float gripY = box.getCentreY() + gripOffset * box.getHeight() * 0.35f;
+    g.fillEllipse(juce::Rectangle<float>(0.0f, 0.0f, 5.0f, 5.0f)
+                      .withCentre({box.getCentreX(), gripY}));
+  }
+}
+
+void PianoRollComponent::drawSelectionRect(juce::Graphics &g)
+{  if (!boxSelector || !boxSelector->isSelecting())
     return;
 
   auto rect = boxSelector->getSelectionRect();

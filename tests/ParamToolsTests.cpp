@@ -1,0 +1,265 @@
+// TuneX - Copyright (C) 2026 Keinoaza
+// Part of TuneX, a modified version of PitchNet. Licensed under the GNU
+// Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
+//
+// 0.3.0 (V3) - gesto vertical de Formante, Amplitud, Modulacion e Inclinacion.
+//
+// Criterio escrito antes de medir:
+//   1. Formante: un arrastre vertical cambia SOLO el formante; la altura (F0)
+//      y el tiempo (inicio/fin) de la nota no se mueven.
+//   2. Amplitud: mismo gesto que el deslizador, -24..+12 dB, 0 dB = nivel
+//      propio; el limite se aplica a la nueva edicion.
+//   3. Modulacion: comparte la escala de V1 (-500..+500 %); 0 % aplana.
+//   4. Inclinacion: capas de D-308; el centro (cuerpo) no se mueve.
+//   5. Gesto y deslizador dan el mismo valor; un undo por gesto; los demas
+//      parametros quedan intactos.
+
+#include "../Source/Models/Project.h"
+#include "../Source/UI/PianoRollComponent.h"
+#include "../Source/Undo/PitchUndoManager.h"
+#include "TestAssert.h"
+
+#include <cmath>
+#include <cstdio>
+
+namespace {
+
+constexpr int kSampleRate = 48000;
+
+Note makeNote(int start, int end, float midi) {
+  Note note(start, end, midi);
+  note.setSrcStartFrame(start);
+  note.setSrcEndFrame(end);
+  note.setOriginalMidiNote(midi);
+  note.setDeltaPitch(std::vector<float>(static_cast<size_t>(end - start), 0.0f));
+  return note;
+}
+
+Project makeProject() {
+  Project project;
+  auto &audio = project.getAudioData();
+  audio.sampleRate = kSampleRate;
+  juce::AudioBuffer<float> buffer(1, 400 * HOP_SIZE);
+  double phase = 0.0;
+  for (int i = 0; i < buffer.getNumSamples(); ++i) {
+    const int frame = i / HOP_SIZE;
+    float value = 0.0f;
+    if (frame >= 40 && frame < 340) {
+      phase += 2.0 * 3.14159265358979323846 * 261.6 / kSampleRate;
+      value = 0.3f * static_cast<float>(std::sin(phase));
+    } else {
+      phase = 0.0;
+    }
+    buffer.setSample(0, i, value);
+  }
+  audio.originalWaveform.makeCopyOf(buffer);
+  audio.waveform.makeCopyOf(buffer);
+  audio.melSpectrogram.assign(400, std::vector<float>(NUM_MELS, 1.0f));
+  audio.denseF0.assign(400, 0.0f);
+  audio.voicedMask.assign(400, false);
+  audio.f0.assign(400, 261.6f);
+  audio.basePitch.assign(400, 60.0f);
+  audio.deltaPitch.assign(400, 0.0f);
+  for (int f = 40; f < 340; ++f) {
+    audio.voicedMask[static_cast<size_t>(f)] = true;
+    audio.denseF0[static_cast<size_t>(f)] = 261.6f;
+  }
+  project.addNote(makeNote(40, 340, 60.0f));
+  return project;
+}
+
+bool near(float a, float b, float tol = 5.0e-3f) {
+  return std::abs(a - b) <= tol;
+}
+
+juce::MouseEvent makeEvent(const juce::Component &c, juce::Point<float> at,
+                           bool dragged) {
+  static auto source = juce::Desktop::getInstance().getMainMouseSource();
+  return juce::MouseEvent(
+      source, at, juce::ModifierKeys::leftButtonModifier, 1.0f, 0.0f, 0.0f,
+      0.0f, 0.0f, const_cast<juce::Component *>(&c),
+      const_cast<juce::Component *>(&c), juce::Time::getCurrentTime(), at,
+      juce::Time::getCurrentTime(), 1, dragged);
+}
+
+struct Fixture {
+  Project project;
+  PianoRollComponent roll;
+  PitchUndoManager history;
+  Fixture() {
+    project = makeProject();
+    roll.setSize(900, 420);
+    roll.setProject(&project);
+    roll.setUndoManager(&history);
+    roll.resized();
+  }
+  Note &note() { return project.getNotes().front(); }
+  float noteX() { return static_cast<float>(0.6 * roll.getPixelsPerSecond()); }
+  float noteY() {
+    return (MAX_MIDI_NOTE - 60.0f) * roll.getPixelsPerSemitone();
+  }
+  float inspectorValue(PianoRollComponent::InspectorParam p) {
+    const auto v = roll.getInspectorValue(p);
+    return v.has_value() ? *v : std::nanf("");
+  }
+};
+
+void formantDragKeepsPitchAndTime() {
+  Fixture f;
+  using Param = PianoRollComponent::InspectorParam;
+  f.note().setSelected(true);
+
+  const float midiBefore = f.note().getMidiNote();
+  const int startBefore = f.note().getStartFrame();
+  const int endBefore = f.note().getEndFrame();
+
+  f.roll.setCurrentEditorTool(EditorTool::Formant);
+  CHECK(f.roll.beginParamGestureAt(f.noteX(), f.noteY()));
+  CHECK(f.roll.getParamGesture() == PianoRollComponent::ParamGesture::Formant);
+  f.roll.updateParamGestureAt(f.noteY() - 50.0f); // 50 px up = +2.5 st
+  CHECK(near(f.note().getFormantShift(), 2.5f));
+  // F0 y tiempo intactos.
+  CHECK(near(f.note().getMidiNote(), midiBefore));
+  CHECK(f.note().getStartFrame() == startBefore);
+  CHECK(f.note().getEndFrame() == endBefore);
+  f.roll.endParamGesture();
+
+  CHECK(f.history.canUndo());
+  CHECK(near(f.inspectorValue(Param::Formant), 2.5f));
+  f.history.undo();
+  CHECK(near(f.note().getFormantShift(), 0.0f));
+  f.history.redo();
+  CHECK(near(f.note().getFormantShift(), 2.5f));
+
+  // El deslizador y el gesto comparten valor: mover el slider mueve el modelo.
+  f.roll.beginInspectorEdit(Param::Formant);
+  f.roll.setInspectorEditValue(-1.5f);
+  f.roll.endInspectorEdit();
+  CHECK(near(f.note().getFormantShift(), -1.5f));
+  CHECK(near(f.inspectorValue(Param::Formant), -1.5f));
+  CHECK(near(f.note().getMidiNote(), midiBefore));
+
+  std::printf("formante: gesto = deslizador, F0 y tiempo intactos, undo/redo\n");
+}
+
+void amplitudeRangeAndOwnLevel() {
+  Fixture f;
+  using Param = PianoRollComponent::InspectorParam;
+  f.note().setSelected(true);
+  const float formantBefore = f.note().getFormantShift();
+  const float midiBefore = f.note().getMidiNote();
+
+  f.roll.setCurrentEditorTool(EditorTool::Amplitude);
+  CHECK(f.roll.beginParamGestureAt(f.noteX(), f.noteY()));
+  f.roll.updateParamGestureAt(f.noteY() - 100.0f); // 100 px = +5 dB
+  CHECK(near(f.note().getVolumeDb(), 5.0f));
+  f.roll.endParamGesture();
+  CHECK(near(f.inspectorValue(Param::Volume), 5.0f));
+
+  // Limite superior e inferior en nuevas ediciones.
+  f.roll.beginParamGestureAt(f.noteX(), f.noteY());
+  f.roll.updateParamGestureAt(f.noteY() - 5000.0f);
+  CHECK(near(f.note().getVolumeDb(), 12.0f));
+  f.roll.updateParamGestureAt(f.noteY() + 5000.0f);
+  CHECK(near(f.note().getVolumeDb(), -24.0f));
+  f.roll.endParamGesture();
+
+  // Otros parametros intactos.
+  CHECK(near(f.note().getFormantShift(), formantBefore));
+  CHECK(near(f.note().getMidiNote(), midiBefore));
+
+  // Un valor guardado fuera del rango se conserva al abrir; el limite solo se
+  // aplica a la nueva edicion.
+  f.note().setVolumeDb(-40.0f);
+  CHECK(near(f.note().getVolumeDb(), -40.0f));
+  CHECK(near(f.inspectorValue(Param::Volume), -40.0f));
+  f.roll.beginParamGestureAt(f.noteX(), f.noteY());
+  f.roll.updateParamGestureAt(f.noteY() - 1.0f);
+  CHECK(near(f.note().getVolumeDb(), -24.0f)); // editado: ya dentro del limite
+  f.roll.endParamGesture();
+
+  std::printf("amplitud: -24..+12 dB, 0 = nivel propio, otros parametros "
+              "intactos\n");
+}
+
+void modulationSharesV1Scale() {
+  Fixture f;
+  using Param = PianoRollComponent::InspectorParam;
+  f.note().setSelected(true);
+
+  // Valor inicial: +100 %.
+  CHECK(near(f.inspectorValue(Param::FlattenCurve), 100.0f));
+
+  f.roll.setCurrentEditorTool(EditorTool::PitchModulation);
+  CHECK(f.roll.beginParamGestureAt(f.noteX(), f.noteY()));
+  f.roll.updateParamGestureAt(f.noteY() + 100.0f); // 100 px down = 0 %
+  CHECK(near(f.note().getVibrato(), 0.0f));
+  CHECK(near(f.inspectorValue(Param::FlattenCurve), 0.0f));
+  f.roll.updateParamGestureAt(f.noteY() + 200.0f); // -100 %
+  CHECK(near(f.note().getVibrato(), -1.0f));
+  f.roll.endParamGesture();
+
+  // Una inclinacion previa sobrevive al gesto de modulacion.
+  f.note().setTilt(0.5f);
+  f.note().setTransitionOutMs(80);
+  f.note().setVibrato(1.0f); // +100 %
+  f.roll.beginParamGestureAt(f.noteX(), f.noteY());
+  f.roll.updateParamGestureAt(f.noteY() + 100.0f);
+  f.roll.endParamGesture();
+  CHECK(near(f.note().getTilt(), 0.5f));
+  CHECK(f.note().getTransitionOutMs() == 80);
+  CHECK(near(f.note().getVibrato(), 0.0f)); // +100 - 100 = 0 %
+
+  std::printf("modulacion: misma escala que V1; inclinacion y transicion "
+              "intactas\n");
+}
+
+void tiltKeepsTheCentre() {
+  Fixture f;
+  f.note().setSelected(true);
+  const float midiBefore = f.note().getAdjustedMidiNote();
+
+  f.roll.setCurrentEditorTool(EditorTool::PitchTilt);
+  CHECK(f.roll.beginParamGestureAt(f.noteX(), f.noteY()));
+  f.roll.updateParamGestureAt(f.noteY() - 100.0f); // 100 px = +1 st
+  CHECK(near(f.note().getTilt(), 1.0f));
+  f.roll.endParamGesture();
+
+  // El cuerpo no se mueve: el centro sigue donde estaba.
+  CHECK(near(f.note().getAdjustedMidiNote(), midiBefore));
+
+  std::printf("inclinacion: capas D-308, cuerpo centrado\n");
+}
+
+void mousePathDrivesTheSameGesture() {
+  Fixture f;
+  f.note().setSelected(true);
+  f.roll.setCurrentEditorTool(EditorTool::Formant);
+  // Bring the note into view: the mouse path checks the canvas rectangle.
+  f.roll.setScrollY(f.noteY() - 50.0f);
+
+  const juce::Point<float> screen(f.noteX() + PianoRollComponent::pianoKeysWidth,
+                                  50.0f + PianoRollComponent::headerHeight);
+  f.roll.mouseDown(makeEvent(f.roll, screen, false));
+  CHECK(f.roll.getParamGesture() == PianoRollComponent::ParamGesture::Formant);
+  f.roll.mouseDrag(makeEvent(f.roll, screen.translated(0.0f, -40.0f), true));
+  f.roll.mouseUp(makeEvent(f.roll, screen.translated(0.0f, -40.0f), true));
+  CHECK(near(f.note().getFormantShift(), 2.0f));
+  CHECK(!f.roll.isParamGestureActive());
+  CHECK(f.history.canUndo());
+
+  std::printf("raton: el mismo gesto y un solo paso de undo\n");
+}
+
+} // namespace
+
+int main() {
+  juce::ScopedJuceInitialiser_GUI gui;
+  formantDragKeepsPitchAndTime();
+  amplitudeRangeAndOwnLevel();
+  modulationSharesV1Scale();
+  tiltKeepsTheCentre();
+  mousePathDrivesTheSameGesture();
+  std::printf("ParamToolsTests passed\n");
+  return 0;
+}

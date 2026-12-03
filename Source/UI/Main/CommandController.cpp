@@ -250,7 +250,8 @@ void CommandController::getCommandInfo(juce::CommandID commandID,
                    TR("category.edit_mode"), 0);
     result.addDefaultKeypress(juce::KeyPress::F3Key,
                               juce::ModifierKeys::noModifiers);
-    result.setActive(false); // no engine yet: honest, like the disabled row
+    result.setActive(project != nullptr && owner.toolGroupEnabled);
+    result.setTicked(toolGroupOfActive() == EditorTool::Formant);
     break;
 
   case CommandIDs::activateAmplitudeTool:
@@ -259,7 +260,8 @@ void CommandController::getCommandInfo(juce::CommandID commandID,
                    TR("category.edit_mode"), 0);
     result.addDefaultKeypress(juce::KeyPress::F4Key,
                               juce::ModifierKeys::noModifiers);
-    result.setActive(false); // no engine yet
+    result.setActive(project != nullptr && owner.toolGroupEnabled);
+    result.setTicked(toolGroupOfActive() == EditorTool::Amplitude);
     break;
 
   case CommandIDs::activateTimingTool:
@@ -521,7 +523,15 @@ bool CommandController::perform(const juce::ApplicationCommandTarget::Invocation
     return true;
 
   case CommandIDs::activateFormantTool:
+    if (owner.toolGroupEnabled)
+      owner.selectEditorTool(EditorTool::Formant);
+    return true;
+
   case CommandIDs::activateAmplitudeTool:
+    if (owner.toolGroupEnabled)
+      owner.selectEditorTool(EditorTool::Amplitude);
+    return true;
+
   case CommandIDs::leveling:
   case CommandIDs::cutNotes:
   case CommandIDs::copyNotes:

@@ -457,6 +457,14 @@ void PianoRollComponent::updateMouseCursorForEditMode()
     setMouseCursor(juce::MouseCursor::CrosshairCursor);
     return;
   }
+  if (currentEditorTool == EditorTool::Formant ||
+      currentEditorTool == EditorTool::Amplitude ||
+      currentEditorTool == EditorTool::PitchModulation ||
+      currentEditorTool == EditorTool::PitchTilt)
+  {
+    setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+    return;
+  }
   if (editMode == EditMode::Split)
   {
     setMouseCursor(juce::MouseCursor::NormalCursor);

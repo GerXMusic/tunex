@@ -151,6 +151,15 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
       setMouseCursor(juce::MouseCursor::CrosshairCursor);
       return;
     }
+    // 0.3.0 (V3): Formant, Amplitude, Modulation and Tilt drag vertically on
+    // the note and edit only their own parameter. The pitch body drag is not
+    // reachable here.
+    if ((currentEditorTool == EditorTool::Formant ||
+         currentEditorTool == EditorTool::Amplitude ||
+         currentEditorTool == EditorTool::PitchModulation ||
+         currentEditorTool == EditorTool::PitchTilt) &&
+        beginParamGestureAt(adjustedX, adjustedY))
+      return;
   }
 
   // Cmd-click on a segment toggles its selection (VariAudio); zoom-drag
