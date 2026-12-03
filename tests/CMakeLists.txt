@@ -110,6 +110,8 @@ set(PITCHNET_TEST_SOURCES
     # D-302: borde izquierdo del silencio por energia (ataque/consonante).
     NoteDeleteAttackTests.cpp
     NoteResetTests.cpp
+    # V1 0.2.x (D-419/D-425): clasico estable por debajo de -4 st.
+    ClassicLowShiftTests.cpp
     # V2 0.2.x (D-420): Ajustes al minimo, sin recorte ni solapes.
     SettingsLayoutTests.cpp
     # D-258: motor por bloque; D-260: bypass con el original; T7: predicado.
