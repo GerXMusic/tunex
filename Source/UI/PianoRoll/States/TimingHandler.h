@@ -6,6 +6,8 @@
 #include <utility>
 #include <vector>
 
+class Note;
+
 class TimingHandler final : public InteractionHandler
 {
 public:
@@ -44,12 +46,15 @@ private:
   std::vector<Boundary> buildBoundaries() const;
   int findBoundary(float worldX, float worldY,
                    const std::vector<Boundary>& boundaries) const;
-  // V6: one resolver for hover and press. Edge hit zone first (boundary
-  // gesture); otherwise the nearest edge of the note under the pointer
-  // (stretch). `stretch` tells which one won.
+  // V6 (0.3.7): one resolver for hover and press. A lateral border of the
+  // note under the pointer wins over the frontier gesture, even on a shared
+  // bar. Away from a note border the frontier keeps its gesture; inside the
+  // note, the nearest edge still stretches. `stretchNote`/`movesEnd` identify
+  // the exact note and side so hover and press agree.
   int resolveBoundaryIndex(float worldX, float worldY,
                            const std::vector<Boundary>& boundaries,
-                           bool& stretch) const;
+                           bool& stretch, Note*& stretchNote,
+                           bool& movesEnd) const;
   std::vector<Note*> collectAffectedNotes(const Boundary& boundary) const;
   std::vector<Note*> collectAffectedNotes(
       const std::vector<Boundary>& boundaries) const;

@@ -159,6 +159,10 @@ public:
                                                  float worldY) const;
   int getEditableJoinCountForTest() const;
   int findTransitionJoinAtForTest(float worldX, float worldY) const;
+  // V6: hover on a note's lateral border resolves to stretch, not frontier.
+  bool isTimingStretchHoverForTest() const;
+  // V6: the frame span drawn while dragging Separation with space.
+  std::optional<std::pair<int, int>> getSeparationSpacePreviewForTest() const;
   void setTransitionJoinHover(float worldX, float worldY);
   bool beginTransitionJoinGestureAt(float worldX, float worldY);
   void updateTransitionJoinGestureAt(float worldX);

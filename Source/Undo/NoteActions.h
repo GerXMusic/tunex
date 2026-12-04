@@ -506,22 +506,24 @@ private:
 class NoteSeparateSpaceAction : public UndoableAction
 {
 public:
+    // V6 (0.3.7): the hole may start or end at a note border, so the result
+    // can have two parts instead of three. `parts` is ordered by start frame
+    // and parts[0] always keeps the original start.
     NoteSeparateSpaceAction(Project *proj, const Note &original,
-                            const Note &left, const Note &middle,
-                            const Note &right,
+                            std::vector<Note> resultParts,
                             std::function<void()> onChanged = nullptr)
-        : project(proj), originalNote(original), leftNote(left),
-          middleNote(middle), rightNote(right), onChanged(onChanged) {}
+        : project(proj), originalNote(original), parts(std::move(resultParts)),
+          onChanged(onChanged) {}
 
     void undo() override
     {
-        if (!project)
+        if (!project || parts.size() < 2)
             return;
-        project->removeNoteByStartFrame(middleNote.getStartFrame());
-        project->removeNoteByStartFrame(rightNote.getStartFrame());
+        for (size_t i = 1; i < parts.size(); ++i)
+            project->removeNoteByStartFrame(parts[i].getStartFrame());
         for (auto &note : project->getNotes())
         {
-            if (note.getStartFrame() == leftNote.getStartFrame())
+            if (note.getStartFrame() == originalNote.getStartFrame())
             {
                 note = originalNote;
                 markForRender(note);
@@ -535,21 +537,20 @@ public:
 
     void redo() override
     {
-        if (!project)
+        if (!project || parts.empty())
             return;
         for (auto &note : project->getNotes())
         {
             if (note.getStartFrame() == originalNote.getStartFrame())
             {
-                note = leftNote;
+                note = parts.front();
                 markForRender(note);
                 break;
             }
         }
-        if (Note *middle = project->addNote(middleNote))
-            markForRender(*middle);
-        if (Note *right = project->addNote(rightNote))
-            markForRender(*right);
+        for (size_t i = 1; i < parts.size(); ++i)
+            if (Note *part = project->addNote(parts[i]))
+                markForRender(*part);
         dirtyRange(originalNote);
         if (onChanged)
             onChanged();
@@ -578,9 +579,7 @@ private:
 
     Project *project;
     Note originalNote;
-    Note leftNote;
-    Note middleNote;
-    Note rightNote;
+    std::vector<Note> parts;
     std::function<void()> onChanged;
 };
 

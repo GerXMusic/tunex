@@ -118,15 +118,75 @@ int TimingHandler::findBoundary(float worldX, float,
 
 int TimingHandler::resolveBoundaryIndex(
     float worldX, float worldY, const std::vector<Boundary>& boundaries,
-    bool& stretch) const
+    bool& stretch, Note*& stretchNote, bool& movesEnd) const
 {
   stretch = false;
-  const int edge = findBoundary(worldX, worldY, boundaries);
-  if (edge >= 0)
-    return edge;
+  stretchNote = nullptr;
+  movesEnd = false;
   if (owner_.project == nullptr)
     return -1;
 
+  constexpr float kBorderZone = 6.0f;
+  constexpr float kEdgeTolerance = 1.0f;
+  const auto boundaryIndexFor = [&](float frame) {
+    for (size_t i = 0; i < boundaries.size(); ++i)
+      if (std::abs(boundaries[i].frame - frame) < 0.5f)
+        return static_cast<int>(i);
+    return -1;
+  };
+
+  // 1. A lateral border of the note under the pointer wins, even when it
+  // coincides with a shared bar. Equal distances prefer the start side, so at
+  // the exact bar hover and press both resolve to the right note's start.
+  float bestDistance = kBorderZone + 1.0f;
+  for (auto &note : owner_.project->getNotes())
+  {
+    if (note.isRest() || note.isDeleted())
+      continue;
+    const float startX = static_cast<float>(
+        framesToSeconds(note.getVisualStartFrame()) * owner_.pixelsPerSecond);
+    const float endX = static_cast<float>(
+        framesToSeconds(note.getVisualEndFrame()) * owner_.pixelsPerSecond);
+    const float noteY =
+        (MAX_MIDI_NOTE - note.getAdjustedMidiNote()) * owner_.pixelsPerSemitone;
+    if (worldX < startX - kEdgeTolerance || worldX > endX + kEdgeTolerance ||
+        worldY < noteY || worldY > noteY + owner_.pixelsPerSemitone)
+      continue;
+    const float startDistance = std::abs(worldX - startX);
+    // A tie (the exact shared bar, within float noise) prefers the start of
+    // the note on the right, which is the note under the pointer.
+    if (startDistance <= kBorderZone &&
+        startDistance <= bestDistance + kEdgeTolerance)
+    {
+      bestDistance = startDistance;
+      stretchNote = &note;
+      movesEnd = false;
+    }
+    const float endDistance = std::abs(worldX - endX);
+    if (endDistance <= kBorderZone &&
+        endDistance < bestDistance - kEdgeTolerance)
+    {
+      bestDistance = endDistance;
+      stretchNote = &note;
+      movesEnd = true;
+    }
+  }
+  if (stretchNote != nullptr)
+  {
+    stretch = true;
+    const float frame = movesEnd
+                            ? static_cast<float>(stretchNote->getVisualEndFrame())
+                            : static_cast<float>(
+                                  stretchNote->getVisualStartFrame());
+    return boundaryIndexFor(frame);
+  }
+
+  // 2. Away from a note border the frontier gesture keeps its behaviour.
+  const int edge = findBoundary(worldX, worldY, boundaries);
+  if (edge >= 0)
+    return edge;
+
+  // 3. Inside the note, the nearest edge still stretches (legacy V6).
   Note *under = nullptr;
   for (auto &note : owner_.project->getNotes())
   {
@@ -156,13 +216,15 @@ int TimingHandler::resolveBoundaryIndex(
       (worldX - startX <= endX - worldX)
           ? static_cast<float>(under->getVisualStartFrame())
           : static_cast<float>(under->getVisualEndFrame());
-  for (size_t i = 0; i < boundaries.size(); ++i)
-    if (std::abs(boundaries[i].frame - edgeFrame) < 0.5f)
-    {
-      stretch = true;
-      return static_cast<int>(i);
-    }
-  return -1;
+  const int index = boundaryIndexFor(edgeFrame);
+  if (index >= 0)
+  {
+    stretch = true;
+    stretchNote = under;
+    movesEnd = std::abs(edgeFrame -
+                        static_cast<float>(under->getVisualEndFrame())) < 0.5f;
+  }
+  return index;
 }
 
 std::vector<Note*> TimingHandler::collectAffectedNotes(
@@ -393,8 +455,11 @@ bool TimingHandler::mouseDown(const juce::MouseEvent& e, float worldX,
 
   const auto boundaries = buildBoundaries();
   bool stretchHit = false;
+  Note *stretchNote = nullptr;
+  bool stretchMovesEnd = false;
   const int index = resolveBoundaryIndex(worldX, worldY, boundaries,
-                                         stretchHit);
+                                         stretchHit, stretchNote,
+                                         stretchMovesEnd);
 
   if (index < 0)
   {
@@ -409,6 +474,7 @@ bool TimingHandler::mouseDown(const juce::MouseEvent& e, float worldX,
   }
 
   activeBoundary = boundaries[static_cast<size_t>(index)];
+  const bool stretchGesture = stretchHit && stretchNote != nullptr;
   if (e.mods.isShiftDown() && isSelected(activeBoundary))
   {
     removeSelected(activeBoundary);
@@ -419,7 +485,29 @@ bool TimingHandler::mouseDown(const juce::MouseEvent& e, float worldX,
   if (!e.mods.isShiftDown() && !isSelected(activeBoundary))
     selectedBoundaries.clear();
   addSelected(activeBoundary);
-  dragBoundaries = resolveSelection(boundaries);
+  if (stretchGesture)
+  {
+    // V6 (0.3.7): stretching moves ONLY the grabbed note's edge; the opposite
+    // end (and the neighbour sharing the bar) stays where it is. The synthetic
+    // one-sided boundary also drives the preview, the limits and the undo.
+    Boundary oneSided = activeBoundary;
+    oneSided.restCompanion = nullptr;
+    if (stretchMovesEnd)
+    {
+      oneSided.left = stretchNote;
+      oneSided.right = nullptr;
+    }
+    else
+    {
+      oneSided.left = nullptr;
+      oneSided.right = stretchNote;
+    }
+    dragBoundaries = {oneSided};
+  }
+  else
+  {
+    dragBoundaries = resolveSelection(boundaries);
+  }
   before = captureAffected(dragBoundaries);
   const auto deltaRange = getGroupDeltaRange(dragBoundaries);
   minimumDelta = deltaRange.first;
@@ -537,8 +625,11 @@ void TimingHandler::mouseMove(const juce::MouseEvent& e, float worldX,
 
   const auto boundaries = buildBoundaries();
   bool stretchHit = false;
+  Note *stretchNote = nullptr;
+  bool stretchMovesEnd = false;
   const int index = resolveBoundaryIndex(worldX, worldY, boundaries,
-                                         stretchHit);
+                                         stretchHit, stretchNote,
+                                         stretchMovesEnd);
   hoverStretchActive = stretchHit && index >= 0;
   const float nextHover = index >= 0
                               ? boundaries[static_cast<size_t>(index)].frame

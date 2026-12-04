@@ -5,10 +5,13 @@
 // 0.3.0 (V6) - Stretch contextual sobre la onda.
 //
 // Criterio escrito antes de medir:
-//   1. Con la herramienta Tiempo, arrastrar DENTRO de la nota (lejos del borde)
-//      estira el extremo mas cercano y conserva el opuesto.
-//   2. La zona del borde (6 px) sigue siendo el gesto de frontera de D-242.
-//   3. Un arrastre = un paso de undo.
+//   1. Con la herramienta Tiempo, el borde lateral de la nota (6 px) estira
+//      ese extremo, con el opuesto fijo, incluso si coincide con una barra
+//      compartida. Dentro de la nota sigue valiendo el extremo mas cercano.
+//   2. Hover y pulsacion resuelven la misma nota y el mismo lado.
+//   3. El gesto de frontera de D-242 se conserva donde el puntero no agarra el
+//      borde de una nota.
+//   4. Un arrastre = un paso de undo.
 
 #include "../Source/Models/Project.h"
 #include "../Source/UI/PianoRollComponent.h"
@@ -75,9 +78,27 @@ struct Fixture {
     return static_cast<float>(frame) * HOP_SIZE / kRate *
            roll.getPixelsPerSecond();
   }
+  // The gesture converts x -> frame with the app's SAMPLE_RATE/HOP_SIZE.
+  float xOfFrameApp(int frame) {
+    return static_cast<float>(frame) * HOP_SIZE / SAMPLE_RATE *
+           roll.getPixelsPerSecond();
+  }
+  int framesForPixels(float pixels) {
+    return static_cast<int>(std::lround(pixels / roll.getPixelsPerSecond() *
+                                        SAMPLE_RATE / HOP_SIZE));
+  }
   float screenY() {
     return noteY() + 4.0f - static_cast<float>(roll.getScrollY()) +
            static_cast<float>(PianoRollComponent::headerHeight);
+  }
+  float screenYForMidi(float midi) {
+    return (MAX_MIDI_NOTE - midi) * roll.getPixelsPerSemitone() + 4.0f -
+           static_cast<float>(roll.getScrollY()) +
+           static_cast<float>(PianoRollComponent::headerHeight);
+  }
+  float screenX(float worldX) {
+    return worldX - static_cast<float>(roll.getScrollX()) +
+           static_cast<float>(PianoRollComponent::pianoKeysWidth);
   }
 };
 
@@ -131,24 +152,113 @@ void dragInsideLeftHalfStretchesTheStart() {
   std::printf("stretch izquierda: inicio se mueve, fin intacto\n");
 }
 
-void boundaryZoneKeepsItsGesture() {
+void borderAtSharedBarStretchesOnlyTheGrabbedNote() {
   Fixture f;
-  const int startBefore = f.note().getStartFrame();
-  const int endBefore = f.note().getEndFrame();
-  // 2 px from the right edge: still the boundary hit zone.
-  const float pressX = f.xOfFrame(endBefore) - 2.0f;
-  const juce::Point<float> press(pressX + PianoRollComponent::pianoKeysWidth,
-                                 f.screenY());
+  f.project.addNote(makeNote(300, 500, 60.0f));
+  auto &left = f.project.getNotes()[0];
+  auto &right = f.project.getNotes()[1];
+  const int endBefore = left.getEndFrame();
+  const int rightStartBefore = right.getStartFrame();
+  const int startBefore = left.getStartFrame();
+
+  // 2 px inside the left note's end: the shared bar is at 300.
+  const float pressX = f.xOfFrameApp(endBefore) - 2.0f;
+  const juce::Point<float> press(f.screenX(pressX), f.screenY());
+  f.roll.mouseMove(makeEvent(f.roll, press, false));
+  CHECK(f.roll.isTimingStretchHoverForTest());
   f.roll.mouseDown(makeEvent(f.roll, press, false));
   f.roll.mouseDrag(makeEvent(f.roll, press.translated(-40.0f, 0.0f), true));
   f.roll.mouseUp(makeEvent(f.roll, press.translated(-40.0f, 0.0f), true));
-  const int expected = static_cast<int>(std::lround(
-      40.0f / f.roll.getPixelsPerSecond() * kRate /
-      static_cast<float>(HOP_SIZE)));
-  CHECK(std::abs(f.note().getEndFrame() - (endBefore - expected)) <= 6);
-  CHECK(f.note().getStartFrame() == startBefore);
 
-  std::printf("borde: el gesto de frontera sigue siendo el mismo\n");
+  const int expected = f.framesForPixels(40.0f);
+  CHECK(std::abs(left.getEndFrame() - (endBefore - expected)) <= 6);
+  CHECK(left.getStartFrame() == startBefore);
+  CHECK(right.getStartFrame() == rightStartBefore); // vecina fija
+  CHECK(f.history.canUndo());
+  f.history.undo();
+  CHECK(left.getEndFrame() == endBefore);
+  CHECK(right.getStartFrame() == rightStartBefore);
+
+  // Exact bar: resolves to the right note's start (same hover and press).
+  const juce::Point<float> bar(f.screenX(f.xOfFrameApp(endBefore)),
+                               f.screenY());
+  f.roll.mouseMove(makeEvent(f.roll, bar, false));
+  CHECK(f.roll.isTimingStretchHoverForTest());
+  f.roll.mouseDown(makeEvent(f.roll, bar, false));
+  f.roll.mouseDrag(makeEvent(f.roll, bar.translated(40.0f, 0.0f), true));
+  f.roll.mouseUp(makeEvent(f.roll, bar.translated(40.0f, 0.0f), true));
+  CHECK(left.getEndFrame() == endBefore); // la izquierda no se mueve
+  CHECK(right.getStartFrame() == rightStartBefore + expected);
+  f.history.undo();
+  CHECK(right.getStartFrame() == rightStartBefore);
+
+  std::printf("stretch: barra compartida, borde 2 px y barra exacta, vecina "
+              "fija\n");
+}
+
+void frontierGestureSurvivesAwayFromNoteBorders() {
+  Fixture f;
+  f.project.addNote(makeNote(300, 500, 60.0f));
+  auto &left = f.project.getNotes()[0];
+  auto &right = f.project.getNotes()[1];
+  const int leftEndBefore = left.getEndFrame();
+  const int rightStartBefore = right.getStartFrame();
+  // Same x as the shared bar but a row with no note: frontier gesture.
+  const juce::Point<float> press(f.screenX(f.xOfFrameApp(300)),
+                                 f.screenYForMidi(61.0f));
+  f.roll.mouseMove(makeEvent(f.roll, press, false));
+  CHECK(!f.roll.isTimingStretchHoverForTest());
+  f.roll.mouseDown(makeEvent(f.roll, press, false));
+  f.roll.mouseDrag(makeEvent(f.roll, press.translated(40.0f, 0.0f), true));
+  f.roll.mouseUp(makeEvent(f.roll, press.translated(40.0f, 0.0f), true));
+  const int expected = f.framesForPixels(40.0f);
+  CHECK(std::abs(left.getEndFrame() - (leftEndBefore + expected)) <= 6);
+  CHECK(std::abs(right.getStartFrame() - (rightStartBefore + expected)) <= 6);
+
+  std::printf("stretch: la frontera conserva su gesto fuera del borde de la "
+              "nota\n");
+}
+
+void bothBordersAtTwoZooms() {
+  for (float pps : {100.0f, 200.0f}) {
+    Fixture f;
+    f.roll.setPixelsPerSecond(pps);
+    f.roll.resized();
+    const int startBefore = f.note().getStartFrame();
+    const int endBefore = f.note().getEndFrame();
+    const int expected = f.framesForPixels(40.0f);
+
+    // Borde izquierdo: se mueve el inicio, el fin queda fijo.
+    {
+      const juce::Point<float> press(
+          f.screenX(f.xOfFrameApp(startBefore) + 2.0f), f.screenY());
+      f.roll.mouseMove(makeEvent(f.roll, press, false));
+      CHECK(f.roll.isTimingStretchHoverForTest());
+      f.roll.mouseDown(makeEvent(f.roll, press, false));
+      f.roll.mouseDrag(makeEvent(f.roll, press.translated(40.0f, 0.0f), true));
+      f.roll.mouseUp(makeEvent(f.roll, press.translated(40.0f, 0.0f), true));
+      CHECK(std::abs(f.note().getStartFrame() - (startBefore + expected)) <= 6);
+      CHECK(f.note().getEndFrame() == endBefore);
+      f.history.undo();
+      CHECK(f.note().getStartFrame() == startBefore);
+    }
+
+    // Borde derecho: se mueve el fin, el inicio queda fijo.
+    {
+      const juce::Point<float> press(
+          f.screenX(f.xOfFrameApp(endBefore) - 2.0f), f.screenY());
+      f.roll.mouseMove(makeEvent(f.roll, press, false));
+      CHECK(f.roll.isTimingStretchHoverForTest());
+      f.roll.mouseDown(makeEvent(f.roll, press, false));
+      f.roll.mouseDrag(makeEvent(f.roll, press.translated(-40.0f, 0.0f), true));
+      f.roll.mouseUp(makeEvent(f.roll, press.translated(-40.0f, 0.0f), true));
+      CHECK(std::abs(f.note().getEndFrame() - (endBefore - expected)) <= 6);
+      CHECK(f.note().getStartFrame() == startBefore);
+      f.history.undo();
+      CHECK(f.note().getEndFrame() == endBefore);
+    }
+  }
+  std::printf("stretch: ambos bordes a 100 y 200 px/s, opuesto fijo\n");
 }
 
 void noJumpAndSameDeltaAtTwoZooms() {
@@ -203,7 +313,9 @@ int main() {
   juce::ScopedJuceInitialiser_GUI gui;
   dragInsideRightHalfStretchesTheEnd();
   dragInsideLeftHalfStretchesTheStart();
-  boundaryZoneKeepsItsGesture();
+  borderAtSharedBarStretchesOnlyTheGrabbedNote();
+  frontierGestureSurvivesAwayFromNoteBorders();
+  bothBordersAtTwoZooms();
   noJumpAndSameDeltaAtTwoZooms();
   std::printf("TimingStretchTests passed\n");
   return 0;

@@ -286,11 +286,14 @@ void drawGuiIcon(juce::Graphics& g, GuiIcon icon, juce::Rectangle<float> bounds,
     }
     case GuiIcon::SeparationSpaceTool:
     {
-        // Two halves with a gap: the removed span in the middle.
-        g.drawLine({ at(0.20f, 0.18f), at(0.20f, 0.82f) }, strokeWidth);
-        g.drawLine({ at(0.80f, 0.18f), at(0.80f, 0.82f) }, strokeWidth);
-        g.drawLine({ at(0.38f, 0.50f), at(0.46f, 0.50f) }, strokeWidth);
-        g.drawLine({ at(0.54f, 0.50f), at(0.62f, 0.50f) }, strokeWidth);
+        // V6 (0.3.7): ][ - two brackets back to back, the open gap between
+        // them. The normal Separation keeps its scissors icon.
+        g.drawLine({ at(0.40f, 0.18f), at(0.40f, 0.82f) }, strokeWidth);
+        g.drawLine({ at(0.40f, 0.18f), at(0.26f, 0.18f) }, strokeWidth);
+        g.drawLine({ at(0.40f, 0.82f), at(0.26f, 0.82f) }, strokeWidth);
+        g.drawLine({ at(0.60f, 0.18f), at(0.60f, 0.82f) }, strokeWidth);
+        g.drawLine({ at(0.60f, 0.18f), at(0.74f, 0.18f) }, strokeWidth);
+        g.drawLine({ at(0.60f, 0.82f), at(0.74f, 0.82f) }, strokeWidth);
         break;
     }
     case GuiIcon::Menu:

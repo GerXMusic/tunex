@@ -22,6 +22,8 @@ int SplitHandler::frameAtX(float worldX) const {
 void SplitHandler::clearSpaceGesture() {
   const bool had = spaceNote != nullptr;
   spaceNote = nullptr;
+  spaceAnchorLeft = nullptr;
+  spaceAnchorRight = nullptr;
   spaceAnchorFrame = -1;
   spaceStartFrame = -1;
   spaceEndFrame = -1;
@@ -29,45 +31,72 @@ void SplitHandler::clearSpaceGesture() {
     owner_.repaint();
 }
 
+void SplitHandler::updateSpaceSpan(int frame) {
+  if (spaceNote == nullptr)
+    return;
+
+  // At a shared bar the side dragged toward owns the hole. A click (release
+  // on the bar itself) keeps the note under the pointer.
+  if (spaceAnchorLeft != nullptr && spaceAnchorRight != nullptr) {
+    if (frame < spaceAnchorFrame)
+      spaceNote = spaceAnchorLeft;
+    else if (frame > spaceAnchorFrame)
+      spaceNote = spaceAnchorRight;
+  }
+
+  const int noteStart = spaceNote->getStartFrame();
+  const int noteEnd = spaceNote->getEndFrame();
+  int start = std::min(spaceAnchorFrame, frame);
+  int end = std::max(spaceAnchorFrame, frame);
+  start = juce::jlimit(noteStart, noteEnd, start);
+  end = juce::jlimit(noteStart, noteEnd, end);
+
+  // A click or a sub-frame drag opens the minimum analysis frame.
+  if (end - start < 1) {
+    if (frame <= noteStart) {
+      start = noteStart;
+      end = std::min(noteEnd, noteStart + 1);
+    } else if (frame >= noteEnd) {
+      end = noteEnd;
+      start = std::max(noteStart, noteEnd - 1);
+    } else {
+      start = juce::jlimit(noteStart, noteEnd - 1, spaceAnchorFrame);
+      end = start + 1;
+    }
+  }
+
+  // Never swallow the whole note: one half must remain, never a zero-frame
+  // fragment.
+  if (start == noteStart && end == noteEnd) {
+    if (frame >= spaceAnchorFrame)
+      end = noteEnd - 1;
+    else
+      start = noteStart + 1;
+  }
+
+  spaceStartFrame = start;
+  spaceEndFrame = end;
+}
+
 void SplitHandler::finishSpaceGesture() {
   Note *note = spaceNote;
-  const int anchor = spaceAnchorFrame;
   const int start = spaceStartFrame;
   const int end = spaceEndFrame;
-  // Copy the identity before the split: the project vector may move.
-  const int noteStart = note != nullptr ? note->getStartFrame() : -1;
-  const int noteEnd = note != nullptr ? note->getEndFrame() : -1;
   spaceNote = nullptr;
+  spaceAnchorLeft = nullptr;
+  spaceAnchorRight = nullptr;
   spaceAnchorFrame = -1;
   spaceStartFrame = -1;
   spaceEndFrame = -1;
 
-  if (note == nullptr || owner_.project == nullptr || noteStart < 0 ||
-      end - start < 2)
+  if (note == nullptr || owner_.project == nullptr || end <= start)
     return;
-  // The gesture must stay inside ONE note. A drag whose release is on (or
-  // beyond) a frontier is rejected without editing.
-  if (anchor <= noteStart || anchor >= noteEnd || start <= noteStart ||
-      end >= noteEnd)
+  if (!owner_.noteSplitter->splitNoteWithSpace(note, start, end))
     return;
 
-  // Re-find the note: nothing should have moved, but the vector is the owner.
-  Note *target = nullptr;
-  for (auto &candidate : owner_.project->getNotes())
-    if (candidate.getStartFrame() == noteStart &&
-        candidate.getEndFrame() == noteEnd)
-    {
-      target = &candidate;
-      break;
-    }
-  if (target == nullptr)
-    return;
-
-  if (owner_.noteSplitter->splitNoteWithSpace(target, start, end)) {
-    owner_.repaint();
-    if (owner_.onPitchEditFinished)
-      owner_.onPitchEditFinished();
-  }
+  owner_.repaint();
+  if (owner_.onPitchEditFinished)
+    owner_.onPitchEditFinished();
 }
 
 bool SplitHandler::mouseDown(const juce::MouseEvent &e, float worldX,
@@ -75,18 +104,40 @@ bool SplitHandler::mouseDown(const juce::MouseEvent &e, float worldX,
   if (!owner_.isCanvasPoint(e))
     return false;
 
-  // 0.3.0 (V6): Separation with space is a drag inside one note.
+  // 0.3.0 (V6): Separation with space. V6 (0.3.7) accepts any point of the
+  // note, its two borders included; at a shared bar the drag direction picks
+  // the note. A click uses the note under the pointer.
   if (owner_.currentEditorTool == EditorTool::SeparationWithSpace) {
-    Note *note = owner_.noteSplitter->findNoteAt(worldX, worldY);
-    if (note == nullptr || note->isRest())
+    if (owner_.project == nullptr)
       return false;
     const int frame = frameAtX(worldX);
-    if (frame <= note->getStartFrame() || frame >= note->getEndFrame())
+    spaceNote = nullptr;
+    spaceAnchorLeft = nullptr;
+    spaceAnchorRight = nullptr;
+    for (auto &note : owner_.project->getNotes()) {
+      if (note.isRest() || note.isDeleted())
+        continue;
+      const float noteY =
+          (MAX_MIDI_NOTE - note.getAdjustedMidiNote()) *
+          owner_.pixelsPerSemitone;
+      if (worldY < noteY || worldY > noteY + owner_.pixelsPerSemitone)
+        continue;
+      if (frame < note.getStartFrame() || frame > note.getEndFrame())
+        continue;
+      if (frame == note.getStartFrame())
+        spaceAnchorRight = &note;
+      if (frame == note.getEndFrame())
+        spaceAnchorLeft = &note;
+      if (frame > note.getStartFrame() && frame < note.getEndFrame())
+        spaceNote = &note;
+    }
+    if (spaceNote == nullptr)
+      spaceNote =
+          spaceAnchorRight != nullptr ? spaceAnchorRight : spaceAnchorLeft;
+    if (spaceNote == nullptr)
       return false;
-    spaceNote = note;
     spaceAnchorFrame = frame;
-    spaceStartFrame = frame;
-    spaceEndFrame = frame;
+    updateSpaceSpan(frame);
     owner_.repaint();
     return true;
   }
@@ -111,9 +162,7 @@ bool SplitHandler::mouseDrag(const juce::MouseEvent &e, float worldX,
   juce::ignoreUnused(e, worldY);
   if (spaceNote == nullptr)
     return false;
-  const int frame = frameAtX(worldX);
-  spaceStartFrame = std::min(spaceAnchorFrame, frame);
-  spaceEndFrame = std::max(spaceAnchorFrame, frame);
+  updateSpaceSpan(frameAtX(worldX));
   owner_.repaint();
   return true;
 }
@@ -123,11 +172,8 @@ bool SplitHandler::mouseUp(const juce::MouseEvent &e, float worldX,
   juce::ignoreUnused(e, worldY);
   if (spaceNote == nullptr)
     return false;
-  // The release edge is the truth: a crossing beyond the note is rejected in
-  // finishSpaceGesture, even if the drag preview clamped it.
-  const int releaseFrame = frameAtX(worldX);
-  spaceStartFrame = std::min(spaceAnchorFrame, releaseFrame);
-  spaceEndFrame = std::max(spaceAnchorFrame, releaseFrame);
+  // The release edge is the truth; updateSpaceSpan clamps it to the target.
+  updateSpaceSpan(frameAtX(worldX));
   finishSpaceGesture();
   return true;
 }

@@ -49,12 +49,17 @@ private:
   Note *mergeFirstNote = nullptr;
   Note *mergeSecondNote = nullptr;
 
-  // Separation with space: press inside one note, drag to the opposite edge.
+  // Separation with space: press anywhere in one note (borders included) and
+  // drag. At a shared bar the drag direction picks the target note; a click
+  // keeps the note under the pointer.
   Note *spaceNote = nullptr;
+  Note *spaceAnchorLeft = nullptr;
+  Note *spaceAnchorRight = nullptr;
   int spaceAnchorFrame = -1;
   int spaceStartFrame = -1;
   int spaceEndFrame = -1;
 
   int frameAtX(float worldX) const;
+  void updateSpaceSpan(int frame);
   void finishSpaceGesture();
 };

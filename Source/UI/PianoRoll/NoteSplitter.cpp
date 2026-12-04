@@ -360,66 +360,103 @@ bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame,
 
 bool NoteSplitter::splitNoteWithSpace(Note* note, int holeStartFrame,
                                       int holeEndFrame) {
-    if (!note || !project || note->isRest())
+    if (!note || !project || note->isRest() || note->isDeleted())
         return false;
 
     const int noteStart = note->getStartFrame();
     const int noteEnd = note->getEndFrame();
-    // The two edges must be strictly inside ONE note. If the drag crossed a
-    // frontier the gesture is rejected without editing anything.
-    if (holeStartFrame <= noteStart || holeEndFrame >= noteEnd ||
-        holeEndFrame - holeStartFrame < 2)
+    // V6 (0.3.7): the hole may touch either border, so limit it to the target
+    // note instead of rejecting it. One analysis frame is the minimum; a hole
+    // that would swallow the whole note is not a separation (no half remains).
+    if (holeStartFrame > holeEndFrame)
+        std::swap(holeStartFrame, holeEndFrame);
+    holeStartFrame = juce::jlimit(noteStart, noteEnd, holeStartFrame);
+    holeEndFrame = juce::jlimit(noteStart, noteEnd, holeEndFrame);
+    if (holeEndFrame - holeStartFrame < 1)
+        return false;
+    if (holeStartFrame == noteStart && holeEndFrame == noteEnd)
         return false;
 
     const Note originalNote = *note;
 
-    // First cut at the right edge of the hole: [start, holeEnd) + [holeEnd, end).
-    if (!splitNoteAtFrame(note, holeEndFrame, /*addUndoAction=*/false))
-        return false;
+    const auto markGap = [this](Note &gap) {
+        // A tombstone, not a deletion: deleted + rest so the UI hides it and
+        // the archive persists it, plus `gap` so the renderer cuts the exact
+        // span with 2 ms edge fades.
+        gap.setGap(true);
+        gap.setDeleted(true);
+        gap.setRest(true);
+        DocumentNoteSelection::setNoteSelected(*project, gap, false);
+    };
+    const auto prepare = [](Note &part) {
+        part.markDirty();
+        part.markSynthDirty();
+    };
 
-    // The vector may have moved: re-find the left part by its start frame.
-    Note *leftPart = nullptr;
-    for (auto &candidate : project->getNotes())
-        if (candidate.getStartFrame() == noteStart)
-        {
-            leftPart = &candidate;
-            break;
-        }
-    if (leftPart == nullptr || leftPart->getEndFrame() != holeEndFrame)
-        return false;
+    std::vector<Note> parts;
 
-    // Second cut at the left edge of the hole: [start, holeStart) + middle.
-    if (!splitNoteAtFrame(leftPart, holeStartFrame, /*addUndoAction=*/false))
-        return false;
+    if (holeStartFrame == noteStart) {
+        // The hole starts at the left border: only the right half remains.
+        if (!splitNoteAtFrame(note, holeEndFrame, /*addUndoAction=*/false))
+            return false;
+        Note *gap = project->getNoteAtFrame(noteStart);
+        Note *right = project->getNoteAtFrame(holeEndFrame);
+        if (gap == nullptr || right == nullptr ||
+            gap->getEndFrame() != holeEndFrame ||
+            right->getStartFrame() != holeEndFrame ||
+            right->getEndFrame() != noteEnd)
+            return false;
+        markGap(*gap);
+        prepare(*gap);
+        prepare(*right);
+        parts = {*gap, *right};
+    } else if (holeEndFrame == noteEnd) {
+        // The hole ends at the right border: only the left half remains.
+        if (!splitNoteAtFrame(note, holeStartFrame, /*addUndoAction=*/false))
+            return false;
+        Note *left = project->getNoteAtFrame(noteStart);
+        Note *gap = project->getNoteAtFrame(holeStartFrame);
+        if (left == nullptr || gap == nullptr ||
+            left->getEndFrame() != holeStartFrame ||
+            gap->getStartFrame() != holeStartFrame ||
+            gap->getEndFrame() != noteEnd)
+            return false;
+        markGap(*gap);
+        prepare(*left);
+        prepare(*gap);
+        parts = {*left, *gap};
+    } else {
+        // Interior: cut the right border first, then the left one.
+        if (!splitNoteAtFrame(note, holeEndFrame, /*addUndoAction=*/false))
+            return false;
+        Note *leftPart = nullptr;
+        for (auto &candidate : project->getNotes())
+            if (candidate.getStartFrame() == noteStart) {
+                leftPart = &candidate;
+                break;
+            }
+        if (leftPart == nullptr || leftPart->getEndFrame() != holeEndFrame)
+            return false;
+        if (!splitNoteAtFrame(leftPart, holeStartFrame,
+                              /*addUndoAction=*/false))
+            return false;
 
-    // Re-find the three parts (addNote kept the vector sorted and may have
-    // reallocated it).
-    Note *leftNote = project->getNoteAtFrame(noteStart);
-    Note *middleNote = project->getNoteAtFrame(holeStartFrame);
-    Note *rightNote = project->getNoteAtFrame(holeEndFrame);
-    if (leftNote == nullptr || middleNote == nullptr || rightNote == nullptr ||
-        leftNote->getStartFrame() != noteStart ||
-        leftNote->getEndFrame() != holeStartFrame ||
-        middleNote->getStartFrame() != holeStartFrame ||
-        middleNote->getEndFrame() != holeEndFrame ||
-        rightNote->getStartFrame() != holeEndFrame ||
-        rightNote->getEndFrame() != noteEnd)
-        return false;
-
-    // The middle is a tombstone, not a deletion: deleted + rest (so the UI
-    // hides it and the existing archive path persists it) plus `gap` so the
-    // renderer knows to cut the exact span with 2 ms edge fades instead of
-    // running the deleted-note energy search.
-    middleNote->setGap(true);
-    middleNote->setDeleted(true);
-    middleNote->setRest(true);
-    DocumentNoteSelection::setNoteSelected(*project, *middleNote, false);
-    middleNote->markDirty();
-    middleNote->markSynthDirty();
-    leftNote->markDirty();
-    leftNote->markSynthDirty();
-    rightNote->markDirty();
-    rightNote->markSynthDirty();
+        Note *left = project->getNoteAtFrame(noteStart);
+        Note *middle = project->getNoteAtFrame(holeStartFrame);
+        Note *right = project->getNoteAtFrame(holeEndFrame);
+        if (left == nullptr || middle == nullptr || right == nullptr ||
+            left->getEndFrame() != holeStartFrame ||
+            middle->getStartFrame() != holeStartFrame ||
+            middle->getEndFrame() != holeEndFrame ||
+            right->getStartFrame() != holeEndFrame ||
+            right->getEndFrame() != noteEnd)
+            return false;
+        markGap(*middle);
+        prepare(*left);
+        prepare(*middle);
+        prepare(*right);
+        parts = {*left, *middle, *right};
+    }
 
     const int frameCount = project->getAudioData().getNumFrames();
     project->setF0DirtyRange(std::max(0, noteStart - 24),
@@ -428,7 +465,7 @@ bool NoteSplitter::splitNoteWithSpace(Note* note, int holeStartFrame,
 
     if (undoManager) {
         auto action = std::make_unique<NoteSeparateSpaceAction>(
-            project, originalNote, *leftNote, *middleNote, *rightNote, nullptr);
+            project, originalNote, std::move(parts), nullptr);
         undoManager->addAction(std::move(action));
     }
 

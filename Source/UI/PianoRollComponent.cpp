@@ -2072,6 +2072,20 @@ Note *PianoRollComponent::findFormantHandleNoteAt(float x, float y)
   return best;
 }
 
+bool PianoRollComponent::isTimingStretchHoverForTest() const
+{
+  return timingHandler_ != nullptr && timingHandler_->isHoveringStretchForTest();
+}
+
+std::optional<std::pair<int, int>>
+PianoRollComponent::getSeparationSpacePreviewForTest() const
+{
+  if (splitHandler_ == nullptr || !splitHandler_->isSpaceDragging())
+    return std::nullopt;
+  return std::make_pair(splitHandler_->getSpaceStartFrame(),
+                        splitHandler_->getSpaceEndFrame());
+}
+
 Note *PianoRollComponent::findPreviewButtonNoteAt(float x, float y) const
 {
   juce::ignoreUnused(x, y);

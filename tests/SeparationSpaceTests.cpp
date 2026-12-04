@@ -5,10 +5,11 @@
 // 0.3.0 (V6) - Separacion con espacio.
 //
 // Criterio escrito antes de medir:
-//   1. El gesto delimita un tramo DENTRO de una sola nota; si el arrastre
-//      cruza una frontera se rechaza sin editar.
-//   2. El corte usa NoteSplitter en los dos bordes, conserva el audio fuente
-//      y deja tres notas: izquierda, lapida intermedia (gap) y derecha.
+//   1. El gesto puede empezar o terminar en cualquier punto de UNA nota,
+//      incluidos sus dos bordes y la barra compartida; el hueco se limita a
+//      la nota objetivo. Un clic abre una trama de analisis.
+//   2. El corte conserva el audio fuente y deja izquierda, lapida (gap) y
+//      derecha; puede quedar una sola mitad, nunca una parte de cero tramas.
 //   3. El tramo intermedio no suena: [holeStart, holeEnd) queda exactamente a
 //      cero. No se desplaza ninguna nota.
 //   4. Fades lineales de 2 ms en los bordes del hueco, recortados al audio
@@ -183,22 +184,98 @@ void engineBlockLawStillHoldsAcrossTheGap() {
               static_cast<int>(plan.front().engine));
 }
 
-void splitRejectsAnEdgeOnAFrontier() {
-  Project project = makeFlatProject();
-  PitchUndoManager history(100);
-  NoteSplitter splitter;
-  splitter.setProject(&project);
-  splitter.setUndoManager(&history);
-  CHECK(!splitter.splitNoteWithSpace(nullptr, 10, 20));
+void splitAcceptsEdgesAndOneFrame() {
+  // Borde izquierdo: queda solo la mitad derecha, sin fragmento de cero.
+  {
+    Project project = makeFlatProject();
+    PitchUndoManager history(100);
+    NoteSplitter splitter;
+    splitter.setProject(&project);
+    splitter.setUndoManager(&history);
+    CHECK(!splitter.splitNoteWithSpace(nullptr, 10, 20));
+    project.addNote(makeNote(100, 300, 60.0f));
+    Note *note = project.getNoteAtFrame(100);
+    CHECK(splitter.splitNoteWithSpace(note, 100, 101));
+    const auto &notes = project.getNotes();
+    CHECK(notes.size() == 2);
+    CHECK(notes[0].isGap() && notes[0].getStartFrame() == 100 &&
+          notes[0].getEndFrame() == 101);
+    CHECK(!notes[1].isGap() && notes[1].getStartFrame() == 101 &&
+          notes[1].getEndFrame() == 300);
+    CHECK(history.undo());
+    CHECK(project.getNotes().size() == 1);
+    CHECK(project.getNotes().front().getStartFrame() == 100);
+    CHECK(project.getNotes().front().getEndFrame() == 300);
+    CHECK(history.redo());
+    CHECK(project.getNotes().size() == 2);
+    const auto json = ProjectSerializer::toJson(project);
+    Project reopened;
+    CHECK(ProjectSerializer::fromJson(reopened, json));
+    CHECK(reopened.getNotes().size() == 2);
+    CHECK(reopened.getNotes()[0].isGap());
+    CHECK(reopened.getNotes()[1].getStartFrame() == 101);
+  }
 
-  project.addNote(makeNote(100, 200, 60.0f));
-  Note *note = &project.getNotes().front();
-  CHECK(!splitter.splitNoteWithSpace(note, 100, 150)); // borde izquierdo
-  CHECK(!splitter.splitNoteWithSpace(note, 150, 200)); // borde derecho
-  CHECK(!splitter.splitNoteWithSpace(note, 150, 151)); // hueco de 1 trama
-  CHECK(project.getNotes().size() == 1);
-  CHECK(!history.canUndo());
-  std::printf("rechazo: bordes/fronteras no editan nada\n");
+  // Borde derecho: queda solo la mitad izquierda.
+  {
+    Project project = makeFlatProject();
+    PitchUndoManager history(100);
+    NoteSplitter splitter;
+    splitter.setProject(&project);
+    splitter.setUndoManager(&history);
+    project.addNote(makeNote(100, 300, 60.0f));
+    Note *note = project.getNoteAtFrame(200);
+    CHECK(splitter.splitNoteWithSpace(note, 299, 300));
+    const auto &notes = project.getNotes();
+    CHECK(notes.size() == 2);
+    CHECK(!notes[0].isGap() && notes[0].getStartFrame() == 100 &&
+          notes[0].getEndFrame() == 299);
+    CHECK(notes[1].isGap() && notes[1].getStartFrame() == 299 &&
+          notes[1].getEndFrame() == 300);
+    CHECK(history.undo());
+    CHECK(project.getNotes().size() == 1);
+  }
+
+  // Interior de una sola trama, y clamping al borde de la nota.
+  {
+    Project project = makeFlatProject();
+    PitchUndoManager history(100);
+    NoteSplitter splitter;
+    splitter.setProject(&project);
+    splitter.setUndoManager(&history);
+    project.addNote(makeNote(100, 300, 60.0f));
+    Note *note = project.getNoteAtFrame(200);
+    CHECK(splitter.splitNoteWithSpace(note, 150, 151));
+    CHECK(project.getNotes().size() == 3);
+    CHECK(project.getNotes()[1].isGap());
+    CHECK(project.getNotes()[1].getEndFrame() -
+              project.getNotes()[1].getStartFrame() ==
+          1);
+  }
+  {
+    Project project = makeFlatProject();
+    PitchUndoManager history(100);
+    NoteSplitter splitter;
+    splitter.setProject(&project);
+    splitter.setUndoManager(&history);
+    project.addNote(makeNote(100, 300, 60.0f));
+    Note *note = project.getNoteAtFrame(200);
+    // El arrastre se limita a la nota: 50..120 -> 100..120.
+    CHECK(splitter.splitNoteWithSpace(note, 50, 120));
+    const auto &notes = project.getNotes();
+    CHECK(notes.size() == 2);
+    CHECK(notes[0].isGap() && notes[0].getStartFrame() == 100 &&
+          notes[0].getEndFrame() == 120);
+    // Un hueco que cubre toda la nota no deja ninguna mitad: se rechaza.
+    Project whole = makeFlatProject();
+    NoteSplitter wholeSplitter;
+    wholeSplitter.setProject(&whole);
+    whole.addNote(makeNote(100, 300, 60.0f));
+    CHECK(!wholeSplitter.splitNoteWithSpace(whole.getNoteAtFrame(200), 100,
+                                            300));
+  }
+
+  std::printf("modelo: bordes, una trama, clamping y una sola mitad\n");
 }
 
 // --- Audio: silencio central, fades, continuidad y sin desplazamiento -----
@@ -338,6 +415,57 @@ void audioHoleIsExactWithTwoMillisecondFades() {
   std::printf("audio: hueco exacto, fades 2 ms, continuidad, undo/redo OK\n");
 }
 
+void audioEdgeHoleUsesOnlyTheAvailableFade() {
+  Score score;
+  score.totalFrames = 300;
+  score.notes = {{0, 300, 57.0f}};
+  Project project = synthetic::makeProject(score);
+  synthetic::markWholeRangeDirty(project);
+  CHECK(synthetic::renderAndWait(project, SynthesisEngineType::Psola, nullptr,
+                                 "space/edge-base"));
+  const auto &wave = project.getAudioData().waveform;
+  const juce::AudioBuffer<float> beforeAudio = wave;
+  const auto bodyBefore = synthetic::measure(wave, 20, 80);
+
+  PitchUndoManager history(100);
+  NoteSplitter splitter;
+  splitter.setProject(&project);
+  splitter.setUndoManager(&history);
+  // Hueco en el borde izquierdo: no hay mitad izquierda ni fade-out.
+  CHECK(splitter.splitNoteWithSpace(project.getNoteAtFrame(100), 0, 1));
+  CHECK(project.markEditedNotesDirty() >= 1);
+  CHECK(synthetic::renderPlanChain(project, SynthesisEngineType::Psola,
+                                   "space/edge-chain") > 0);
+
+  const int holeEnd = 1 * kHop;
+  float holePeak = 0.0f;
+  for (int i = 0; i < holeEnd; ++i)
+    holePeak = std::max(holePeak, std::abs(wave.getSample(0, i)));
+  CHECK(holePeak == 0.0f);
+  CHECK(std::abs(wave.getSample(0, holeEnd)) < 1.0e-7f);
+
+  // Solo existe el fade-in de 2 ms; su energia es ~0,58 de la zona llena.
+  const float rightFull = rmsSamples(wave, holeEnd + kFadeSamples,
+                                     holeEnd + 2 * kFadeSamples);
+  const float rightRamp = rmsSamples(wave, holeEnd + 1,
+                                     holeEnd + kFadeSamples);
+  const float ratio = rightFull > 0.0f ? rightRamp / rightFull : 0.0f;
+  CHECK(ratio > 0.20f && ratio < 0.80f);
+
+  // No hay ataque duplicado al entrar, y el resto del audio no se mueve.
+  const float rightPeak = peakSamples(wave, holeEnd, holeEnd + kFadeSamples);
+  CHECK(rightPeak <= bodyBefore.peak * 1.25f + 1.0e-4f);
+  float maxDiff = 0.0f;
+  for (int i = holeEnd + kFadeSamples; i < 80 * kHop; ++i)
+    maxDiff = std::max(maxDiff,
+                       std::abs(wave.getSample(0, i) -
+                                beforeAudio.getSample(0, i)));
+  CHECK(maxDiff <= 1.0e-4f);
+
+  std::printf("audio borde: hueco exacto, sin fade-out, fade-in %.3f, "
+              "sin ataque duplicado\n", ratio);
+}
+
 void stretchingOneHalfLeavesTheOtherInPlace() {
   Project project = makeFlatProject();
   project.addNote(makeNote(100, 300, 60.0f));
@@ -420,6 +548,12 @@ struct GestureFixture {
     roll.mouseDrag(makeEvent(roll, end, true));
     roll.mouseUp(makeEvent(roll, end, true));
   }
+
+  void click(int frame) {
+    const auto point = pointAt(frame);
+    roll.mouseDown(makeEvent(roll, point, false));
+    roll.mouseUp(makeEvent(roll, point, false));
+  }
 };
 
 void gestureCreatesTheHoleInsideOneNote() {
@@ -451,14 +585,138 @@ void gestureCreatesTheHoleInsideOneNote() {
               "solo undo\n");
 }
 
-void gestureRejectsCrossingAFrontier() {
+void gestureClampsToTheTargetNote() {
   GestureFixture f({{100, 200, 60.0f}, {200, 300, 62.0f}});
   CHECK(f.project.getNotes().size() == 2);
-  // El arrastre empieza en la nota izquierda y acaba en la derecha.
+  // El arrastre empieza en la nota izquierda y acaba en la derecha: se limita
+  // al borde derecho de la nota objetivo.
   f.drag(150, 250);
+  const auto &notes = f.project.getNotes();
+  CHECK(notes.size() == 3);
+  CHECK(notes[0].getStartFrame() == 100 && notes[0].getEndFrame() == 150);
+  CHECK(notes[1].isGap() && notes[1].getStartFrame() == 150 &&
+        notes[1].getEndFrame() == 200);
+  CHECK(notes[2].getStartFrame() == 200 && notes[2].getEndFrame() == 300);
+  CHECK(f.history.undo());
   CHECK(f.project.getNotes().size() == 2);
-  CHECK(!f.history.canUndo());
-  std::printf("gesto: cruzar una frontera se rechaza sin editar\n");
+  std::printf("gesto: el arrastre se limita a la nota objetivo\n");
+}
+
+void gestureClickOpensOneAnalysisFrame() {
+  GestureFixture f({{100, 300, 60.0f}});
+  f.click(180);
+  const auto &notes = f.project.getNotes();
+  CHECK(notes.size() == 3);
+  CHECK(notes[0].getStartFrame() == 100 && notes[0].getEndFrame() == 180);
+  CHECK(notes[1].isGap() && notes[1].getStartFrame() == 180 &&
+        notes[1].getEndFrame() == 181);
+  CHECK(notes[2].getStartFrame() == 181 && notes[2].getEndFrame() == 300);
+  CHECK(f.history.undo());
+  CHECK(f.project.getNotes().size() == 1);
+  std::printf("gesto: un clic abre un hueco de una trama\n");
+}
+
+void gestureAtASharedBarUsesTheDragSide() {
+  // 1. Arrastrar a la derecha desde la barra: hueco al inicio de la derecha.
+  {
+    GestureFixture f({{100, 200, 60.0f}, {200, 300, 60.0f}});
+    f.drag(200, 210);
+    const auto &notes = f.project.getNotes();
+    CHECK(notes.size() == 3);
+    CHECK(notes[0].getStartFrame() == 100 && notes[0].getEndFrame() == 200);
+    CHECK(notes[1].isGap() && notes[1].getStartFrame() == 200 &&
+          notes[1].getEndFrame() == 210);
+    CHECK(notes[2].getStartFrame() == 210 && notes[2].getEndFrame() == 300);
+    CHECK(f.history.undo());
+  }
+  // 2. Arrastrar a la izquierda desde la barra: hueco al final de la izquierda.
+  {
+    GestureFixture f({{100, 200, 60.0f}, {200, 300, 60.0f}});
+    f.drag(200, 190);
+    const auto &notes = f.project.getNotes();
+    CHECK(notes.size() == 3);
+    CHECK(notes[0].getStartFrame() == 100 && notes[0].getEndFrame() == 190);
+    CHECK(notes[1].isGap() && notes[1].getStartFrame() == 190 &&
+          notes[1].getEndFrame() == 200);
+    CHECK(notes[2].getStartFrame() == 200 && notes[2].getEndFrame() == 300);
+    CHECK(f.history.undo());
+  }
+  // 3. Clic en la barra: la nota bajo el puntero (la derecha).
+  {
+    GestureFixture f({{100, 200, 60.0f}, {200, 300, 60.0f}});
+    f.click(200);
+    const auto &notes = f.project.getNotes();
+    CHECK(notes.size() == 3);
+    CHECK(notes[0].getStartFrame() == 100 && notes[0].getEndFrame() == 200);
+    CHECK(notes[1].isGap() && notes[1].getStartFrame() == 200 &&
+          notes[1].getEndFrame() == 201);
+    CHECK(notes[2].getStartFrame() == 201 && notes[2].getEndFrame() == 300);
+  }
+  std::printf("gesto: barra compartida resuelta por lado de arrastre y clic\n");
+}
+
+void gestureAcceptsBothBordersAtTwoZooms() {
+  for (float pps : {100.0f, 200.0f}) {
+    // Borde izquierdo, arrastrando hacia dentro.
+    {
+      GestureFixture f({{100, 300, 60.0f}});
+      f.roll.setPixelsPerSecond(pps);
+      f.roll.resized();
+      f.drag(100, 105);
+      const auto &notes = f.project.getNotes();
+      CHECK(notes.size() == 2);
+      CHECK(notes[0].isGap() && notes[0].getStartFrame() == 100 &&
+            notes[0].getEndFrame() == 105);
+      CHECK(notes[1].getStartFrame() == 105 &&
+            notes[1].getEndFrame() == 300);
+      CHECK(f.history.undo());
+      CHECK(f.project.getNotes().size() == 1);
+    }
+    // Borde derecho, arrastrando hacia dentro.
+    {
+      GestureFixture f({{100, 300, 60.0f}});
+      f.roll.setPixelsPerSecond(pps);
+      f.roll.resized();
+      f.drag(295, 300);
+      const auto &notes = f.project.getNotes();
+      CHECK(notes.size() == 2);
+      CHECK(notes[0].getStartFrame() == 100 &&
+            notes[0].getEndFrame() == 295);
+      CHECK(notes[1].isGap() && notes[1].getStartFrame() == 295 &&
+            notes[1].getEndFrame() == 300);
+    }
+  }
+  std::printf("gesto: ambos bordes a dos zooms, una sola mitad\n");
+}
+
+void previewMatchesTheResult() {
+  GestureFixture f({{100, 300, 60.0f}});
+  const auto start = f.pointAt(150);
+  const auto end = f.pointAt(210);
+  f.roll.mouseDown(makeEvent(f.roll, start, false));
+  f.roll.mouseDrag(makeEvent(f.roll, end, true));
+  const auto preview = f.roll.getSeparationSpacePreviewForTest();
+  CHECK(preview.has_value());
+  CHECK(preview->first == 150 && preview->second == 210);
+  f.roll.mouseUp(makeEvent(f.roll, end, true));
+  const auto &notes = f.project.getNotes();
+  CHECK(notes.size() == 3);
+  CHECK(notes[1].isGap());
+  CHECK(notes[1].getStartFrame() == preview->first);
+  CHECK(notes[1].getEndFrame() == preview->second);
+  std::printf("gesto: la vista previa coincide con el hueco resultante\n");
+}
+
+void gestureShortNoteKeepsOneHalf() {
+  GestureFixture f({{100, 104, 60.0f}});
+  f.click(102);
+  const auto &notes = f.project.getNotes();
+  CHECK(notes.size() == 3);
+  CHECK(notes[0].getStartFrame() == 100 && notes[0].getEndFrame() == 102);
+  CHECK(notes[1].isGap() && notes[1].getStartFrame() == 102 &&
+        notes[1].getEndFrame() == 103);
+  CHECK(notes[2].getStartFrame() == 103 && notes[2].getEndFrame() == 104);
+  std::printf("gesto: nota corta, hueco de una trama y dos mitades\n");
 }
 
 } // namespace
@@ -467,11 +725,17 @@ int main() {
   juce::ScopedJuceInitialiser_GUI gui;
   modelSplitsIntoTombstoneAndOneUndo();
   engineBlockLawStillHoldsAcrossTheGap();
-  splitRejectsAnEdgeOnAFrontier();
+  splitAcceptsEdgesAndOneFrame();
   audioHoleIsExactWithTwoMillisecondFades();
+  audioEdgeHoleUsesOnlyTheAvailableFade();
   stretchingOneHalfLeavesTheOtherInPlace();
   gestureCreatesTheHoleInsideOneNote();
-  gestureRejectsCrossingAFrontier();
+  gestureClampsToTheTargetNote();
+  gestureClickOpensOneAnalysisFrame();
+  gestureAtASharedBarUsesTheDragSide();
+  gestureAcceptsBothBordersAtTwoZooms();
+  previewMatchesTheResult();
+  gestureShortNoteKeepsOneHalf();
   std::printf("SeparationSpaceTests: en verde\n");
   return 0;
 }
