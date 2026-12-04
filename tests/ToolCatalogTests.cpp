@@ -424,6 +424,16 @@ void floatingCardDispatch() {
     CHECK(content.getFlyoutToolAt(0) == EditorTool::Pitch);
     CHECK(content.getFlyoutToolAt(1) == EditorTool::PitchModulation);
     CHECK(content.getFlyoutToolAt(2) != EditorTool::PitchTilt); // ya en el icono
+    // La columna cuelga del icono: misma x y hacia abajo.
+    const auto group1 = content.getGroupButtonBounds(1);
+    const auto fly0 = content.getFlyoutButtonBounds(0);
+    const auto fly1 = content.getFlyoutButtonBounds(1);
+    CHECK(!fly0.isEmpty());
+    CHECK(!fly1.isEmpty());
+    CHECK(fly0.getX() == fly1.getX());
+    CHECK(fly0.getBottom() <= fly1.getY());
+    CHECK(fly0.getY() >= group1.getBottom() - 4);
+    CHECK(std::abs(fly0.getCentreX() - group1.getCentreX()) <= 4);
 
     // Hover real sobre el icono de Tiempo cambia la fila.
     CHECK(content.hoverGroupIconAt(5));

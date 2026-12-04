@@ -92,6 +92,7 @@ public:
                                      ? activeTool
                                      : group.tool);
         }
+        toolGroupStrip.setSlotSize(toolButtonSize, toolGap);
         toolGroupStrip.setTools(groupTools);
         toolGroupStrip.setAdvancedVisible(state.showAdvancedTools);
         toolGroupStrip.setActiveTool(activeTool);
@@ -104,6 +105,8 @@ public:
         { setOpenFlyout(toolGroupIndexOf(tool)); };
         addAndMakeVisible(toolGroupStrip);
 
+        toolVariantStrip.setVertical(true);
+        toolVariantStrip.setSlotSize(variantButtonSize, variantButtonGap);
         toolVariantStrip.setActiveTool(activeTool);
         toolVariantStrip.onToolSelected = [this](EditorTool tool)
         {
@@ -201,6 +204,18 @@ public:
         g.fillRoundedRectangle(toolPanel.reduced(1.0f), 15.0f);
         g.setColour(APP_COLOR_BORDER_HIGHLIGHT.withAlpha(0.9f));
         g.drawRoundedRectangle(toolPanel.reduced(1.0f), 15.0f, 1.0f);
+
+        // Melodyne-style column: a second block hanging under the hovered
+        // group icon, inside the same tool card.
+        if (openFlyoutGroup >= 0 && toolVariantStrip.getToolCount() > 0)
+        {
+            const auto column =
+                toolVariantStrip.getBounds().toFloat().expanded(4.0f, 3.0f);
+            g.setColour(juce::Colour(0xFF15181Cu));
+            g.fillRoundedRectangle(column, 9.0f);
+            g.setColour(APP_COLOR_BORDER_SUBTLE);
+            g.drawRoundedRectangle(column.reduced(0.5f), 9.0f, 1.0f);
+        }
     }
 
     void resized() override
@@ -225,19 +240,34 @@ public:
             place(8);
         }
 
-        // Two icon rows: groups on top, the open group's entries below.
+        // Groups on top; the open group's entries hang as a vertical column
+        // under its icon (Melodyne), inside the same card.
         const int panelTop = menuPanelHeight() + panelGap;
         const int groupTop = panelTop + 6;
         toolGroupStrip.setBounds(0, groupTop, width, toolButtonSize);
-        toolVariantStrip.setBounds(0, groupTop + toolButtonSize + 2, width,
-                                   variantButtonSize);
+
+        int columnX = 0;
+        if (openFlyoutGroup >= 0)
+        {
+            const auto icon =
+                toolGroupStrip.getButtonBounds(openFlyoutGroup);
+            columnX = toolGroupStrip.getX() + icon.getX() +
+                      (toolButtonSize - variantButtonSize) / 2;
+        }
+        const int columnY = groupTop + toolButtonSize + 2;
+        const int columnH = toolVariantStrip.getPreferredHeight();
+        toolVariantStrip.setBounds(columnX, columnY, variantButtonSize,
+                                   columnH);
     }
 
 private:
     static constexpr int toolButtonSize = 36, toolGap = 2, toolPadX = 8;
-    static constexpr int variantButtonSize = 30, variantButtonGap = 4;
-    static constexpr int toolPanelHeight = 6 + toolButtonSize + 2 +
-                                           variantButtonSize + 6;
+    static constexpr int variantButtonSize = 30, variantButtonGap = 2;
+    static constexpr int maxVariantEntries = 3;
+    static constexpr int toolPanelHeight =
+        6 + toolButtonSize + 2 +
+        maxVariantEntries * variantButtonSize +
+        (maxVariantEntries - 1) * variantButtonGap + 6;
     static constexpr int panelGap = 4;
     static constexpr int rowHeight = 26, menuPadX = 6, menuPadY = 4;
 
@@ -311,11 +341,13 @@ public:
     void hoverGroupForTest(int groupIndex) { setOpenFlyout(groupIndex); }
     juce::Rectangle<int> getFlyoutButtonBounds(int index) const
     {
-        return toolVariantStrip.getButtonBounds(index);
+        return getLocalArea(&toolVariantStrip,
+                            toolVariantStrip.getButtonBounds(index));
     }
     juce::Rectangle<int> getGroupButtonBounds(int index) const
     {
-        return toolGroupStrip.getButtonBounds(index);
+        return getLocalArea(&toolGroupStrip,
+                            toolGroupStrip.getButtonBounds(index));
     }
     EditorTool getGroupToolAt(int index) const
     {
