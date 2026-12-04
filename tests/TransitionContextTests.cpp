@@ -147,7 +147,7 @@ void dragAndSliderShareTheValue() {
   auto p0 = f.joinPoint(0);
   CHECK(f.roll.beginTransitionJoinGestureAt(p0.x, p0.y));
   CHECK(f.roll.isTransitionJoinDragActive());
-  f.roll.updateTransitionJoinGestureAt(p0.x + 80.0f); // 80 px = 80 ms
+  f.roll.updateTransitionJoinGestureAt(p0.y - 80.0f); // 80 px arriba = 80 ms
   CHECK(f.note(0).getTransitionOutMs() == 80);
   const auto inspectorAfterDrag =
       f.roll.getInspectorValue(PianoRollComponent::InspectorParam::Transition);
@@ -172,7 +172,7 @@ void dragAndSliderShareTheValue() {
   CHECK(f.note(0).getTransitionOutMs() == 120);
   p0 = f.joinPoint(0);
   f.roll.beginTransitionJoinGestureAt(p0.x, p0.y);
-  f.roll.updateTransitionJoinGestureAt(p0.x + 30.0f);
+  f.roll.updateTransitionJoinGestureAt(p0.y - 30.0f);
   CHECK(f.note(0).getTransitionOutMs() == 150);
   f.roll.endTransitionJoinGesture();
   CHECK(f.note(1).getTransitionOutMs() == 0);
@@ -237,7 +237,7 @@ void singleJoinWithMultiSelectionAndRegions() {
   f.note(2).setSelected(true);
   const auto p0 = f.joinPoint(0);
   CHECK(f.roll.beginTransitionJoinGestureAt(p0.x, p0.y));
-  f.roll.updateTransitionJoinGestureAt(p0.x + 50.0f);
+  f.roll.updateTransitionJoinGestureAt(p0.y - 50.0f);
   f.roll.endTransitionJoinGesture();
   CHECK(f.note(0).getTransitionOutMs() == 50);
   CHECK(f.note(1).getTransitionOutMs() == 0);
@@ -291,39 +291,20 @@ void saveRollSnapshot(PianoRollComponent &roll, const juce::String &name) {
     juce::PNGImageFormat().writeImageToStream(image, stream);
 }
 
-float visibleCurveYAtX(const Project &project,
-                       const PianoRollComponent &roll, float x) {
-  const float ppsX = roll.getPixelsPerSecond();
+float noteCentreY(const PianoRollComponent &roll, const Note &note) {
   const float ppsY = roll.getPixelsPerSemitone();
-  const int frame = secondsToFrames(x / ppsX);
-  const auto &audio = project.getAudioData();
-  float midi = 0.0f;
-  if (frame >= 0 && frame < static_cast<int>(audio.basePitch.size()) &&
-      frame < static_cast<int>(audio.deltaPitch.size())) {
-    const float base = audio.basePitch[static_cast<size_t>(frame)];
-    if (base > 0.0f)
-      midi = base + audio.deltaPitch[static_cast<size_t>(frame)] +
-             project.getGlobalPitchOffset();
-  }
-  return (MAX_MIDI_NOTE - midi) * ppsY + ppsY * 0.5f;
+  return (MAX_MIDI_NOTE - note.getAdjustedMidiNote()) * ppsY + ppsY * 0.5f;
 }
 
-void makeContourMoveInsideNotes(Project &project) {
-  auto &audio = project.getAudioData();
-  for (int frame = 40; frame < 340; ++frame) {
-    if (frame < 140)
-      audio.deltaPitch[static_cast<size_t>(frame)] = (frame - 100) * 0.2f;
-    else if (frame < 240)
-      audio.deltaPitch[static_cast<size_t>(frame)] = -(frame - 140) * 0.2f;
-    else
-      audio.deltaPitch[static_cast<size_t>(frame)] = (frame - 240) * 0.15f;
-  }
+float noteMidX(const PianoRollComponent &roll, const Note &note) {
+  return static_cast<float>(
+      framesToSeconds((note.getStartFrame() + note.getEndFrame()) / 2) *
+      roll.getPixelsPerSecond());
 }
 
-void endpointsFollowTheVisibleContour() {
+void endpointsSitOnNoteBodiesAndMidpoints() {
   for (int direction = 0; direction < 2; ++direction) {
     Fixture f(direction == 1);
-    makeContourMoveInsideNotes(f.project);
     f.note(0).setTransitionOutMs(200);
 
     for (float pps : {250.0f, 350.0f, 500.0f}) {
@@ -333,10 +314,15 @@ void endpointsFollowTheVisibleContour() {
       CHECK(!path.isEmpty());
       const auto start = path.getPointAlongPath(0.0f);
       const auto end = path.getPointAlongPath(path.getLength());
-      const float expectedStart = visibleCurveYAtX(f.project, f.roll, start.x);
-      const float expectedEnd = visibleCurveYAtX(f.project, f.roll, end.x);
-      CHECK(near(start.y, expectedStart, 1.0f));
-      CHECK(near(end.y, expectedEnd, 1.0f));
+      // Y: centro del cuerpo de cada nota, no la curva blanca.
+      CHECK(near(start.y, noteCentreY(f.roll, f.note(0)), 0.5f));
+      CHECK(near(end.y, noteCentreY(f.roll, f.note(1)), 0.5f));
+      // X: nunca pasa de la mitad de la nota.
+      const float leftMid = noteMidX(f.roll, f.note(0));
+      const float rightMid = noteMidX(f.roll, f.note(1));
+      const float joinX = f.joinX(0);
+      CHECK(start.x >= leftMid - 0.5f && start.x <= joinX + 0.5f);
+      CHECK(end.x >= joinX - 0.5f && end.x <= rightMid + 0.5f);
 
       // Lo que se pinta es lo que recibe el raton.
       const auto mid = path.getPointAlongPath(path.getLength() * 0.5f);
@@ -345,20 +331,19 @@ void endpointsFollowTheVisibleContour() {
       f.roll.setScrollY(f.joinPoint(0).y - 200.0f);
       f.roll.resized();
       saveRollSnapshot(
-          f.roll, juce::String("transition-contour-") +
+          f.roll, juce::String("transition-mid-") +
                       (direction == 0 ? "asc" : "desc") + "-" +
                       juce::String(static_cast<int>(pps)) + ".png");
     }
   }
-  std::printf("transicion: extremos sobre el contorno visible, subida, "
-              "bajada y tres zooms\n");
+  std::printf("transicion: extremos en los cuerpos y topados en la mitad, "
+              "subida, bajada y tres zooms\n");
 }
 
 void retimedAndShortNotesKeepTheAnchors() {
-  // Una nota retimeada mueve la union: el ancla debe tomar la altura en la
-  // nueva X, no en el frame viejo.
+  // Una nota retimeada mueve la union; el conector sigue en los cuerpos y no
+  // pasa de la mitad de cada nota.
   Fixture f;
-  makeContourMoveInsideNotes(f.project);
   f.note(0).setEndFrame(190);
   f.note(1).setStartFrame(190);
   f.note(1).setEndFrame(330);
@@ -370,44 +355,42 @@ void retimedAndShortNotesKeepTheAnchors() {
   CHECK(!path.isEmpty());
   auto start = path.getPointAlongPath(0.0f);
   auto end = path.getPointAlongPath(path.getLength());
-  CHECK(near(start.y, visibleCurveYAtX(f.project, f.roll, start.x), 1.0f));
-  CHECK(near(end.y, visibleCurveYAtX(f.project, f.roll, end.x), 1.0f));
+  CHECK(near(start.y, noteCentreY(f.roll, f.note(0)), 0.5f));
+  CHECK(near(end.y, noteCentreY(f.roll, f.note(1)), 0.5f));
+  CHECK(start.x >= noteMidX(f.roll, f.note(0)) - 0.5f);
+  CHECK(end.x <= noteMidX(f.roll, f.note(1)) + 0.5f);
   f.roll.setScrollY(f.joinPoint(0).y - 200.0f);
   f.roll.resized();
   saveRollSnapshot(f.roll, "transition-retime-100.png");
 
-  // Notas cortas con saltos de altura: el conector se recorta a la nota y
-  // sigue anclado al contorno en cada extremo.
+  // Notas cortas: 350 ms supera media nota, asi que los dos extremos quedan
+  // exactamente en la mitad y siguen sobre los cuerpos.
   Fixture g;
-  g.note(0).setEndFrame(90);
-  g.note(1).setStartFrame(90);
-  g.note(1).setEndFrame(140);
-  g.note(2).setStartFrame(140);
+  g.note(0).setStartFrame(100);
+  g.note(0).setEndFrame(140);
+  g.note(1).setStartFrame(140);
+  g.note(1).setEndFrame(180);
+  g.note(2).setStartFrame(180);
   g.note(2).setEndFrame(240);
-  auto &audio = g.project.getAudioData();
-  for (int frame = 40; frame < 240; ++frame) {
-    const float base = frame < 90 ? 60.0f : (frame < 140 ? 67.0f : 72.0f);
-    audio.basePitch[static_cast<size_t>(frame)] = base;
-    audio.deltaPitch[static_cast<size_t>(frame)] =
-        frame < 90 ? (frame - 40) * 0.1f : 0.0f;
-  }
-  g.note(0).setTransitionOutMs(200);
+  g.note(0).setTransitionOutMs(350);
   g.roll.setPixelsPerSecond(200.0f);
   g.roll.resized();
   path = g.roll.getTransitionJoinPathForTest(0);
   CHECK(!path.isEmpty());
   start = path.getPointAlongPath(0.0f);
   end = path.getPointAlongPath(path.getLength());
-  CHECK(near(start.y, visibleCurveYAtX(g.project, g.roll, start.x), 1.0f));
-  CHECK(near(end.y, visibleCurveYAtX(g.project, g.roll, end.x), 1.0f));
+  CHECK(near(start.x, noteMidX(g.roll, g.note(0)), 0.5f));
+  CHECK(near(end.x, noteMidX(g.roll, g.note(1)), 0.5f));
+  CHECK(near(start.y, noteCentreY(g.roll, g.note(0)), 0.5f));
+  CHECK(near(end.y, noteCentreY(g.roll, g.note(1)), 0.5f));
   const auto mid = path.getPointAlongPath(path.getLength() * 0.5f);
   CHECK(g.roll.findTransitionJoinAtForTest(mid.x, mid.y) == 0);
   g.roll.setScrollY(g.joinPoint(0).y - 200.0f);
   g.roll.resized();
-  saveRollSnapshot(g.roll, "transition-short-jumps-200.png");
+  saveRollSnapshot(g.roll, "transition-short-mid-200.png");
 
-  std::printf("transicion: nota retimeada y notas cortas con saltos, anclas "
-              "en el contorno\n");
+  std::printf("transicion: retime y notas cortas, extremos en los cuerpos y "
+              "topados en la mitad\n");
 }
 
 void transitionCapIsSingleAndSurvives() {
@@ -441,7 +424,7 @@ void transitionCapIsSingleAndSurvives() {
   f.note(0).setTransitionOutMs(0);
   const auto p0 = f.joinPoint(0);
   CHECK(f.roll.beginTransitionJoinGestureAt(p0.x, p0.y));
-  f.roll.updateTransitionJoinGestureAt(p0.x + 400.0f);
+  f.roll.updateTransitionJoinGestureAt(p0.y - 400.0f);
   CHECK(f.note(0).getTransitionOutMs() == kCap);
   f.roll.endTransitionJoinGesture();
   CHECK(f.note(1).getTransitionOutMs() == 0);
@@ -504,7 +487,7 @@ int main() {
   editUsesNewMixAndClearingDropsIt();
   singleJoinWithMultiSelectionAndRegions();
   pathReflectsDurationAndDirection();
-  endpointsFollowTheVisibleContour();
+  endpointsSitOnNoteBodiesAndMidpoints();
   retimedAndShortNotesKeepTheAnchors();
   transitionCapIsSingleAndSurvives();
   transitionVisualEvidence();

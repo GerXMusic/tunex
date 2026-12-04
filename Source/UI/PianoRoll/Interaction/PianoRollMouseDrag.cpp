@@ -95,9 +95,9 @@ void PianoRollComponent::mouseDrag(const juce::MouseEvent &e)
   }
   if (isTransitionJoinDragActive())
   {
-    const float worldX =
-        e.x - pianoKeysWidth + static_cast<float>(scrollX);
-    updateTransitionJoinGestureAt(worldX);
+    const float worldY =
+        e.y - headerHeight + static_cast<float>(scrollY);
+    updateTransitionJoinGestureAt(worldY);
     return;
   }
   if (middlePanActive)

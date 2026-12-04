@@ -165,7 +165,7 @@ public:
   std::optional<std::pair<int, int>> getSeparationSpacePreviewForTest() const;
   void setTransitionJoinHover(float worldX, float worldY);
   bool beginTransitionJoinGestureAt(float worldX, float worldY);
-  void updateTransitionJoinGestureAt(float worldX);
+  void updateTransitionJoinGestureAt(float worldY);
   void endTransitionJoinGesture();
   bool isTransitionJoinDragActive() const { return transitionJoinDragActive; }
   int getHoveredTransitionJoin() const { return hoveredTransitionJoinIndex; }
@@ -650,7 +650,7 @@ private:
   // 0.3.0 (V4): the transition connectors of the editable joins.
   void drawTransitionConnectors(juce::Graphics &g);
   int transitionRegionForNote(const Note &note) const;
-  float transitionCurveY(const Note &note, int frame) const;
+
 
   void drawAudioSourceRegionOverlay(juce::Graphics &g);
   void drawRegionPreviews(juce::Graphics &g);
@@ -1048,7 +1048,7 @@ private:
   int hoveredTransitionJoinIndex = -1;
   int transitionJoinIndex = -1;
   bool transitionJoinDragActive = false;
-  float transitionDragStartX = 0.0f;
+  float transitionDragStartY = 0.0f;
   float transitionDragBaseMs = 0.0f;
   MainViewRegionPreviewList regionPreviews;
   bool trackViewMode = false;

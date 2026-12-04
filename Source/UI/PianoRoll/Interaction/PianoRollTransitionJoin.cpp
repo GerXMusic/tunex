@@ -38,24 +38,6 @@ int PianoRollComponent::transitionRegionForNote(const Note &note) const
   return -1;
 }
 
-float PianoRollComponent::transitionCurveY(const Note &note, int frame) const
-{
-  float midi = note.getAdjustedMidiNote();
-  if (project != nullptr)
-  {
-    const auto &audioData = project->getAudioData();
-    if (frame >= 0 && frame < static_cast<int>(audioData.basePitch.size()) &&
-        frame < static_cast<int>(audioData.deltaPitch.size()))
-    {
-      const float base = audioData.basePitch[static_cast<size_t>(frame)];
-      const float delta = audioData.deltaPitch[static_cast<size_t>(frame)];
-      if (base > 0.0f)
-        midi = base + delta + project->getGlobalPitchOffset();
-    }
-  }
-  return midiToY(midi) + pixelsPerSemitone * 0.5f;
-}
-
 bool PianoRollComponent::isEditableJoinBetween(const Note &left,
                                                const Note &right) const
 {
@@ -83,21 +65,21 @@ juce::Path PianoRollComponent::transitionJoinPath(const Note &left,
   // At 0 ms the connector keeps a visible 16 px grip; longer transitions
   // extend the Bezier with their effective duration.
   const float span = juce::jmax(16.0f, ms * pixelsPerSecond / 1000.0f * 2.0f);
-  const float leftEdge =
-      timeToX(framesToSeconds(left.getStartFrame())) + 4.0f;
-  const float rightEdge =
-      timeToX(framesToSeconds(right.getEndFrame())) - 4.0f;
-  // V4 (0.3.7): the endpoints may be displaced in X by the transition span
-  // and by short notes. Clamp them inside each note (never invert the path)
-  // and take each Y from the SAME visual mapping at the endpoint's own X.
+  // V0.3.8: the figure never passes the MIDDLE of either note and the two
+  // endpoints sit on the note bodies, not on the white contour. The duration
+  // still controls the horizontal span up to that midpoint cap.
+  const float leftMidX = timeToX(framesToSeconds(
+      (left.getStartFrame() + left.getEndFrame()) / 2));
+  const float rightMidX = timeToX(framesToSeconds(
+      (right.getStartFrame() + right.getEndFrame()) / 2));
   const float x0 =
-      juce::jlimit(juce::jmin(leftEdge, joinX), joinX, joinX - span * 0.5f);
+      juce::jlimit(leftMidX, joinX, joinX - span * 0.5f);
   const float x1 =
-      juce::jlimit(joinX, juce::jmax(rightEdge, joinX), joinX + span * 0.5f);
-  const int startFrame = secondsToFrames(xToTime(x0));
-  const int endFrame = secondsToFrames(xToTime(x1));
-  const float y0 = transitionCurveY(left, startFrame);
-  const float y1 = transitionCurveY(right, endFrame);
+      juce::jlimit(joinX, rightMidX, joinX + span * 0.5f);
+  const float y0 =
+      midiToY(left.getAdjustedMidiNote()) + pixelsPerSemitone * 0.5f;
+  const float y1 =
+      midiToY(right.getAdjustedMidiNote()) + pixelsPerSemitone * 0.5f;
 
   const float dx = juce::jmax(1.0f, x1 - x0);
   path.startNewSubPath(x0, y0);
@@ -238,7 +220,7 @@ void PianoRollComponent::setTransitionJoinHover(float worldX, float worldY)
     return;
   hoveredTransitionJoinIndex = next;
   if (next >= 0)
-    setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
   else
     updateMouseCursorForEditMode();
   repaint();
@@ -276,22 +258,22 @@ bool PianoRollComponent::beginTransitionJoinGestureAt(float worldX,
     return false;
   }
   transitionJoinIndex = leftIndex;
-  transitionDragStartX = worldX;
+  transitionDragStartY = worldY;
   transitionDragBaseMs = *current;
   transitionJoinDragActive = true;
-  setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
+  setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
   repaint();
   return true;
 }
 
-void PianoRollComponent::updateTransitionJoinGestureAt(float worldX)
+void PianoRollComponent::updateTransitionJoinGestureAt(float worldY)
 {
   if (!transitionJoinDragActive)
     return;
-  // Horizontal drag: right grows the transition, 1 ms per pixel.
+  // V0.3.8: vertical drag, up grows the transition, 1 ms per pixel.
   const float value = juce::jlimit(
       0.0f, static_cast<float>(Note::kMaxTransitionOutMs),
-      transitionDragBaseMs + (worldX - transitionDragStartX));
+      transitionDragBaseMs + (transitionDragStartY - worldY));
   setInspectorEditValue(value);
   repaint();
 }

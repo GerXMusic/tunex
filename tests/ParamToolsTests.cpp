@@ -287,7 +287,8 @@ void formantHandleGrabsOutsideBody() {
     f.note().setFormantShift(0.0f);
     const auto box0 = f.roll.getFormantHandleBounds(f.note());
     CHECK(box0.getHeight() > 0.0f);
-    CHECK(box0.getHeight() <= 6.0f);
+    CHECK(box0.getHeight() > 6.0f);
+    CHECK(box0.getHeight() <= 10.0f);
     CHECK(box0.getWidth() >
           static_cast<float>(framesToSeconds(f.note().getDurationFrames()) *
                              f.roll.getPixelsPerSecond() * 0.5));
@@ -389,7 +390,8 @@ void formantHandleUsesPianoRollScale() {
         (MAX_MIDI_NOTE - f.note().getAdjustedMidiNote()) * pps + pps * 0.5f;
     CHECK(near(box0.getCentreY(), bodyCentre, 1.0e-3f));
     CHECK(box0.getHeight() > 0.0f);
-    CHECK(box0.getHeight() <= 6.0f);
+    CHECK(box0.getHeight() > 6.0f);
+    CHECK(box0.getHeight() <= 10.0f);
     CHECK(near(box0.getWidth(),
                static_cast<float>(framesToSeconds(f.note().getEndFrame() -
                                                   f.note().getStartFrame()) *
