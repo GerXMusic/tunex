@@ -1146,8 +1146,47 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
       const float noteY = coordMapper->midiToY(guideNote->getAdjustedMidiNote());
       const float noteH = pixelsPerSemitone;
 
-      g.setColour(juce::Colour(0xFF9A9A9Au));
-      g.drawLine(guideX, noteY, guideX, noteY + noteH, 1.5f);
+      const bool spaceMode = splitHandler->isSpaceMode();
+      g.setColour(spaceMode ? APP_COLOR_PRIMARY_GLOW
+                            : juce::Colour(0xFF9A9A9Au));
+      if (spaceMode)
+      {
+        const float dashes[] = {4.0f, 3.0f};
+        g.drawDashedLine(juce::Line<float>(guideX, noteY, guideX,
+                                           noteY + noteH),
+                         dashes, 2, 1.5f);
+      }
+      else
+      {
+        g.drawLine(guideX, noteY, guideX, noteY + noteH, 1.5f);
+      }
+    }
+  }
+
+  // V6: make the Separation-with-space span visible while dragging: two
+  // borders and the shaded hole. The rest of the note shows what stays.
+  if (drawOverlays && splitModeActive && splitHandler &&
+      splitHandler->isSpaceDragging())
+  {
+    if (auto *spaceNote = splitHandler->getSpaceNote())
+    {
+      const int start = splitHandler->getSpaceStartFrame();
+      const int end = splitHandler->getSpaceEndFrame();
+      if (end > start)
+      {
+        const float x0 = static_cast<float>(framesToSeconds(start) *
+                                            pixelsPerSecond);
+        const float x1 = static_cast<float>(framesToSeconds(end) *
+                                            pixelsPerSecond);
+        const float noteY =
+            coordMapper->midiToY(spaceNote->getAdjustedMidiNote());
+        const float noteH = pixelsPerSemitone;
+        g.setColour(APP_COLOR_PRIMARY.withAlpha(0.22f));
+        g.fillRect(juce::Rectangle<float>(x0, noteY, x1 - x0, noteH));
+        g.setColour(APP_COLOR_PRIMARY_GLOW);
+        g.drawLine(x0, noteY, x0, noteY + noteH, 2.0f);
+        g.drawLine(x1, noteY, x1, noteY + noteH, 2.0f);
+      }
     }
   }
 }

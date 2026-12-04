@@ -27,6 +27,7 @@ public:
   // 0.3.0 (V6): the dragged span of Separation with space, in frames, for the
   // canvas guide. -1 when no gesture is in progress.
   bool isSpaceDragging() const { return spaceNote != nullptr; }
+  bool isSpaceMode() const;
   int getSpaceStartFrame() const { return spaceStartFrame; }
   int getSpaceEndFrame() const { return spaceEndFrame; }
   Note *getSpaceNote() const { return spaceNote; }

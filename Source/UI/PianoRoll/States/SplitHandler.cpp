@@ -9,6 +9,10 @@
 SplitHandler::SplitHandler(PianoRollComponent &owner)
     : InteractionHandler(owner) {}
 
+bool SplitHandler::isSpaceMode() const {
+  return owner_.currentEditorTool == EditorTool::SeparationWithSpace;
+}
+
 int SplitHandler::frameAtX(float worldX) const {
   const double time = owner_.xToTime(worldX);
   return static_cast<int>(std::llround(
