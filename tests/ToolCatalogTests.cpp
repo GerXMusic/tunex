@@ -197,10 +197,10 @@ void topBarSubmenuAndExactDispatch() {
   CHECK(bar.hoverToolGroup(1));
   CHECK(bar.getOpenSubmenuGroup() == 1);
   CHECK(bar.isSubmenuVisible());
-  CHECK(bar.getSubmenuToolCount() == 3);
-  CHECK(bar.getSubmenuToolAt(0) == EditorTool::Pitch);
-  CHECK(bar.getSubmenuToolAt(1) == EditorTool::PitchModulation);
-  CHECK(bar.getSubmenuToolAt(2) == EditorTool::PitchTilt);
+  // El icono muestra Afinacion (default del grupo): no se repite.
+  CHECK(bar.getSubmenuToolCount() == 2);
+  CHECK(bar.getSubmenuToolAt(0) == EditorTool::PitchModulation);
+  CHECK(bar.getSubmenuToolAt(1) == EditorTool::PitchTilt);
   const auto pitchIcon = bar.getToolButtonBounds(1);
   const auto pitchMenu = bar.getSubmenuBounds();
   CHECK(!pitchMenu.isEmpty());
@@ -217,7 +217,7 @@ void topBarSubmenuAndExactDispatch() {
 
   // Clic real en la variante Inclinacion. Melodyne: la herramienta elegida
   // pasa al icono del grupo y deja de repetirse en la columna.
-  CHECK(bar.clickSubmenu(2));
+  CHECK(bar.clickSubmenu(1));
   CHECK(picked == EditorTool::PitchTilt);
   CHECK(bar.getActiveTool() == EditorTool::PitchTilt);
   CHECK(bar.isToolGroupActive(1));
@@ -227,12 +227,12 @@ void topBarSubmenuAndExactDispatch() {
   CHECK(bar.getSubmenuToolAt(0) == EditorTool::Pitch);
   CHECK(bar.getSubmenuToolAt(1) == EditorTool::PitchModulation);
 
-  // Mano/Lupa: con Inclinacion activa, Mouse muestra sus tres gestos.
+  // Mouse muestra su default (Seleccion) en el icono: la columna trae Mano
+  // y Lupa, tampoco repite la principal de un grupo no activo.
   CHECK(bar.hoverToolGroup(0));
-  CHECK(bar.getSubmenuToolCount() == 3);
-  CHECK(bar.getSubmenuToolAt(0) == EditorTool::Main);
-  CHECK(bar.getSubmenuToolAt(1) == EditorTool::Pan);
-  CHECK(bar.getSubmenuToolAt(2) == EditorTool::Zoom);
+  CHECK(bar.getSubmenuToolCount() == 2);
+  CHECK(bar.getSubmenuToolAt(0) == EditorTool::Pan);
+  CHECK(bar.getSubmenuToolAt(1) == EditorTool::Zoom);
   const auto mouseIcon = bar.getToolButtonBounds(0);
   const auto mouseMenu = bar.getSubmenuBounds();
   // En el borde izquierdo la columna se recorta al ancho de la barra, pero
@@ -240,7 +240,7 @@ void topBarSubmenuAndExactDispatch() {
   CHECK(mouseMenu.getX() >= 0);
   CHECK(mouseMenu.getX() <= mouseIcon.getCentreX());
   CHECK(mouseMenu.getRight() >= mouseIcon.getCentreX());
-  CHECK(bar.clickSubmenu(1));
+  CHECK(bar.clickSubmenu(0));
   CHECK(picked == EditorTool::Pan);
   CHECK(bar.getActiveTool() == EditorTool::Pan);
   CHECK(bar.isToolGroupActive(0));
@@ -282,18 +282,18 @@ void topBarSubmenuAndExactDispatch() {
   CHECK(bar.getSubmenuToolAt(0) == EditorTool::Timing);
   CHECK(bar.getSubmenuToolAt(1) == EditorTool::Separation);
 
-  // El Lapiz se ve pero no se activa por ningun camino.
+  // El Lapiz se ve pero no se activa por ningun camino. Curva de nodos esta
+  // en el icono del grupo, asi que la columna solo muestra el Lapiz.
   CHECK(bar.hoverToolGroup(2));
-  CHECK(bar.getSubmenuToolCount() == 2); // Curva de nodos y Lapiz
-  CHECK(bar.getSubmenuToolAt(0) == EditorTool::CurveNodes);
-  CHECK(bar.getSubmenuToolAt(1) == EditorTool::Pencil);
-  CHECK(bar.clickSubmenu(0));
-  CHECK(bar.getActiveTool() == EditorTool::CurveNodes);
-  CHECK(bar.getDisplayedToolForGroup(2) == EditorTool::CurveNodes);
-  CHECK(bar.getSubmenuToolCount() == 1); // solo queda el Lapiz
+  CHECK(bar.getSubmenuToolCount() == 1);
   CHECK(bar.getSubmenuToolAt(0) == EditorTool::Pencil);
   CHECK(!bar.clickSubmenu(0)); // deshabilitado: el clic no llega
+  CHECK(bar.getActiveTool() == EditorTool::SeparationWithSpace);
+  CHECK(bar.clickToolGroup(2));
   CHECK(bar.getActiveTool() == EditorTool::CurveNodes);
+  CHECK(bar.getDisplayedToolForGroup(2) == EditorTool::CurveNodes);
+  CHECK(bar.getSubmenuToolCount() == 1);
+  CHECK(bar.getSubmenuToolAt(0) == EditorTool::Pencil);
   bar.activateTool(EditorTool::Pencil);
   CHECK(bar.getActiveTool() == EditorTool::CurveNodes);
 
@@ -367,7 +367,10 @@ void narrowWindowAndEdge() {
     CHECK(!b.isEmpty());
     CHECK(b.getRight() <= bar.getWidth());
   }
-  CHECK(bar.clickSubmenu(2));
+  CHECK(bar.getSubmenuToolCount() == 2);
+  CHECK(bar.getSubmenuToolAt(0) == EditorTool::Separation);
+  CHECK(bar.getSubmenuToolAt(1) == EditorTool::SeparationWithSpace);
+  CHECK(bar.clickSubmenu(1));
   CHECK(bar.getActiveTool() == EditorTool::SeparationWithSpace);
 
   // La tarjeta flotante tambien cabe entera cerca del borde.
@@ -389,7 +392,7 @@ void narrowWindowAndEdge() {
     CHECK(b.getBottom() <= content.getHeight());
   }
   content.hoverGroupForTest(5);
-  for (int i = 0; i < 3; ++i) {
+  for (int i = 0; i < content.getFlyoutCountForTest(); ++i) {
     const auto b = content.getFlyoutButtonBounds(i);
     CHECK(!b.isEmpty());
     CHECK(b.getX() >= 0);
@@ -435,7 +438,16 @@ void floatingCardDispatch() {
     CHECK(fly0.getY() >= group1.getBottom() - 4);
     CHECK(std::abs(fly0.getCentreX() - group1.getCentreX()) <= 4);
 
-    // Evidencia visual de la tarjeta (sin host): la columna bajo el icono.
+    // Hover real sobre el icono de Tiempo: el icono muestra Tiempo, asi que
+    // la columna trae Separacion y Separacion con espacio (no repite Tiempo).
+    CHECK(content.hoverGroupIconAt(5));
+    CHECK(content.getOpenFlyoutGroup() == 5);
+    CHECK(content.getFlyoutCountForTest() == 2);
+    CHECK(content.getFlyoutToolAt(0) == EditorTool::Separation);
+    CHECK(content.getFlyoutToolAt(1) == EditorTool::SeparationWithSpace);
+
+    // Evidencia visual de la tarjeta (sin host) en un grupo NO activo: la
+    // columna tampoco repite la herramienta que muestra su icono.
     const auto snapshot =
         content.createComponentSnapshot(content.getLocalBounds(), true, 1.0f);
     const auto dir = juce::File::getSpecialLocation(
@@ -443,28 +455,25 @@ void floatingCardDispatch() {
                          .getChildFile("opencode")
                          .getChildFile("v2-gate");
     dir.createDirectory();
-    juce::FileOutputStream stream(dir.getChildFile("card-v2-final.png"));
+    juce::FileOutputStream stream(dir.getChildFile("card-v2-time.png"));
     if (stream.openedOk())
         juce::PNGImageFormat().writeImageToStream(snapshot, stream);
 
-    // Hover real sobre el icono de Tiempo cambia la fila.
-    CHECK(content.hoverGroupIconAt(5));
-    CHECK(content.getOpenFlyoutGroup() == 5);
-    CHECK(content.getFlyoutToolAt(0) == EditorTool::Timing);
-    CHECK(content.getFlyoutToolAt(1) == EditorTool::Separation);
-    CHECK(content.getFlyoutToolAt(2) == EditorTool::SeparationWithSpace);
-
     // Clic real en la variante Separacion con espacio: codigo completo.
     *choice = 0;
-    CHECK(content.clickFlyoutAt(2));
+    CHECK(content.clickFlyoutAt(1));
     CHECK(*choice == kEditorToolChoiceBase +
                           static_cast<int>(EditorTool::SeparationWithSpace));
     CHECK(isEditorToolChoice(*choice));
 
-    // Mano (grupo 0, variante 1) ya no cae fuera del filtro 20..25.
+    // Mano (grupo 0) ya no cae fuera del filtro 20..25; Seleccion esta en el
+    // icono del grupo, asi que la columna trae Mano y Lupa.
     CHECK(content.hoverGroupIconAt(0));
+    CHECK(content.getFlyoutCountForTest() == 2);
+    CHECK(content.getFlyoutToolAt(0) == EditorTool::Pan);
+    CHECK(content.getFlyoutToolAt(1) == EditorTool::Zoom);
     *choice = 0;
-    CHECK(content.clickFlyoutAt(1));
+    CHECK(content.clickFlyoutAt(0));
     CHECK(*choice == kEditorToolChoiceBase +
                           static_cast<int>(EditorTool::Pan));
 
@@ -475,12 +484,14 @@ void floatingCardDispatch() {
     CHECK(*choice == kEditorToolChoiceBase +
                           static_cast<int>(EditorTool::PitchTilt));
 
-    // El Lapiz esta visible pero deshabilitado.
+    // Curva de nodos esta en el icono: la columna solo muestra el Lapiz,
+    // visible pero deshabilitado.
     CHECK(content.hoverGroupIconAt(2));
-    CHECK(content.getFlyoutToolAt(1) == EditorTool::Pencil);
-    CHECK(!content.isFlyoutLabelEnabled(1));
+    CHECK(content.getFlyoutCountForTest() == 1);
+    CHECK(content.getFlyoutToolAt(0) == EditorTool::Pencil);
+    CHECK(!content.isFlyoutLabelEnabled(0));
     *choice = 0;
-    CHECK(!content.clickFlyoutAt(1));
+    CHECK(!content.clickFlyoutAt(0));
     CHECK(*choice == 0);
   }
 
@@ -523,16 +534,15 @@ void floatingPillMatchesTopBar() {
   CHECK(column.getX() == row0.getX());
   CHECK(column.getY() >= row0.getBottom() - 4);
 
-  // Afinacion: principal y las dos variantes.
+  // Afinacion: el icono muestra Pitch; la columna trae Modulacion y Tilt.
   CHECK(pill.hoverSlotForTest(1));
-  CHECK(pill.getSubmenuCount() == 3);
-  CHECK(pill.getSubmenuToolAt(0) == EditorTool::Pitch);
-  CHECK(pill.getSubmenuToolAt(1) == EditorTool::PitchModulation);
-  CHECK(pill.getSubmenuToolAt(2) == EditorTool::PitchTilt);
+  CHECK(pill.getSubmenuCount() == 2);
+  CHECK(pill.getSubmenuToolAt(0) == EditorTool::PitchModulation);
+  CHECK(pill.getSubmenuToolAt(1) == EditorTool::PitchTilt);
 
   EditorTool picked = EditorTool::Main;
   pill.onToolSelected = [&](EditorTool tool) { picked = tool; };
-  CHECK(pill.clickSubmenuForTest(1));
+  CHECK(pill.clickSubmenuForTest(0));
   CHECK(picked == EditorTool::PitchModulation);
   CHECK(!pill.isOpen());
 
@@ -548,28 +558,27 @@ void floatingPillMatchesTopBar() {
   CHECK(picked == EditorTool::PitchModulation);
   CHECK(!pill.isOpen());
 
-  // Tiempo: el clic en la columna elige la herramienta exacta.
+  // Tiempo: Tiempo esta en el icono; la columna trae Separacion y con espacio.
   pill.showAt({700, 500}, host);
   CHECK(pill.hoverSlotForTest(5));
-  CHECK(pill.getSubmenuCount() == 3);
-  CHECK(pill.getSubmenuToolAt(0) == EditorTool::Timing);
-  CHECK(pill.getSubmenuToolAt(1) == EditorTool::Separation);
-  CHECK(pill.getSubmenuToolAt(2) == EditorTool::SeparationWithSpace);
-  CHECK(pill.clickSubmenuForTest(2));
+  CHECK(pill.getSubmenuCount() == 2);
+  CHECK(pill.getSubmenuToolAt(0) == EditorTool::Separation);
+  CHECK(pill.getSubmenuToolAt(1) == EditorTool::SeparationWithSpace);
+  CHECK(pill.clickSubmenuForTest(1));
   CHECK(picked == EditorTool::SeparationWithSpace);
   CHECK(!pill.isOpen());
 
-  // Curva: el Lapiz se ve pero no se activa; el clic no cierra la columna.
+  // Curva: Curva de nodos esta en el icono, asi que la columna solo trae el
+  // Lapiz; el clic no lo activa y la columna sigue abierta.
   pill.showAt({700, 500}, host);
   CHECK(pill.getDisplayedToolAt(5) == EditorTool::SeparationWithSpace);
   CHECK(pill.hoverSlotForTest(2));
-  CHECK(pill.getSubmenuCount() == 2);
-  CHECK(pill.getSubmenuToolAt(0) == EditorTool::CurveNodes);
-  CHECK(pill.getSubmenuToolAt(1) == EditorTool::Pencil);
-  CHECK(pill.clickSubmenuForTest(1));
+  CHECK(pill.getSubmenuCount() == 1);
+  CHECK(pill.getSubmenuToolAt(0) == EditorTool::Pencil);
+  CHECK(pill.clickSubmenuForTest(0));
   CHECK(picked == EditorTool::SeparationWithSpace);
   CHECK(pill.isOpen());
-  CHECK(pill.clickSubmenuForTest(0));
+  CHECK(pill.clickSlotForTest(2));
   CHECK(picked == EditorTool::CurveNodes);
   CHECK(!pill.isOpen());
 
@@ -578,7 +587,7 @@ void floatingPillMatchesTopBar() {
   pill.showAt({700, 500}, host);
   CHECK(pill.getDisplayedToolAt(3) == EditorTool::Timing);
   CHECK(pill.hoverSlotForTest(3));
-  CHECK(pill.getSubmenuCount() == 3); // Tiempo, Separacion, Separacion con espacio
+  CHECK(pill.getSubmenuCount() == 2); // Separacion y Separacion con espacio
   CHECK(!pill.hoverSlotForTest(4));
 
   std::printf("flotante: mismo catalogo, icono activo y columna sin duplicar\n");
@@ -636,5 +645,6 @@ int main() {
   std::printf("ToolCatalogTests passed\n");
   return 0;
 }
+
 
 

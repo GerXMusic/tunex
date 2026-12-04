@@ -306,17 +306,15 @@ private:
             return;
         openFlyoutGroup = groupIndex;
         const auto& group = groups[static_cast<size_t>(groupIndex)];
-        const EditorTool active =
-            state.activeTool >= 0 ? static_cast<EditorTool>(state.activeTool)
-                                  : EditorTool::Main;
-        const bool activeIsHere = toolGroupIndexOf(active) == groupIndex;
+        // The icon shows the active sub-tool of this group, or its default.
+        // That one is never repeated in the column, active group or not.
+        const EditorTool displayed = toolGroupStrip.getToolAt(groupIndex);
         std::vector<EditorTool> entries;
         entries.reserve(static_cast<size_t>(group.submenuCount));
         for (int i = 0; i < group.submenuCount; ++i)
         {
             const auto entry = group.submenu[static_cast<size_t>(i)];
-            // The tool already on the group icon is not repeated in the row.
-            if (activeIsHere && entry == active)
+            if (entry == displayed)
                 continue;
             entries.push_back(entry);
         }
@@ -333,6 +331,7 @@ private:
 public:
     int getOpenFlyoutGroup() const { return openFlyoutGroup; }
     int getVisibleGroupCountForTest() const { return visibleGroupCount(); }
+    int getFlyoutCountForTest() const { return toolVariantStrip.getToolCount(); }
     juce::String getFlyoutLabel(int index) const
     {
         if (index < 0 || index >= toolVariantStrip.getToolCount())

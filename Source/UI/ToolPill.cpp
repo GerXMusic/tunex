@@ -145,12 +145,13 @@ void ToolPill::openSubmenuForSlot(int visibleIndex)
     }
 
     std::vector<EditorTool> entries;
-    const bool activeIsHere = toolGroupIndexOf(currentTool) == groupIndex;
+    // The icon shows one tool of this group (active sub-tool or default); it
+    // is never repeated in the column.
+    const EditorTool displayed = displayedToolForSlot(visibleIndex);
     for (int i = 0; i < group.submenuCount; ++i)
     {
         const auto entry = group.submenu[static_cast<size_t>(i)];
-        // Melodyne: the tool already on the group icon is not repeated.
-        if (activeIsHere && entry == currentTool)
+        if (entry == displayed)
             continue;
         entries.push_back(entry);
     }

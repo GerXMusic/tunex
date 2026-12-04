@@ -594,15 +594,17 @@ void ToolbarComponent::refreshSubmenu()
     }
 
     const auto& group = groups[static_cast<size_t>(openSubmenuGroup)];
-    const bool activeIsHere = toolGroupIndexOf(activeTool) == openSubmenuGroup;
+    // The icon always shows one tool of this group: the group's active
+    // sub-tool when it owns the global tool, otherwise its default. Melodyne
+    // never repeats that one in the column, even for groups that are not the
+    // active one.
+    const EditorTool displayed = toolGroupStrip.getToolAt(openSubmenuGroup);
     std::vector<EditorTool> entries;
     entries.reserve(static_cast<size_t>(group.submenuCount));
     for (int i = 0; i < group.submenuCount; ++i)
     {
         const auto entry = group.submenu[static_cast<size_t>(i)];
-        // Melodyne: the tool already shown on the group icon is not repeated
-        // in the drop-down; the column lists the other gestures only.
-        if (activeIsHere && entry == activeTool)
+        if (entry == displayed)
             continue;
         entries.push_back(entry);
     }
