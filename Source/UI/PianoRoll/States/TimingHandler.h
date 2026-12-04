@@ -22,6 +22,7 @@ public:
   void draw(juce::Graphics& g) override;
   bool isActive() const override { return dragging || selecting; }
   void cancel() override;
+  bool isHoveringStretchForTest() const { return hoverStretchActive; }
 
 private:
   struct Boundary
@@ -43,6 +44,12 @@ private:
   std::vector<Boundary> buildBoundaries() const;
   int findBoundary(float worldX, float worldY,
                    const std::vector<Boundary>& boundaries) const;
+  // V6: one resolver for hover and press. Edge hit zone first (boundary
+  // gesture); otherwise the nearest edge of the note under the pointer
+  // (stretch). `stretch` tells which one won.
+  int resolveBoundaryIndex(float worldX, float worldY,
+                           const std::vector<Boundary>& boundaries,
+                           bool& stretch) const;
   std::vector<Note*> collectAffectedNotes(const Boundary& boundary) const;
   std::vector<Note*> collectAffectedNotes(
       const std::vector<Boundary>& boundaries) const;
@@ -67,9 +74,11 @@ private:
   std::vector<BoundaryKey> selectionBaseline;
   std::vector<NoteTimingState> before;
   float previewDelta = 0.0f;
+  float dragStartFrame = 0.0f; // V6: delta measured from the press, no jump
   float minimumDelta = 0.0f;
   float maximumDelta = 0.0f;
   float hoveredBoundaryFrame = -1.0f;
+  bool hoverStretchActive = false;
   float selectionStartX = 0.0f;
   float selectionCurrentX = 0.0f;
   bool dragging = false;

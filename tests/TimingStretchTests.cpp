@@ -90,12 +90,16 @@ void dragInsideRightHalfStretchesTheEnd() {
   const juce::Point<float> press(pressX + PianoRollComponent::pianoKeysWidth,
                                  f.screenY());
 
+  f.roll.mouseMove(makeEvent(f.roll, press, false));
   f.roll.mouseDown(makeEvent(f.roll, press, false));
   f.roll.mouseDrag(makeEvent(f.roll, press.translated(-40.0f, 0.0f), true));
   f.roll.mouseUp(makeEvent(f.roll, press.translated(-40.0f, 0.0f), true));
 
   CHECK(f.note().getStartFrame() == startBefore); // extremo opuesto intacto
-  CHECK(f.note().getEndFrame() < endBefore);
+  const int expected = static_cast<int>(std::lround(
+      40.0f / f.roll.getPixelsPerSecond() * kRate /
+      static_cast<float>(HOP_SIZE)));
+  CHECK(std::abs(f.note().getEndFrame() - (endBefore - expected)) <= 6);
   CHECK(f.history.canUndo());
   f.history.undo();
   CHECK(f.note().getEndFrame() == endBefore);
@@ -111,11 +115,15 @@ void dragInsideLeftHalfStretchesTheStart() {
   const juce::Point<float> press(pressX + PianoRollComponent::pianoKeysWidth,
                                  f.screenY());
 
+  f.roll.mouseMove(makeEvent(f.roll, press, false));
   f.roll.mouseDown(makeEvent(f.roll, press, false));
   f.roll.mouseDrag(makeEvent(f.roll, press.translated(40.0f, 0.0f), true));
   f.roll.mouseUp(makeEvent(f.roll, press.translated(40.0f, 0.0f), true));
 
-  CHECK(f.note().getStartFrame() > startBefore);
+  const int expected = static_cast<int>(std::lround(
+      40.0f / f.roll.getPixelsPerSecond() * kRate /
+      static_cast<float>(HOP_SIZE)));
+  CHECK(std::abs(f.note().getStartFrame() - (startBefore + expected)) <= 6);
   CHECK(f.note().getEndFrame() == endBefore); // extremo opuesto intacto
   f.history.undo();
   CHECK(f.note().getStartFrame() == startBefore);
@@ -134,10 +142,59 @@ void boundaryZoneKeepsItsGesture() {
   f.roll.mouseDown(makeEvent(f.roll, press, false));
   f.roll.mouseDrag(makeEvent(f.roll, press.translated(-40.0f, 0.0f), true));
   f.roll.mouseUp(makeEvent(f.roll, press.translated(-40.0f, 0.0f), true));
-  CHECK(f.note().getEndFrame() < endBefore);
+  const int expected = static_cast<int>(std::lround(
+      40.0f / f.roll.getPixelsPerSecond() * kRate /
+      static_cast<float>(HOP_SIZE)));
+  CHECK(std::abs(f.note().getEndFrame() - (endBefore - expected)) <= 6);
   CHECK(f.note().getStartFrame() == startBefore);
 
   std::printf("borde: el gesto de frontera sigue siendo el mismo\n");
+}
+
+void noJumpAndSameDeltaAtTwoZooms() {
+  for (float pps : {100.0f, 200.0f}) {
+    for (int side = 0; side < 2; ++side) {
+      // El lado izquierdo a 100 px/s ya lo cubre el test base; aqui se
+      // anade el otro zoom sin repetir el mismo caso.
+      if (pps == 100.0f && side == 0)
+        continue;
+      Fixture f;
+      f.roll.setPixelsPerSecond(pps);
+      f.roll.resized();
+      const int startBefore = f.note().getStartFrame();
+      const int endBefore = f.note().getEndFrame();
+      const float pressX =
+          side == 0 ? f.xOfFrame(startBefore) + 30.0f
+                    : f.xOfFrame(endBefore) - 30.0f;
+      const juce::Point<float> press(
+          pressX - static_cast<float>(f.roll.getScrollX()) +
+              PianoRollComponent::pianoKeysWidth,
+          f.screenY());
+
+      f.roll.mouseMove(makeEvent(f.roll, press, false));
+      f.roll.mouseDown(makeEvent(f.roll, press, false));
+      const float dragPx = side == 0 ? 40.0f : -40.0f;
+      f.roll.mouseDrag(
+          makeEvent(f.roll, press.translated(dragPx, 0.0f), true));
+      f.roll.mouseUp(
+          makeEvent(f.roll, press.translated(dragPx, 0.0f), true));
+      const int expected = static_cast<int>(
+          std::lround(40.0f / pps * kRate / static_cast<float>(HOP_SIZE)));
+      if (side == 0) {
+        CHECK(std::abs(f.note().getStartFrame() - (startBefore + expected)) <=
+              6);
+        CHECK(f.note().getEndFrame() == endBefore);
+      } else {
+        CHECK(std::abs(f.note().getEndFrame() - (endBefore - expected)) <= 6);
+        CHECK(f.note().getStartFrame() == startBefore);
+      }
+      CHECK(f.history.canUndo());
+      f.history.undo();
+      CHECK(f.note().getStartFrame() == startBefore);
+      CHECK(f.note().getEndFrame() == endBefore);
+    }
+  }
+  std::printf("stretch: sin salto inicial, ambos lados a 100 y 200 px/s\n");
 }
 
 } // namespace
@@ -147,6 +204,7 @@ int main() {
   dragInsideRightHalfStretchesTheEnd();
   dragInsideLeftHalfStretchesTheStart();
   boundaryZoneKeepsItsGesture();
+  noJumpAndSameDeltaAtTwoZooms();
   std::printf("TimingStretchTests passed\n");
   return 0;
 }

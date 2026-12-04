@@ -1,4 +1,4 @@
-#include "TimingHandler.h"
+﻿#include "TimingHandler.h"
 
 #include "../../PianoRollComponent.h"
 #include "../../../Utils/Core/Constants.h"
@@ -114,6 +114,55 @@ int TimingHandler::findBoundary(float worldX, float,
     }
   }
   return best;
+}
+
+int TimingHandler::resolveBoundaryIndex(
+    float worldX, float worldY, const std::vector<Boundary>& boundaries,
+    bool& stretch) const
+{
+  stretch = false;
+  const int edge = findBoundary(worldX, worldY, boundaries);
+  if (edge >= 0)
+    return edge;
+  if (owner_.project == nullptr)
+    return -1;
+
+  Note *under = nullptr;
+  for (auto &note : owner_.project->getNotes())
+  {
+    if (note.isRest() || note.isDeleted())
+      continue;
+    const float startX = static_cast<float>(
+        framesToSeconds(note.getVisualStartFrame()) * owner_.pixelsPerSecond);
+    const float endX = static_cast<float>(
+        framesToSeconds(note.getVisualEndFrame()) * owner_.pixelsPerSecond);
+    const float noteY =
+        (MAX_MIDI_NOTE - note.getAdjustedMidiNote()) * owner_.pixelsPerSemitone;
+    if (worldX >= startX && worldX <= endX && worldY >= noteY &&
+        worldY <= noteY + owner_.pixelsPerSemitone)
+    {
+      under = &note;
+      break;
+    }
+  }
+  if (under == nullptr)
+    return -1;
+
+  const float startX = static_cast<float>(
+      framesToSeconds(under->getVisualStartFrame()) * owner_.pixelsPerSecond);
+  const float endX = static_cast<float>(
+      framesToSeconds(under->getVisualEndFrame()) * owner_.pixelsPerSecond);
+  const float edgeFrame =
+      (worldX - startX <= endX - worldX)
+          ? static_cast<float>(under->getVisualStartFrame())
+          : static_cast<float>(under->getVisualEndFrame());
+  for (size_t i = 0; i < boundaries.size(); ++i)
+    if (std::abs(boundaries[i].frame - edgeFrame) < 0.5f)
+    {
+      stretch = true;
+      return static_cast<int>(i);
+    }
+  return -1;
 }
 
 std::vector<Note*> TimingHandler::collectAffectedNotes(
@@ -343,56 +392,9 @@ bool TimingHandler::mouseDown(const juce::MouseEvent& e, float worldX,
     return false;
 
   const auto boundaries = buildBoundaries();
-  int index = findBoundary(worldX, worldY, boundaries);
-
-  // 0.3.0 (V6): Stretch contextual. Off the edge hit zone, pressing inside a
-  // note takes its nearest edge (within half the note) and drags it with the
-  // existing boundary mapping; the opposite end stays where it was. The edge
-  // zones keep priority, so the boundary gesture is untouched.
-  if (index < 0 && owner_.project != nullptr)
-  {
-    const float frameAtPointer =
-        worldX / std::max(1.0f, owner_.pixelsPerSecond) * SAMPLE_RATE /
-        static_cast<float>(HOP_SIZE);
-    Note* under = nullptr;
-    for (auto& note : owner_.project->getNotes())
-    {
-      if (note.isRest() || note.isDeleted())
-        continue;
-      const float startX =
-          static_cast<float>(framesToSeconds(note.getVisualStartFrame()) *
-                             owner_.pixelsPerSecond);
-      const float endX =
-          static_cast<float>(framesToSeconds(note.getVisualEndFrame()) *
-                             owner_.pixelsPerSecond);
-      const float noteY =
-          (MAX_MIDI_NOTE - note.getAdjustedMidiNote()) * owner_.pixelsPerSemitone;
-      if (worldX >= startX && worldX <= endX && worldY >= noteY &&
-          worldY <= noteY + owner_.pixelsPerSemitone)
-      {
-        under = &note;
-        break;
-      }
-    }
-    if (under != nullptr)
-    {
-      const float startX =
-          static_cast<float>(framesToSeconds(under->getVisualStartFrame()) *
-                             owner_.pixelsPerSecond);
-      const float endX =
-          static_cast<float>(framesToSeconds(under->getVisualEndFrame()) *
-                             owner_.pixelsPerSecond);
-      const float edgeFrame = (worldX - startX <= endX - worldX)
-                                  ? static_cast<float>(under->getVisualStartFrame())
-                                  : static_cast<float>(under->getVisualEndFrame());
-      for (size_t i = 0; i < boundaries.size(); ++i)
-        if (std::abs(boundaries[i].frame - edgeFrame) < 0.5f)
-        {
-          index = static_cast<int>(i);
-          break;
-        }
-    }
-  }
+  bool stretchHit = false;
+  const int index = resolveBoundaryIndex(worldX, worldY, boundaries,
+                                         stretchHit);
 
   if (index < 0)
   {
@@ -422,6 +424,8 @@ bool TimingHandler::mouseDown(const juce::MouseEvent& e, float worldX,
   const auto deltaRange = getGroupDeltaRange(dragBoundaries);
   minimumDelta = deltaRange.first;
   maximumDelta = deltaRange.second;
+  dragStartFrame = worldX / std::max(1.0f, owner_.pixelsPerSecond) *
+                   SAMPLE_RATE / static_cast<float>(HOP_SIZE);
   previewDelta = 0.0f;
   dragging = true;
   owner_.repaint();
@@ -440,7 +444,10 @@ bool TimingHandler::mouseDrag(const juce::MouseEvent&, float worldX, float)
 
   const float seconds = worldX / std::max(1.0f, owner_.pixelsPerSecond);
   const float frame = seconds * SAMPLE_RATE / static_cast<float>(HOP_SIZE);
-  applyPreviewDelta(frame - activeBoundary.frame);
+  // V6: the delta is measured from where the drag started, not from the
+  // boundary, so taking a stretch inside the note never jumps on the first
+  // move (edge gestures keep their exact pointer delta too).
+  applyPreviewDelta(frame - dragStartFrame);
   if (owner_.onPitchEdited)
     owner_.onPitchEdited();
   return true;
@@ -518,6 +525,7 @@ void TimingHandler::mouseMove(const juce::MouseEvent& e, float worldX,
 {
   if (!owner_.isCanvasPoint(e))
   {
+    hoverStretchActive = false;
     if (hoveredBoundaryFrame >= 0.0f)
     {
       hoveredBoundaryFrame = -1.0f;
@@ -528,7 +536,10 @@ void TimingHandler::mouseMove(const juce::MouseEvent& e, float worldX,
   }
 
   const auto boundaries = buildBoundaries();
-  const int index = findBoundary(worldX, worldY, boundaries);
+  bool stretchHit = false;
+  const int index = resolveBoundaryIndex(worldX, worldY, boundaries,
+                                         stretchHit);
+  hoverStretchActive = stretchHit && index >= 0;
   const float nextHover = index >= 0
                               ? boundaries[static_cast<size_t>(index)].frame
                               : -1.0f;
@@ -586,3 +597,4 @@ void TimingHandler::cancel()
   hoveredBoundaryFrame = -1.0f;
   owner_.repaint();
 }
+
