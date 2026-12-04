@@ -207,15 +207,38 @@ public:
         resized();
     }
 
-    int getPreferredWidth() const
+    /** Melodyne's submenu is a column under the icon, not a second row. */
+    void setVertical(bool shouldBeVertical)
+    {
+        vertical = shouldBeVertical;
+        resized();
+    }
+
+    int getVisibleCount() const
     {
         int visible = 0;
         for (const auto &button : buttons)
             if (button != nullptr && button->isVisible())
                 ++visible;
+        return visible;
+    }
+
+    int getPreferredWidth() const
+    {
+        const int visible = getVisibleCount();
         if (visible == 0)
             return 0;
-        return visible * slotSize + (visible - 1) * gap;
+        return vertical ? slotSize
+                        : visible * slotSize + (visible - 1) * gap;
+    }
+
+    int getPreferredHeight() const
+    {
+        const int visible = getVisibleCount();
+        if (visible == 0)
+            return 0;
+        return vertical ? visible * slotSize + (visible - 1) * gap
+                        : slotSize;
     }
 
     int getToolCount() const { return static_cast<int>(tools.size()); }
@@ -289,12 +312,27 @@ public:
 
     void resized() override
     {
-        int visible = 0;
-        for (const auto &button : buttons)
-            if (button != nullptr && button->isVisible())
-                ++visible;
+        const int visible = getVisibleCount();
         if (visible == 0)
             return;
+
+        if (vertical)
+        {
+            const int columnHeight = visible * slotSize + (visible - 1) * gap;
+            const int x = (getWidth() - slotSize) / 2;
+            int y = alignment.testFlags(juce::Justification::verticallyCentred)
+                        ? (getHeight() - columnHeight) / 2
+                        : 0;
+            y = juce::jmax(0, y);
+            for (auto &button : buttons)
+            {
+                if (button == nullptr || !button->isVisible())
+                    continue;
+                button->setBounds(x, y, slotSize, slotSize);
+                y += slotSize + gap;
+            }
+            return;
+        }
 
         const int rowWidth = visible * slotSize + (visible - 1) * gap;
         int x = alignment.testFlags(juce::Justification::horizontallyCentred)
@@ -320,6 +358,7 @@ private:
     EditorTool activeTool = EditorTool::Main;
     int slotSize = 26;
     int gap = 2;
+    bool vertical = false;
     bool advancedVisible = true;
     bool interactive = true;
     juce::Justification alignment = juce::Justification::centred;

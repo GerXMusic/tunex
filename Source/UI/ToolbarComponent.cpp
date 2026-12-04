@@ -1,4 +1,4 @@
-#include "ToolbarComponent.h"
+﻿#include "ToolbarComponent.h"
 #include "PianoRollComponent.h" // For EditMode enum
 #include "StyledComponents.h"
 #include "Components/AppFont.h"
@@ -32,6 +32,32 @@ ModeButtonLook& modeButtonLook()
     return look;
 }
 } // namespace
+
+ToolbarComponent::SubmenuOverlay::SubmenuOverlay()
+{
+    // Melodyne's submenu is a column, not a second row: it hangs from the
+    // hovered group icon and shares the tool block's graphite background.
+    strip.setVertical(true);
+    strip.setSlotSize(30, 2);
+    strip.setAlignment(juce::Justification::centred);
+    addAndMakeVisible(strip);
+}
+
+void ToolbarComponent::SubmenuOverlay::paint(juce::Graphics &g)
+{
+    const auto panel = getLocalBounds().toFloat().reduced(1.0f);
+    g.setColour(juce::Colours::black.withAlpha(0.45f));
+    g.fillRoundedRectangle(panel.translated(0.0f, 2.0f), 9.0f);
+    g.setColour(juce::Colour(0xFF101215u));
+    g.fillRoundedRectangle(panel, 9.0f);
+    g.setColour(APP_COLOR_BORDER_SUBTLE);
+    g.drawRoundedRectangle(panel.reduced(0.5f), 9.0f, 1.0f);
+}
+
+void ToolbarComponent::SubmenuOverlay::resized()
+{
+    strip.setBounds(getLocalBounds().reduced(4));
+}
 
 ToolbarComponent::ToolbarComponent()
 {
@@ -93,10 +119,10 @@ ToolbarComponent::ToolbarComponent()
     pitchDrawingModeButton.addListener(this);
     timingModeButton.addListener(this);
 
-    // Melodyne tool strip. 0.3.2 (V2): one shared icon row per line. The top
-    // line is the six groups; the second line follows the hovered group and
-    // lists its primary tool first, then its variants. Hover only opens the
-    // row (no text popup), click selects the exact tool.
+    // Melodyne tool strip. 0.3.2 (V2): one shared icon row. Hovering a group
+    // with variants drops a vertical column attached under that icon, inside
+    // the same tool block (no text popup). The column lists the group's own
+    // tool first, then its variants; click selects the exact tool.
     const auto& groups = editorToolGroups();
     std::vector<EditorTool> groupTools;
     groupTools.reserve(groups.size());
@@ -108,9 +134,11 @@ ToolbarComponent::ToolbarComponent()
     { hoverGroupAt(toolGroupIndexOf(tool)); };
     addAndMakeVisible(toolGroupStrip);
 
-    toolVariantStrip.onToolSelected = [this](EditorTool tool) { activateTool(tool); };
-    addAndMakeVisible(toolVariantStrip);
-    hoverGroupAt(toolGroupIndexOf(activeTool));
+    submenuOverlay = std::make_unique<SubmenuOverlay>();
+    submenuOverlay->strip.onToolSelected = [this](EditorTool tool)
+    { activateTool(tool); };
+    submenuOverlay->setVisible(false);
+    openSubmenuGroup = toolGroupIndexOf(activeTool);
 
     styleFlatTextButton(basicModeButton);
     styleFlatTextButton(advancedModeButton);
@@ -192,6 +220,9 @@ ToolbarComponent::ToolbarComponent()
 
 ToolbarComponent::~ToolbarComponent()
 {
+    if (submenuOverlay != nullptr)
+        if (auto *parent = submenuOverlay->getParentComponent())
+            parent->removeChildComponent(submenuOverlay.get());
     basicModeButton.setLookAndFeel(nullptr);
     advancedModeButton.setLookAndFeel(nullptr);
     progressBar.setLookAndFeel(nullptr);
@@ -282,35 +313,29 @@ void ToolbarComponent::resized()
     recordButton.setBounds({});
     left.removeFromLeft(10);
 
-    // Tools sit in the remaining centre, in two icon rows: the six groups on
-    // top and the hovered group's entries below. Both rows share the same
-    // slot size, so the pointer can travel down from an icon to its variants.
+    // Tools sit in the remaining centre as ONE row of group icons; the
+    // submenu grows downward from the hovered icon (see positionSubmenu()).
     const bool compact = getWidth() < 1000;
     bool showTempo = getWidth() >= 1080;
     const int rightW = getWidth() < 900 ? 250 : (compact ? 300 : 380);
 
-    constexpr int kStripSlot = 24;
+    constexpr int kStripSlot = 30;
     constexpr int kStripGap = 2;
     toolGroupStrip.setSlotSize(kStripSlot, kStripGap);
-    toolVariantStrip.setSlotSize(kStripSlot, kStripGap);
     toolGroupStrip.setAdvancedVisible(uiMode == EditorUiMode::Advanced);
-    toolVariantStrip.setAdvancedVisible(uiMode == EditorUiMode::Advanced);
 
     const int groupWidth = toolGroupStrip.getPreferredWidth();
-    const int variantWidth = toolVariantStrip.getPreferredWidth();
-    const int toolContentWidth = juce::jmax(groupWidth, variantWidth);
-    const int toolGroupWidth = toolContentWidth + 16;
+    const int toolGroupWidth = groupWidth + 16;
     const int rightLimit = bounds.getRight() - rightW - 8;
     const int maxX = juce::jmax(left.getX(), rightLimit - toolGroupWidth);
     int toolX = juce::jlimit(left.getX(), maxX,
                              bounds.getCentreX() - toolGroupWidth / 2);
-    toolContainerBounds = {toolX, centreY - 27, toolGroupWidth, 54};
-    const auto groupRow = juce::Rectangle<int>(
-        toolContainerBounds.getX() + 8, toolContainerBounds.getY() + 2,
-        toolContainerBounds.getWidth() - 16, kStripSlot);
-    const auto variantRow = groupRow.translated(0, kStripSlot + 2);
-    toolGroupStrip.setBounds(groupRow);
-    toolVariantStrip.setBounds(variantRow);
+    toolContainerBounds = {toolX, centreY - 19, toolGroupWidth, 38};
+    toolGroupStrip.setBounds(toolContainerBounds.reduced(8, 2));
+    if (submenuOverlay != nullptr)
+        submenuOverlay->strip.setAdvancedVisible(uiMode == EditorUiMode::Advanced);
+    if (isSubmenuVisible())
+        refreshSubmenu();
 
     // Right group: scale, tempo, grid, undo/redo.
     auto right = bounds.removeFromRight(rightW);
@@ -386,7 +411,8 @@ void ToolbarComponent::refreshLocalisedText()
     redoButton.setTooltip(TR("command.redo") + " (Ctrl+Y)");
 #endif
     toolGroupStrip.refreshTooltips();
-    toolVariantStrip.refreshTooltips();
+    if (submenuOverlay != nullptr)
+        submenuOverlay->strip.refreshTooltips();
 
     basicModeButton.setButtonText(TR("mode.basic"));
     advancedModeButton.setButtonText(TR("mode.advanced"));
@@ -415,7 +441,8 @@ void ToolbarComponent::updateModeButtonStates()
 void ToolbarComponent::updateToolButtonStates()
 {
     toolGroupStrip.setActiveTool(activeTool);
-    toolVariantStrip.setActiveTool(activeTool);
+    if (submenuOverlay != nullptr)
+        submenuOverlay->strip.setActiveTool(activeTool);
 }
 
 juce::Rectangle<int> ToolbarComponent::getToolButtonBounds(int groupIndex) const
@@ -466,27 +493,113 @@ void ToolbarComponent::activateTool(EditorTool tool)
         onToolSelected(tool);
 }
 
-void ToolbarComponent::refreshVariantRow()
+bool ToolbarComponent::isSubmenuVisible() const
 {
-    const auto& groups = editorToolGroups();
-    if (openVariantGroup < 0 ||
-        openVariantGroup >= static_cast<int>(groups.size()) ||
-        groups[static_cast<size_t>(openVariantGroup)].submenuCount <= 0)
+    return submenuOverlay != nullptr && submenuOverlay->isVisible() &&
+           submenuOverlay->getParentComponent() != nullptr;
+}
+
+void ToolbarComponent::attachSubmenu()
+{
+    if (submenuOverlay == nullptr)
+        return;
+    auto *top = getTopLevelComponent();
+    if (top == nullptr)
+        top = this;
+    if (submenuOverlay->getParentComponent() != top)
     {
-        toolVariantStrip.setTools({});
-        resized();
+        if (auto *old = submenuOverlay->getParentComponent())
+            old->removeChildComponent(submenuOverlay.get());
+        top->addAndMakeVisible(*submenuOverlay);
+    }
+    submenuOverlay->toFront(false);
+}
+
+void ToolbarComponent::positionSubmenu()
+{
+    if (!isSubmenuVisible() || openSubmenuGroup < 0)
+        return;
+    const auto icon = toolGroupStrip.getButtonBounds(openSubmenuGroup);
+    if (icon.isEmpty())
+    {
+        hideSubmenu();
         return;
     }
 
-    const auto& group = groups[static_cast<size_t>(openVariantGroup)];
+    const auto *parent = submenuOverlay->getParentComponent();
+    auto *host = parent == this ? static_cast<juce::Component *>(this)
+                                : getTopLevelComponent();
+    if (host == nullptr)
+        return;
+
+    constexpr int kSlot = 30;
+    const int count = submenuOverlay->strip.getVisibleCount();
+    const int width = kSlot + 8;
+    const int height = count * kSlot + juce::jmax(0, count - 1) * 2 + 8;
+    int x = icon.getCentreX() - width / 2;
+    int y = toolContainerBounds.getBottom() + 1;
+    juce::Point<int> point =
+        parent == this ? juce::Point<int>(x, y)
+                       : host->getLocalPoint(this, juce::Point<int>(x, y));
+    point.x = juce::jlimit(0, juce::jmax(0, host->getWidth() - width), point.x);
+    // With no top-level (unit tests) the bar is the host and the column is
+    // allowed to extend below it, which is where the real overlay lives.
+    if (parent != this)
+        point.y = juce::jlimit(0, juce::jmax(0, host->getHeight() - height),
+                               point.y);
+    submenuOverlay->setBounds(point.x, point.y, width, height);
+}
+
+void ToolbarComponent::refreshSubmenu()
+{
+    const auto& groups = editorToolGroups();
+    if (submenuOverlay == nullptr)
+        return;
+    if (openSubmenuGroup < 0 ||
+        openSubmenuGroup >= static_cast<int>(groups.size()) ||
+        groups[static_cast<size_t>(openSubmenuGroup)].submenuCount <= 0 ||
+        !toolGroupStrip.isButtonVisibleAt(openSubmenuGroup))
+    {
+        hideSubmenu();
+        return;
+    }
+
+    const auto& group = groups[static_cast<size_t>(openSubmenuGroup)];
     std::vector<EditorTool> entries;
     entries.reserve(static_cast<size_t>(group.submenuCount));
     for (int i = 0; i < group.submenuCount; ++i)
         entries.push_back(group.submenu[static_cast<size_t>(i)]);
-    toolVariantStrip.setTools(entries);
-    toolVariantStrip.setAdvancedVisible(uiMode == EditorUiMode::Advanced);
-    toolVariantStrip.setActiveTool(activeTool);
-    resized();
+    submenuOverlay->strip.setTools(entries);
+    submenuOverlay->strip.setAdvancedVisible(uiMode == EditorUiMode::Advanced);
+    submenuOverlay->strip.setActiveTool(activeTool);
+    attachSubmenu();
+    submenuOverlay->setVisible(true);
+    positionSubmenu();
+    startTimer(160);
+}
+
+void ToolbarComponent::hideSubmenu()
+{
+    if (submenuOverlay != nullptr)
+        submenuOverlay->setVisible(false);
+    openSubmenuGroup = -1;
+    stopTimer();
+}
+
+void ToolbarComponent::timerCallback()
+{
+    // Melodyne keeps the column while the pointer is on the block or on the
+    // column itself; once it leaves both, the column goes away.
+    const auto pointer = juce::Desktop::getInstance()
+                             .getMainMouseSource()
+                             .getScreenPosition()
+                             .roundToInt();
+    if (getScreenBounds().contains(pointer))
+        return;
+    if (submenuOverlay != nullptr && submenuOverlay->isVisible() &&
+        submenuOverlay->getScreenBounds().contains(pointer))
+        return;
+    hideSubmenu();
 }
 
 void ToolbarComponent::hoverGroupAt(int groupIndex)
@@ -494,8 +607,8 @@ void ToolbarComponent::hoverGroupAt(int groupIndex)
     const auto& groups = editorToolGroups();
     if (groupIndex < 0 || groupIndex >= static_cast<int>(groups.size()))
         return;
-    openVariantGroup = groupIndex;
-    refreshVariantRow();
+    openSubmenuGroup = groupIndex;
+    refreshSubmenu();
 }
 
 void ToolbarComponent::showToolGroupSubmenu(int groupIndex)
@@ -503,30 +616,43 @@ void ToolbarComponent::showToolGroupSubmenu(int groupIndex)
     hoverGroupAt(groupIndex);
 }
 
-int ToolbarComponent::getVariantToolCount() const
+int ToolbarComponent::getSubmenuToolCount() const
 {
-    return toolVariantStrip.getToolCount();
+    return submenuOverlay != nullptr ? submenuOverlay->strip.getToolCount() : 0;
 }
 
-EditorTool ToolbarComponent::getVariantToolAt(int index) const
+EditorTool ToolbarComponent::getSubmenuToolAt(int index) const
 {
-    return toolVariantStrip.getToolAt(index);
+    return submenuOverlay != nullptr ? submenuOverlay->strip.getToolAt(index)
+                                     : EditorTool::Main;
 }
 
-juce::Rectangle<int> ToolbarComponent::getVariantButtonBounds(int index) const
+juce::Rectangle<int> ToolbarComponent::getSubmenuButtonBounds(int index) const
 {
-    return toolVariantStrip.getButtonBounds(index);
+    if (submenuOverlay == nullptr)
+        return {};
+    return getLocalArea(&submenuOverlay->strip,
+                        submenuOverlay->strip.getButtonBounds(index));
 }
 
-juce::String ToolbarComponent::getToolTooltipAt(int index) const
+juce::Rectangle<int> ToolbarComponent::getSubmenuBounds() const
 {
-    return toolVariantStrip.getTooltipAt(index);
+    if (submenuOverlay == nullptr || submenuOverlay->getParentComponent() == nullptr)
+        return {};
+    return getLocalArea(submenuOverlay.get(),
+                        submenuOverlay->getLocalBounds());
+}
+
+juce::String ToolbarComponent::getSubmenuTooltipAt(int index) const
+{
+    return submenuOverlay != nullptr ? submenuOverlay->strip.getTooltipAt(index)
+                                     : juce::String();
 }
 
 bool ToolbarComponent::hoverToolGroup(int groupIndex)
 {
     hoverGroupAt(groupIndex);
-    return openVariantGroup == groupIndex;
+    return openSubmenuGroup == groupIndex;
 }
 
 bool ToolbarComponent::clickToolGroup(int groupIndex)
@@ -534,9 +660,10 @@ bool ToolbarComponent::clickToolGroup(int groupIndex)
     return toolGroupStrip.simulateClickAt(groupIndex);
 }
 
-bool ToolbarComponent::clickVariant(int index)
+bool ToolbarComponent::clickSubmenu(int index)
 {
-    return toolVariantStrip.simulateClickAt(index);
+    return submenuOverlay != nullptr &&
+           submenuOverlay->strip.simulateClickAt(index);
 }
 
 void ToolbarComponent::setBypassState(bool active)
@@ -620,8 +747,9 @@ void ToolbarComponent::setActiveTool(EditorTool tool)
     activeTool = tool;
     const int groupIndex = toolGroupIndexOf(tool);
     if (groupIndex >= 0)
-        openVariantGroup = groupIndex;
-    refreshVariantRow();
+        openSubmenuGroup = groupIndex;
+    if (isSubmenuVisible())
+        refreshSubmenu();
     updateToolButtonStates();
 }
 
@@ -831,7 +959,8 @@ void ToolbarComponent::setToolGroupEnabled(bool enabled)
     pitchDrawingModeButton.setEnabled(enabled);
     timingModeButton.setEnabled(enabled);
     toolGroupStrip.setToolsEnabled(enabled);
-    toolVariantStrip.setToolsEnabled(enabled);
+    if (submenuOverlay != nullptr)
+        submenuOverlay->strip.setToolsEnabled(enabled);
     scaleButton.setEnabled(enabled);
     gridButton.setEnabled(enabled);
 }
@@ -1035,3 +1164,4 @@ void ToolbarComponent::setRecordArmed(bool armed)
 {
     recordButton.setToggleState(armed, juce::dontSendNotification);
 }
+

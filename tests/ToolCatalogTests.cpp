@@ -1,4 +1,4 @@
-// TuneX - Copyright (C) 2026 Keinoaza
+﻿// TuneX - Copyright (C) 2026 Keinoaza
 // Part of TuneX, a modified version of PitchNet. Licensed under the GNU
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 //
@@ -180,7 +180,7 @@ void catalogOrderAndVariants() {
   std::printf("catalogo: 6 grupos, principal primero, enum completo y F1-F6\n");
 }
 
-void topBarTwoRowsAndExactDispatch() {
+void topBarSubmenuAndExactDispatch() {
   ToolbarComponent bar;
   bar.setSize(1495, 60);
   bar.setUiMode(EditorUiMode::Advanced);
@@ -190,45 +190,55 @@ void topBarTwoRowsAndExactDispatch() {
     CHECK(!bar.getToolButtonBounds(i).isEmpty());
 
   EditorTool picked = EditorTool::CurveNodes;
-  int selections = 0;
-  bar.onToolSelected = [&](EditorTool tool) {
-    picked = tool;
-    ++selections;
-  };
+  bar.onToolSelected = [&](EditorTool tool) { picked = tool; };
 
-  // Hover de Afinacion: la segunda fila cambia y muestra principal primero.
+  // Hover de Afinacion: la columna cuelga del icono, dentro del bloque.
   CHECK(bar.hoverToolGroup(1));
-  CHECK(bar.getOpenVariantGroup() == 1);
-  CHECK(bar.getVariantToolCount() == 3);
-  CHECK(bar.getVariantToolAt(0) == EditorTool::Pitch);
-  CHECK(bar.getVariantToolAt(1) == EditorTool::PitchModulation);
-  CHECK(bar.getVariantToolAt(2) == EditorTool::PitchTilt);
-  for (int i = 0; i < bar.getVariantToolCount(); ++i) {
-    CHECK(bar.getToolTooltipAt(i).isNotEmpty());
-    const auto b = bar.getVariantButtonBounds(i);
+  CHECK(bar.getOpenSubmenuGroup() == 1);
+  CHECK(bar.isSubmenuVisible());
+  CHECK(bar.getSubmenuToolCount() == 3);
+  CHECK(bar.getSubmenuToolAt(0) == EditorTool::Pitch);
+  CHECK(bar.getSubmenuToolAt(1) == EditorTool::PitchModulation);
+  CHECK(bar.getSubmenuToolAt(2) == EditorTool::PitchTilt);
+  const auto pitchIcon = bar.getToolButtonBounds(1);
+  const auto pitchMenu = bar.getSubmenuBounds();
+  CHECK(!pitchMenu.isEmpty());
+  // La columna empieza justo bajo el bloque y queda centrada en su icono.
+  CHECK(pitchMenu.getY() >= pitchIcon.getBottom());
+  CHECK(std::abs(pitchMenu.getCentreX() - pitchIcon.getCentreX()) <= 2);
+  for (int i = 0; i < bar.getSubmenuToolCount(); ++i) {
+    CHECK(bar.getSubmenuTooltipAt(i).isNotEmpty());
+    const auto b = bar.getSubmenuButtonBounds(i);
     CHECK(!b.isEmpty());
     CHECK(b.getX() >= 0);
     CHECK(b.getRight() <= bar.getWidth());
-    CHECK(b.getBottom() <= bar.getHeight());
   }
 
   // Clic real en la variante Inclinacion.
-  CHECK(bar.clickVariant(2));
+  CHECK(bar.clickSubmenu(2));
   CHECK(picked == EditorTool::PitchTilt);
   CHECK(bar.getActiveTool() == EditorTool::PitchTilt);
   CHECK(bar.isToolGroupActive(1));
+  CHECK(bar.isSubmenuVisible());
 
-  // Mano/Lupa: la fila de Mouse tambien incluye la principal.
+  // Mano/Lupa: la columna de Mouse tambien incluye la principal.
   CHECK(bar.hoverToolGroup(0));
-  CHECK(bar.getVariantToolCount() == 3);
-  CHECK(bar.getVariantToolAt(0) == EditorTool::Main);
-  CHECK(bar.getVariantToolAt(1) == EditorTool::Pan);
-  CHECK(bar.getVariantToolAt(2) == EditorTool::Zoom);
-  CHECK(bar.clickVariant(1));
+  CHECK(bar.getSubmenuToolCount() == 3);
+  CHECK(bar.getSubmenuToolAt(0) == EditorTool::Main);
+  CHECK(bar.getSubmenuToolAt(1) == EditorTool::Pan);
+  CHECK(bar.getSubmenuToolAt(2) == EditorTool::Zoom);
+  const auto mouseIcon = bar.getToolButtonBounds(0);
+  const auto mouseMenu = bar.getSubmenuBounds();
+  // En el borde izquierdo la columna se recorta al ancho de la barra, pero
+  // sigue colgando de su icono.
+  CHECK(mouseMenu.getX() >= 0);
+  CHECK(mouseMenu.getX() <= mouseIcon.getCentreX());
+  CHECK(mouseMenu.getRight() >= mouseIcon.getCentreX());
+  CHECK(bar.clickSubmenu(1));
   CHECK(picked == EditorTool::Pan);
   CHECK(bar.getActiveTool() == EditorTool::Pan);
   CHECK(bar.isToolGroupActive(0));
-  CHECK(bar.clickVariant(2));
+  CHECK(bar.clickSubmenu(2));
   CHECK(picked == EditorTool::Zoom);
 
   // Clic real en el icono de grupo: herramienta principal exacta.
@@ -239,20 +249,20 @@ void topBarTwoRowsAndExactDispatch() {
   // Tiempo: principal, Separacion y Separacion con espacio.
   CHECK(bar.clickToolGroup(5));
   CHECK(picked == EditorTool::Timing);
-  CHECK(bar.getVariantToolCount() == 3);
-  CHECK(bar.getVariantToolAt(1) == EditorTool::Separation);
-  CHECK(bar.getVariantToolAt(2) == EditorTool::SeparationWithSpace);
-  CHECK(bar.clickVariant(1));
+  CHECK(bar.getSubmenuToolCount() == 3);
+  CHECK(bar.getSubmenuToolAt(1) == EditorTool::Separation);
+  CHECK(bar.getSubmenuToolAt(2) == EditorTool::SeparationWithSpace);
+  CHECK(bar.clickSubmenu(1));
   CHECK(picked == EditorTool::Separation);
-  CHECK(bar.clickVariant(2));
+  CHECK(bar.clickSubmenu(2));
   CHECK(picked == EditorTool::SeparationWithSpace);
   CHECK(bar.getActiveTool() == EditorTool::SeparationWithSpace);
 
   // El Lapiz se ve pero no se activa por ningun camino.
   CHECK(bar.hoverToolGroup(2));
-  CHECK(bar.getVariantToolCount() == 2);
-  CHECK(bar.getVariantToolAt(1) == EditorTool::Pencil);
-  CHECK(!bar.clickVariant(1)); // deshabilitado: el clic no llega
+  CHECK(bar.getSubmenuToolCount() == 2);
+  CHECK(bar.getSubmenuToolAt(1) == EditorTool::Pencil);
+  CHECK(!bar.clickSubmenu(1)); // deshabilitado: el clic no llega
   CHECK(bar.getActiveTool() == EditorTool::SeparationWithSpace);
   bar.activateTool(EditorTool::Pencil);
   CHECK(bar.getActiveTool() == EditorTool::SeparationWithSpace);
@@ -277,15 +287,17 @@ void topBarTwoRowsAndExactDispatch() {
     CHECK(bar.getActiveTool() == mapped);
   }
 
-  // Basico oculta Formante y Amplitud; Avanzado las muestra.
+  // Basico oculta Formante y Amplitud; Avanzado las muestra. Formante no
+  // tiene desplegable: al hoverearlo la columna se cierra.
   bar.setUiMode(EditorUiMode::Basic);
   CHECK(!bar.isToolGroupVisible(3));
   CHECK(!bar.isToolGroupVisible(4));
   CHECK(bar.isToolGroupVisible(5));
   CHECK(!bar.clickToolGroup(3));
   CHECK(!bar.clickToolGroup(4));
-  CHECK(bar.hoverToolGroup(3));
-  CHECK(bar.getVariantToolCount() == 0); // Formante no tiene desplegable
+  bar.hoverToolGroup(3);
+  CHECK(!bar.isSubmenuVisible());
+  CHECK(bar.getOpenSubmenuGroup() == -1);
 
   bar.setUiMode(EditorUiMode::Advanced);
   CHECK(bar.isToolGroupVisible(3));
@@ -295,8 +307,8 @@ void topBarTwoRowsAndExactDispatch() {
   CHECK(bar.clickToolGroup(4));
   CHECK(bar.getActiveTool() == EditorTool::Amplitude);
 
-  std::printf("barra: dos filas compartidas, clic exacto, F1-F6 y Basico/"
-              "Avanzado\n");
+  std::printf("barra: submenu vertical bajo el icono, clic exacto, F1-F6 y "
+              "Basico/Avanzado\n");
 }
 
 void narrowWindowAndEdge() {
@@ -313,15 +325,19 @@ void narrowWindowAndEdge() {
     CHECK(b.getBottom() <= bar.getHeight());
   }
 
-  // El ultimo grupo y su fila caben cerca del borde derecho.
+  // El ultimo grupo y su columna caben cerca del borde derecho.
   CHECK(bar.hoverToolGroup(5));
-  for (int i = 0; i < bar.getVariantToolCount(); ++i) {
-    const auto b = bar.getVariantButtonBounds(i);
+  CHECK(bar.isSubmenuVisible());
+  const auto timingIcon = bar.getToolButtonBounds(5);
+  CHECK(bar.getSubmenuBounds().getY() >= timingIcon.getBottom());
+  CHECK(bar.getSubmenuBounds().getRight() <= bar.getWidth());
+  CHECK(bar.getSubmenuBounds().getX() >= 0);
+  for (int i = 0; i < bar.getSubmenuToolCount(); ++i) {
+    const auto b = bar.getSubmenuButtonBounds(i);
     CHECK(!b.isEmpty());
     CHECK(b.getRight() <= bar.getWidth());
-    CHECK(b.getBottom() <= bar.getHeight());
   }
-  CHECK(bar.clickVariant(2));
+  CHECK(bar.clickSubmenu(2));
   CHECK(bar.getActiveTool() == EditorTool::SeparationWithSpace);
 
   // La tarjeta flotante tambien cabe entera cerca del borde.
@@ -475,10 +491,11 @@ void viewToolsDoNotEdit() {
 int main() {
   juce::ScopedJuceInitialiser_GUI gui;
   catalogOrderAndVariants();
-  topBarTwoRowsAndExactDispatch();
+  topBarSubmenuAndExactDispatch();
   narrowWindowAndEdge();
   floatingCardDispatch();
   viewToolsDoNotEdit();
   std::printf("ToolCatalogTests passed\n");
   return 0;
 }
+

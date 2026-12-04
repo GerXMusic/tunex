@@ -60,7 +60,8 @@ private:
 
 class ToolbarComponent : public juce::Component,
                          public juce::Button::Listener,
-                         public juce::Slider::Listener
+                         public juce::Slider::Listener,
+                         private juce::Timer
 {
 public:
     ToolbarComponent();
@@ -109,15 +110,16 @@ public:
     void setActiveTool(EditorTool tool);
     EditorTool getActiveTool() const { return activeTool; }
 
-    // 0.3.2 (V2): the same six-group catalog as the floating menu. The group
-    // row carries the six groups; a second icon row under it shows the
-    // hovered group's entries (primary tool first, then its variants). Both
-    // rows use the shared ToolIconStrip, so hover and click are resolved on
-    // the icons and the pointer can travel down without the row closing.
+    // 0.3.2 (V2): the same six-group catalog as the floating menu. The top
+    // bar is one row of group icons; hovering a group with variants drops a
+    // vertical submenu column attached under that icon, inside the same tool
+    // block (Melodyne's shape). Both use the shared ToolIconStrip, so hover
+    // and click are resolved on the icons and the pointer can travel down
+    // without the submenu closing.
     juce::Rectangle<int> getToolButtonBounds(int groupIndex) const;
     bool toolGroupHasSubmenu(int groupIndex) const;
     juce::StringArray getToolGroupSubmenuLabels(int groupIndex) const;
-    /** Opens (and keeps open) the variant row of a group. */
+    /** Opens the submenu of a group under its icon. */
     void showToolGroupSubmenu(int groupIndex);
     /** Shared selection path used by the button, the submenu and the tests. */
     void activateTool(EditorTool tool);
@@ -125,16 +127,29 @@ public:
     bool isToolGroupVisible(int groupIndex) const;
     bool isToolGroupActive(int groupIndex) const;
 
-    // Variant row (second line of the same tool strip).
-    int getOpenVariantGroup() const { return openVariantGroup; }
-    int getVariantToolCount() const;
-    EditorTool getVariantToolAt(int index) const;
-    juce::Rectangle<int> getVariantButtonBounds(int index) const;
-    juce::String getToolTooltipAt(int index) const;
-    /** Test hooks: hover and a real click on either row. */
+    // Submenu column under the hovered group icon.
+    int getOpenSubmenuGroup() const { return openSubmenuGroup; }
+    bool isSubmenuVisible() const;
+    int getSubmenuToolCount() const;
+    EditorTool getSubmenuToolAt(int index) const;
+    juce::Rectangle<int> getSubmenuButtonBounds(int index) const;
+    juce::Rectangle<int> getSubmenuBounds() const;
+    juce::String getSubmenuTooltipAt(int index) const;
+    /** Test hooks: hover and a real click on the row or the submenu. */
     bool hoverToolGroup(int groupIndex);
     bool clickToolGroup(int groupIndex);
-    bool clickVariant(int index);
+    bool clickSubmenu(int index);
+    void hideSubmenuForTest() { hideSubmenu(); }
+
+    // Melodyne-style drop-down: the tool block grows a column under the icon.
+    class SubmenuOverlay final : public juce::Component
+    {
+    public:
+        SubmenuOverlay();
+        void paint(juce::Graphics &g) override;
+        void resized() override;
+        toolIconStrip::Strip strip;
+    };
 
     // Plugin mode
     void setPluginMode(bool isPlugin);
@@ -228,10 +243,14 @@ private:
 
     // Melodyne/SynthV chrome.
     toolIconStrip::Strip toolGroupStrip;
-    toolIconStrip::Strip toolVariantStrip;
-    int openVariantGroup = -1;
-    void refreshVariantRow();
+    std::unique_ptr<SubmenuOverlay> submenuOverlay;
+    int openSubmenuGroup = -1;
+    void refreshSubmenu();
+    void timerCallback() override;
     void hoverGroupAt(int groupIndex);
+    void hideSubmenu();
+    void positionSubmenu();
+    void attachSubmenu();
     juce::TextButton basicModeButton { "Basic" };
     juce::TextButton advancedModeButton { "Advanced" };
     juce::TextButton scaleButton;
