@@ -470,26 +470,27 @@ void PianoRollComponent::drawPianoKeys(juce::Graphics &g)
 juce::Rectangle<float>
 PianoRollComponent::getFormantHandleBounds(const Note &note) const
 {
-  // V3: the handle is the visible note rectangle (same width) at a fraction
-  // of the body height. At 0 st it is centred in the body; each semitone
-  // moves the whole rectangle by exactly one piano-roll row.
+  // V3 (0.3.7): the handle is a very low strip in front of the note, not a
+  // fraction of the body. Its centre is the grab point and sits at the real
+  // formant row: 0 st = body centre, each semitone = one piano-roll row.
+  // Paint, hover cursor and drag start all use this same rectangle.
+  constexpr float kHandleHeight = 5.0f;
   const float bodyTop = midiToY(note.getAdjustedMidiNote());
   const float centreY = bodyTop + pixelsPerSemitone * 0.5f;
-  const float height = juce::jmax(4.0f, pixelsPerSemitone * 0.5f);
   const float x = static_cast<float>(
       framesToSeconds(note.getStartFrame()) * pixelsPerSecond);
   const float w = static_cast<float>(
       framesToSeconds(note.getEndFrame() - note.getStartFrame()) *
       pixelsPerSecond);
   const float y = centreY - note.getFormantShift() * pixelsPerSemitone -
-                  height * 0.5f;
-  return {x, y, juce::jmax(4.0f, w), height};
+                  kHandleHeight * 0.5f;
+  return {x, y, juce::jmax(4.0f, w), kHandleHeight};
 }
 
 void PianoRollComponent::drawFormantBoxes(juce::Graphics &g)
 {
-  // 0.3.3 (V3): in the Formant tool each note shows the handle rectangle at
-  // its real formant row. The note body, its pitch and its curve do not move.
+  // V3 (0.3.7): the strip is drawn in front of the note with a visible fill;
+  // the centre grip marks the exact point the mouse grabs.
   if (project == nullptr)
     return;
 
@@ -499,12 +500,15 @@ void PianoRollComponent::drawFormantBoxes(juce::Graphics &g)
       continue;
     const auto box = getFormantHandleBounds(note);
     const bool selected = note.isSelected();
-    g.setColour(APP_COLOR_PRIMARY.withAlpha(selected ? 0.90f : 0.50f));
-    g.drawRoundedRectangle(box.reduced(1.0f), 3.0f, selected ? 1.8f : 1.1f);
-    // Centre tick: the handle is the whole rectangle, not a point.
-    g.drawLine(box.getCentreX() - 5.0f, box.getCentreY(),
-               box.getCentreX() + 5.0f, box.getCentreY(),
-               selected ? 1.4f : 1.0f);
+    const auto fill = APP_COLOR_PRIMARY.withAlpha(selected ? 0.55f : 0.28f);
+    const auto edge = APP_COLOR_PRIMARY.withAlpha(selected ? 0.95f : 0.60f);
+    g.setColour(fill);
+    g.fillRoundedRectangle(box, 2.0f);
+    g.setColour(edge);
+    g.drawRoundedRectangle(box.reduced(0.5f), 2.0f, selected ? 1.4f : 1.0f);
+    // Centre grip: a short vertical mark at the grab point.
+    g.drawLine(box.getCentreX(), box.getY() + 1.0f, box.getCentreX(),
+               box.getBottom() - 1.0f, selected ? 1.4f : 1.0f);
   }
 }
 

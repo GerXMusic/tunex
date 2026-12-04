@@ -26,6 +26,10 @@ namespace {
 
 constexpr int kSampleRate = 48000;
 
+void saveRollSnapshot(PianoRollComponent &roll, const juce::String &name);
+juce::Point<float> screenPointFor(const PianoRollComponent &roll, float worldX,
+                                  float worldY);
+
 Note makeNote(int start, int end, float midi) {
   Note note(start, end, midi);
   note.setSrcStartFrame(start);
@@ -114,10 +118,12 @@ void formantDragKeepsPitchAndTime() {
   const int endBefore = f.note().getEndFrame();
 
   f.roll.setCurrentEditorTool(EditorTool::Formant);
-  CHECK(f.roll.beginParamGestureAt(f.noteX(), f.noteY()));
+  const auto handle = f.roll.getFormantHandleBounds(f.note());
+  CHECK(f.roll.beginParamGestureAt(handle.getCentreX(), handle.getCentreY()));
   CHECK(f.roll.getParamGesture() == PianoRollComponent::ParamGesture::Formant);
   const float row = f.roll.getPixelsPerSemitone();
-  f.roll.updateParamGestureAt(f.noteY() - row * 2.5f); // 2,5 filas = +2,5 st
+  f.roll.updateParamGestureAt(handle.getCentreY() -
+                              row * 2.5f); // 2,5 filas = +2,5 st
   CHECK(near(f.note().getFormantShift(), 2.5f));
   // F0 y tiempo intactos.
   CHECK(near(f.note().getMidiNote(), midiBefore));
@@ -236,11 +242,12 @@ void mousePathDrivesTheSameGesture() {
   Fixture f;
   f.note().setSelected(true);
   f.roll.setCurrentEditorTool(EditorTool::Formant);
-  // Bring the note into view: the mouse path checks the canvas rectangle.
-  f.roll.setScrollY(f.noteY() - 50.0f);
+  // Bring the strip into view: the mouse path checks the canvas rectangle.
+  const auto handle = f.roll.getFormantHandleBounds(f.note());
+  f.roll.setScrollY(handle.getCentreY() - 50.0f);
 
-  const juce::Point<float> screen(f.noteX() + PianoRollComponent::pianoKeysWidth,
-                                  50.0f + PianoRollComponent::headerHeight);
+  const juce::Point<float> screen =
+      screenPointFor(f.roll, handle.getCentreX(), handle.getCentreY());
   const float row = f.roll.getPixelsPerSemitone();
   f.roll.mouseDown(makeEvent(f.roll, screen, false));
   CHECK(f.roll.getParamGesture() == PianoRollComponent::ParamGesture::Formant);
@@ -253,6 +260,99 @@ void mousePathDrivesTheSameGesture() {
   CHECK(f.history.canUndo());
 
   std::printf("raton: el mismo gesto y un solo paso de undo\n");
+}
+
+juce::Point<float> screenPointFor(const PianoRollComponent &roll, float worldX,
+                                  float worldY) {
+  return {worldX + PianoRollComponent::pianoKeysWidth -
+              static_cast<float>(roll.getScrollX()),
+          worldY + PianoRollComponent::headerHeight -
+              static_cast<float>(roll.getScrollY())};
+}
+
+void formantHandleGrabsOutsideBody() {
+  Fixture f;
+  using Param = PianoRollComponent::InspectorParam;
+  f.note().setSelected(true);
+  const float midiBefore = f.note().getMidiNote();
+  const int startBefore = f.note().getStartFrame();
+  const int endBefore = f.note().getEndFrame();
+  f.roll.setCurrentEditorTool(EditorTool::Formant);
+
+  for (float pps : {20.0f, 40.0f}) {
+    f.roll.setPixelsPerSemitone(pps);
+    f.roll.resized();
+
+    // The target is a low strip, not half of the note body.
+    f.note().setFormantShift(0.0f);
+    const auto box0 = f.roll.getFormantHandleBounds(f.note());
+    CHECK(box0.getHeight() > 0.0f);
+    CHECK(box0.getHeight() <= 6.0f);
+    CHECK(box0.getWidth() >
+          static_cast<float>(framesToSeconds(f.note().getDurationFrames()) *
+                             f.roll.getPixelsPerSecond() * 0.5));
+
+    // Shifted up: the strip is completely outside the note body and must still
+    // be grabable at its real (displaced) centre.
+    f.note().setFormantShift(5.5f);
+    const auto boxUp = f.roll.getFormantHandleBounds(f.note());
+    const float bodyTop =
+        (MAX_MIDI_NOTE - f.note().getAdjustedMidiNote()) * pps;
+    CHECK(boxUp.getBottom() < bodyTop);
+    f.roll.setScrollY(boxUp.getCentreY() - 100.0f);
+    f.roll.resized();
+    auto upPoint = screenPointFor(f.roll, boxUp.getCentreX(), boxUp.getCentreY());
+    f.roll.mouseDown(makeEvent(f.roll, upPoint, false));
+    CHECK(f.roll.getParamGesture() == PianoRollComponent::ParamGesture::Formant);
+    f.roll.mouseDrag(makeEvent(f.roll, upPoint.translated(0.0f, -pps), true));
+    CHECK(near(f.note().getFormantShift(), 6.5f));
+    CHECK(near(f.inspectorValue(Param::Formant), 6.5f));
+    f.roll.mouseUp(makeEvent(f.roll, upPoint.translated(0.0f, -pps), true));
+    CHECK(!f.roll.isParamGestureActive());
+    CHECK(f.history.undo());
+    CHECK(near(f.note().getFormantShift(), 5.5f));
+    CHECK(f.history.redo());
+    CHECK(near(f.note().getFormantShift(), 6.5f));
+    f.note().setFormantShift(5.5f);
+    saveRollSnapshot(
+        f.roll, "formant-grab-up-" + juce::String(static_cast<int>(pps)) + ".png");
+
+    // Shifted down: same test below the body.
+    f.note().setFormantShift(-5.5f);
+    const auto boxDown = f.roll.getFormantHandleBounds(f.note());
+    const float bodyBottom = bodyTop + pps;
+    CHECK(boxDown.getY() > bodyBottom);
+    f.roll.setScrollY(boxDown.getCentreY() - 100.0f);
+    f.roll.resized();
+    auto downPoint =
+        screenPointFor(f.roll, boxDown.getCentreX(), boxDown.getCentreY());
+    f.roll.mouseDown(makeEvent(f.roll, downPoint, false));
+    CHECK(f.roll.getParamGesture() == PianoRollComponent::ParamGesture::Formant);
+    f.roll.mouseDrag(makeEvent(f.roll, downPoint.translated(0.0f, pps), true));
+    CHECK(near(f.note().getFormantShift(), -6.5f));
+    f.roll.mouseUp(makeEvent(f.roll, downPoint.translated(0.0f, pps), true));
+    CHECK(f.history.undo());
+    CHECK(near(f.note().getFormantShift(), -5.5f));
+    f.note().setFormantShift(-5.5f);
+    saveRollSnapshot(f.roll,
+                     "formant-grab-down-" + juce::String(static_cast<int>(pps)) +
+                         ".png");
+
+    // Pressing the body alone must not start the formant gesture.
+    const float bodyCentreY = bodyTop + pps * 0.5f;
+    auto bodyPoint = screenPointFor(f.roll, boxDown.getCentreX(), bodyCentreY);
+    f.roll.mouseDown(makeEvent(f.roll, bodyPoint, false));
+    CHECK(f.roll.getParamGesture() == PianoRollComponent::ParamGesture::None);
+    f.roll.mouseUp(makeEvent(f.roll, bodyPoint, false));
+    CHECK(near(f.note().getFormantShift(), -5.5f));
+  }
+
+  CHECK(near(f.note().getMidiNote(), midiBefore));
+  CHECK(f.note().getStartFrame() == startBefore);
+  CHECK(f.note().getEndFrame() == endBefore);
+
+  std::printf("formante: franja baja agarrable fuera del cuerpo, arriba y "
+              "abajo, dos zooms, un undo\n");
 }
 
 void saveRollSnapshot(PianoRollComponent &roll, const juce::String &name) {
@@ -288,7 +388,8 @@ void formantHandleUsesPianoRollScale() {
     const float bodyCentre =
         (MAX_MIDI_NOTE - f.note().getAdjustedMidiNote()) * pps + pps * 0.5f;
     CHECK(near(box0.getCentreY(), bodyCentre, 1.0e-3f));
-    CHECK(near(box0.getHeight(), pps * 0.5f, 1.0e-3f));
+    CHECK(box0.getHeight() > 0.0f);
+    CHECK(box0.getHeight() <= 6.0f);
     CHECK(near(box0.getWidth(),
                static_cast<float>(framesToSeconds(f.note().getEndFrame() -
                                                   f.note().getStartFrame()) *
@@ -311,8 +412,10 @@ void formantHandleUsesPianoRollScale() {
 
     // Gesto a este zoom: una fila = un semitono, y el inspector coincide.
     f.note().setFormantShift(0.0f);
-    CHECK(f.roll.beginParamGestureAt(f.noteX(), f.noteY()));
-    f.roll.updateParamGestureAt(f.noteY() - pps);
+    const auto handle = f.roll.getFormantHandleBounds(f.note());
+    CHECK(f.roll.beginParamGestureAt(handle.getCentreX(),
+                                     handle.getCentreY()));
+    f.roll.updateParamGestureAt(handle.getCentreY() - pps);
     CHECK(near(f.note().getFormantShift(), 1.0f));
     f.roll.endParamGesture();
     CHECK(near(f.inspectorValue(Param::Formant), 1.0f));
@@ -337,6 +440,7 @@ int main() {
   juce::ScopedJuceInitialiser_GUI gui;
   formantDragKeepsPitchAndTime();
   formantHandleUsesPianoRollScale();
+  formantHandleGrabsOutsideBody();
   amplitudeRangeAndOwnLevel();
   modulationSharesV1Scale();
   tiltKeepsTheCentre();

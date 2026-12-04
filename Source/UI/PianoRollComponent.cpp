@@ -1,5 +1,6 @@
 #include "PianoRollComponent.h"
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include "../Domain/PitchMacroScope.h"
 #include "../Utils/Core/AppLogger.h"
@@ -2039,6 +2040,36 @@ Note *PianoRollComponent::findNoteAt(float x, float y)
   }
 
   return nullptr;
+}
+
+Note *PianoRollComponent::findFormantHandleNoteAt(float x, float y)
+{
+  if (!project)
+    return nullptr;
+
+  // 0.3.7 (V3): the formant target is the visible strip, not the note body.
+  // The strip can be completely outside the body, so this hit test must not
+  // fall back to findNoteAt(). If two strips overlap, the closest centre wins.
+  Note *best = nullptr;
+  float bestDistance = 0.0f;
+  for (auto &note : project->getNotes())
+  {
+    if (note.isRest() || note.isDeleted())
+      continue;
+
+    const auto box = getFormantHandleBounds(note);
+    if (!box.contains(x, y))
+      continue;
+
+    const float distance = std::abs(x - box.getCentreX()) +
+                           std::abs(y - box.getCentreY());
+    if (best == nullptr || distance < bestDistance)
+    {
+      best = &note;
+      bestDistance = distance;
+    }
+  }
+  return best;
 }
 
 Note *PianoRollComponent::findPreviewButtonNoteAt(float x, float y) const

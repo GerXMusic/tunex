@@ -166,6 +166,11 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
          currentEditorTool == EditorTool::PitchTilt) &&
         beginParamGestureAt(adjustedX, adjustedY))
       return;
+    // V3 (0.3.7): in the Formant tool the body is not a formant target. Swallow
+    // the press so it cannot start a pitch drag; the strip is the only handle.
+    if (currentEditorTool == EditorTool::Formant &&
+        findNoteAt(adjustedX, adjustedY) != nullptr)
+      return;
   }
 
   // Cmd-click on a segment toggles its selection (VariAudio); zoom-drag

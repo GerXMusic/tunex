@@ -90,7 +90,11 @@ bool PianoRollComponent::beginParamGestureAt(float worldX, float worldY)
 {
   if (!toolNeedsParam(currentEditorTool) || project == nullptr)
     return false;
-  Note *note = findNoteAt(worldX, worldY);
+  // 0.3.7 (V3): Formant starts only on the visible strip (which may be far
+  // outside the note body). The other tools keep the note-body target.
+  Note *note = currentEditorTool == EditorTool::Formant
+                   ? findFormantHandleNoteAt(worldX, worldY)
+                   : findNoteAt(worldX, worldY);
   if (note == nullptr || note->isRest() || note->isDeleted())
     return false;
 

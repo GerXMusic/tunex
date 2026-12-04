@@ -386,7 +386,14 @@ void PianoRollComponent::mouseMove(const juce::MouseEvent &e)
         (isCanvasPoint(e) && e.y >= headerHeight)
             ? findNoteAt(adjustedX, adjustedY)
             : nullptr;
-    if (noteUnderPointer != nullptr && isNoteTopZone(*noteUnderPointer, adjustedY))
+    // V3 (0.3.7): the formant strip is the only target; the vertical cursor
+    // follows the same rectangle used to paint and to start the drag, even
+    // when the strip is completely outside the body.
+    if (isCanvasPoint(e) && currentEditorTool == EditorTool::Formant &&
+        findFormantHandleNoteAt(adjustedX, adjustedY) != nullptr)
+      setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+    else if (noteUnderPointer != nullptr &&
+             isNoteTopZone(*noteUnderPointer, adjustedY))
       setMouseCursor(splitMouseCursor);
     else
       setMouseCursor(juce::MouseCursor::NormalCursor);

@@ -347,10 +347,12 @@ public:
   float getPixelsPerSecond() const { return pixelsPerSecond; }
   float getPixelsPerSemitone() const { return pixelsPerSemitone; }
 
-  // 0.3.3 (V3): visible formant handle for a note. It is as wide as the note
-  // and a fraction of its body height; at 0 st it sits in the body centre and
-  // each semitone moves the whole rectangle by one piano-roll row.
+  // 0.3.7 (V3): visible formant strip for a note. It is as wide as the note
+  // and very low; its centre is the grab point at the real displaced row.
   juce::Rectangle<float> getFormantHandleBounds(const Note &note) const;
+  // The note whose formant strip contains the point, even when the strip is
+  // completely outside the note body. Same rectangle as paint and cursor.
+  Note *findFormantHandleNoteAt(float x, float y);
 
   // Scale-grid visualization
   void setScaleMode(ScaleMode mode);
