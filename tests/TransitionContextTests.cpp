@@ -18,6 +18,7 @@
 #include "../Source/Undo/PitchUndoManager.h"
 #include "TestAssert.h"
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 
@@ -34,7 +35,7 @@ Note makeNote(int start, int end, float midi) {
   return note;
 }
 
-Project makeChain() {
+Project makeChain(const std::array<float, 3> &midis = {60.0f, 62.0f, 64.0f}) {
   Project project;
   auto &audio = project.getAudioData();
   audio.sampleRate = kSampleRate;
@@ -45,11 +46,15 @@ Project makeChain() {
   audio.denseF0.assign(360, 0.0f);
   audio.voicedMask.assign(360, false);
   audio.f0.assign(360, 261.6f);
-  audio.basePitch.assign(360, 60.0f);
+  audio.basePitch.assign(360, 0.0f);
   audio.deltaPitch.assign(360, 0.0f);
-  project.addNote(makeNote(40, 140, 60.0f));
-  project.addNote(makeNote(140, 240, 62.0f));
-  project.addNote(makeNote(240, 340, 64.0f));
+  const int starts[3] = {40, 140, 240};
+  const int ends[3] = {140, 240, 340};
+  for (int i = 0; i < 3; ++i) {
+    project.addNote(makeNote(starts[i], ends[i], midis[i]));
+    for (int f = starts[i]; f < ends[i]; ++f)
+      audio.basePitch[static_cast<size_t>(f)] = midis[i];
+  }
   return project;
 }
 
@@ -61,8 +66,9 @@ struct Fixture {
   Project project;
   PianoRollComponent roll;
   PitchUndoManager history;
-  Fixture() {
-    project = makeChain();
+  explicit Fixture(bool descending = false) {
+    project = makeChain(descending ? std::array<float, 3>{64.0f, 62.0f, 60.0f}
+                                   : std::array<float, 3>{60.0f, 62.0f, 64.0f});
     roll.setSize(900, 420);
     roll.setProject(&project);
     roll.setUndoManager(&history);
@@ -81,6 +87,12 @@ struct Fixture {
                      roll.getPixelsPerSemitone();
     return (y1 + y2) * 0.5f + roll.getPixelsPerSemitone() * 0.5f;
   }
+  juce::Point<float> joinPoint(int i) {
+    const auto path = roll.getTransitionJoinPathForTest(i);
+    if (path.isEmpty())
+      return {joinX(i), joinY(i)};
+    return path.getPointAlongPath(path.getLength() * 0.5f);
+  }
 };
 
 void connectorsExistForContiguousJoins() {
@@ -92,29 +104,34 @@ void connectorsExistForContiguousJoins() {
       PianoRollComponent::InspectorParam::Transition);
   juce::ignoreUnused(left);
 
-  CHECK(f.roll.findTransitionJoinAtForTest(f.joinX(0), f.joinY(0)) == 0);
-  CHECK(f.roll.findTransitionJoinAtForTest(f.joinX(1), f.joinY(1)) == 1);
+  const auto p0 = f.joinPoint(0);
+  const auto p1 = f.joinPoint(1);
+  CHECK(!f.roll.getTransitionJoinPathForTest(0).isEmpty());
+  CHECK(f.roll.findTransitionJoinAtForTest(p0.x, p0.y) == 0);
+  CHECK(f.roll.findTransitionJoinAtForTest(p1.x, p1.y) == 1);
   // Lejos de los conectores no hay union.
-  CHECK(f.roll.findTransitionJoinAtForTest(f.joinX(0) + 120.0f, f.joinY(0)) ==
-        -1);
+  CHECK(f.roll.findTransitionJoinAtForTest(p0.x + 120.0f, p0.y) == -1);
 
   // Un hueco rompe la continuidad: ya no es union editable.
   f.note(1).setStartFrame(f.note(1).getStartFrame() + 20);
   CHECK(f.roll.getEditableJoinCountForTest() == 1);
+  CHECK(f.roll.getTransitionJoinPathForTest(0).isEmpty());
   CHECK(f.roll.findTransitionJoinAtForTest(f.joinX(0), f.joinY(0)) == -1);
-  CHECK(f.roll.findTransitionJoinAtForTest(f.joinX(1), f.joinY(1)) == 1);
+  const auto p1b = f.joinPoint(1);
+  CHECK(f.roll.findTransitionJoinAtForTest(p1b.x, p1b.y) == 1);
 
   std::printf("uniones: solo contiguas, una geometria\n");
 }
 
 void hoverDoesNotEdit() {
   Fixture f;
-  f.roll.setTransitionJoinHover(f.joinX(0), f.joinY(0));
+  const auto p0 = f.joinPoint(0);
+  f.roll.setTransitionJoinHover(p0.x, p0.y);
   CHECK(f.roll.getHoveredTransitionJoin() == 0);
   CHECK(f.note(0).getTransitionOutMs() == 0);
   CHECK(!f.history.canUndo());
 
-  f.roll.setTransitionJoinHover(f.joinX(0) + 200.0f, f.joinY(0));
+  f.roll.setTransitionJoinHover(p0.x + 200.0f, p0.y);
   CHECK(f.roll.getHoveredTransitionJoin() == -1);
   CHECK(f.note(0).getTransitionOutMs() == 0);
 
@@ -126,9 +143,10 @@ void dragAndSliderShareTheValue() {
 
   // Se puede tomar desde 0 ms.
   CHECK(f.note(0).getTransitionOutMs() == 0);
-  CHECK(f.roll.beginTransitionJoinGestureAt(f.joinX(0), f.joinY(0)));
+  auto p0 = f.joinPoint(0);
+  CHECK(f.roll.beginTransitionJoinGestureAt(p0.x, p0.y));
   CHECK(f.roll.isTransitionJoinDragActive());
-  f.roll.updateTransitionJoinGestureAt(f.joinX(0) + 80.0f); // 80 px = 80 ms
+  f.roll.updateTransitionJoinGestureAt(p0.x + 80.0f); // 80 px = 80 ms
   CHECK(f.note(0).getTransitionOutMs() == 80);
   f.roll.endTransitionJoinGesture();
   CHECK(!f.roll.isTransitionJoinDragActive());
@@ -148,8 +166,9 @@ void dragAndSliderShareTheValue() {
   f.roll.setInspectorEditValue(120.0f);
   f.roll.endInspectorEdit();
   CHECK(f.note(0).getTransitionOutMs() == 120);
-  f.roll.beginTransitionJoinGestureAt(f.joinX(0), f.joinY(0));
-  f.roll.updateTransitionJoinGestureAt(f.joinX(0) + 30.0f);
+  p0 = f.joinPoint(0);
+  f.roll.beginTransitionJoinGestureAt(p0.x, p0.y);
+  f.roll.updateTransitionJoinGestureAt(p0.x + 30.0f);
   CHECK(f.note(0).getTransitionOutMs() == 150);
   f.roll.endTransitionJoinGesture();
   CHECK(f.note(1).getTransitionOutMs() == 0);
@@ -159,7 +178,8 @@ void dragAndSliderShareTheValue() {
 
 void outsideTheConnectorKeepsPitch() {
   Fixture f;
-  CHECK(!f.roll.beginTransitionJoinGestureAt(f.joinX(0) + 100.0f, f.joinY(0)));
+  const auto p0 = f.joinPoint(0);
+  CHECK(!f.roll.beginTransitionJoinGestureAt(p0.x + 100.0f, p0.y));
   CHECK(!f.roll.isTransitionJoinDragActive());
   CHECK(!f.history.canUndo());
 
@@ -170,6 +190,85 @@ void outsideTheConnectorKeepsPitch() {
   std::printf("fuera del conector: gesto normal, sin edicion\n");
 }
 
+void singleJoinWithMultiSelectionAndRegions() {
+  Fixture f;
+  f.note(0).setSelected(true);
+  f.note(1).setSelected(true);
+  f.note(2).setSelected(true);
+  const auto p0 = f.joinPoint(0);
+  CHECK(f.roll.beginTransitionJoinGestureAt(p0.x, p0.y));
+  f.roll.updateTransitionJoinGestureAt(p0.x + 50.0f);
+  f.roll.endTransitionJoinGesture();
+  CHECK(f.note(0).getTransitionOutMs() == 50);
+  CHECK(f.note(1).getTransitionOutMs() == 0);
+  CHECK(f.note(2).getTransitionOutMs() == 0);
+
+  // Dos regiones distintas: la union entre ellas no es editable.
+  Fixture g;
+  g.project.getAudioData().segmentChunkRanges = {{0, 200}, {200, 360}};
+  CHECK(g.roll.getEditableJoinCountForTest() == 1);
+  CHECK(g.roll.getTransitionJoinPathForTest(1).isEmpty());
+
+  std::printf("transicion: una union con multiseleccion y sin cruzar regiones\n");
+}
+
+void pathReflectsDurationAndDirection() {
+  Fixture f;
+  const auto p0 = f.roll.getTransitionJoinPathForTest(0);
+  CHECK(!p0.isEmpty());
+  const float width0 = p0.getBounds().getWidth();
+  const auto mid0 = p0.getPointAlongPath(p0.getLength() * 0.5f);
+  CHECK(f.roll.findTransitionJoinAtForTest(mid0.x, mid0.y) == 0);
+
+  f.note(0).setTransitionOutMs(200);
+  const auto p200 = f.roll.getTransitionJoinPathForTest(0);
+  CHECK(p200.getBounds().getWidth() > width0 + 5.0f);
+  const auto upStart = p200.getPointAlongPath(0.0f);
+  const auto upEnd = p200.getPointAlongPath(p200.getLength());
+  CHECK(upStart.y > upEnd.y + 2.0f); // ascendente: 60 esta mas abajo
+
+  Fixture d(true);
+  d.note(0).setTransitionOutMs(200);
+  const auto down = d.roll.getTransitionJoinPathForTest(0);
+  const auto downStart = down.getPointAlongPath(0.0f);
+  const auto downEnd = down.getPointAlongPath(down.getLength());
+  CHECK(downStart.y < downEnd.y - 2.0f); // descendente
+
+  std::printf("transicion: extension por ms y anclas ascendente/descendente\n");
+}
+
+void saveRollSnapshot(PianoRollComponent &roll, const juce::String &name) {
+  const auto image =
+      roll.createComponentSnapshot(roll.getLocalBounds(), true, 1.0f);
+  auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                 .getChildFile("opencode")
+                 .getChildFile("v4");
+  dir.createDirectory();
+  auto file = dir.getChildFile(name);
+  file.deleteFile();
+  juce::FileOutputStream stream(file);
+  if (stream.openedOk())
+    juce::PNGImageFormat().writeImageToStream(image, stream);
+}
+
+void transitionVisualEvidence() {
+  for (int direction = 0; direction < 2; ++direction) {
+    Fixture f(direction == 1);
+    f.roll.setCurrentEditorTool(EditorTool::Pitch);
+    f.note(0).setSelected(true);
+    f.roll.setScrollY(f.joinPoint(0).y - 200.0f);
+    f.roll.resized();
+    for (int ms : {0, 80, 160}) {
+      f.note(0).setTransitionOutMs(ms);
+      saveRollSnapshot(
+          f.roll, juce::String("transition-") +
+                      (direction == 0 ? "asc" : "desc") + "-" +
+                      juce::String(ms) + ".png");
+    }
+  }
+  std::printf("transicion: capturas 0/80/160 ascendente y descendente\n");
+}
+
 } // namespace
 
 int main() {
@@ -178,6 +277,9 @@ int main() {
   hoverDoesNotEdit();
   dragAndSliderShareTheValue();
   outsideTheConnectorKeepsPitch();
+  singleJoinWithMultiSelectionAndRegions();
+  pathReflectsDurationAndDirection();
+  transitionVisualEvidence();
   std::printf("TransitionContextTests passed\n");
   return 0;
 }

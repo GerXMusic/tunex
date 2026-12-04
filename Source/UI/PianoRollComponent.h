@@ -148,8 +148,13 @@ public:
     int leftIndex = -1;
   };
   bool isEditableJoinBetween(const Note &left, const Note &right) const;
+  // V4: one cubic Bezier from the visible contour on the left to the visible
+  // contour on the right. The same widened path is used for hit-testing.
+  juce::Path transitionJoinPath(const Note &left, const Note &right) const;
+  juce::Path transitionJoinHitPath(const Note &left, const Note &right) const;
   juce::Rectangle<float> joinConnectorBounds(const Note &left,
                                              const Note &right) const;
+  juce::Path getTransitionJoinPathForTest(int leftIndex) const;
   std::optional<TransitionJoin> transitionJoinAt(float worldX,
                                                  float worldY) const;
   int getEditableJoinCountForTest() const;
@@ -638,6 +643,8 @@ private:
   void drawFormantBoxes(juce::Graphics &g);
   // 0.3.0 (V4): the transition connectors of the editable joins.
   void drawTransitionConnectors(juce::Graphics &g);
+  int transitionRegionForNote(const Note &note) const;
+  float transitionCurveY(const Note &note, int frame) const;
 
   void drawAudioSourceRegionOverlay(juce::Graphics &g);
   void drawRegionPreviews(juce::Graphics &g);
