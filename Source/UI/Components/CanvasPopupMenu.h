@@ -163,7 +163,9 @@ public:
                     AppFont::getFont(14), menuButtons[static_cast<size_t>(i)]->getButtonText()) +
                     2 * menuPadX);
         }
-        menuWidth = juce::jmax(toolRowWidth() + 2 * toolPadX, widest);
+        // The tool block is compact and centered; keep a margin even when the
+        // action list is narrow (no-note card), so it never looks full-width.
+        menuWidth = juce::jmax(toolRowWidth() + 2 * toolPadX + 32, widest);
         // 0.3.2 (V2): the variants row must fit inside the same card too.
         int widestVariantRow = 0;
         for (const auto& group : editorToolGroups())
@@ -194,16 +196,21 @@ public:
         pitchPopupMenu::getLookAndFeel().drawPopupMenuBackground(
             g, getWidth(), menuPanelHeight());
 
-        // Bottom: tool card, same width, with the variants row at its foot.
-        const auto toolPanel = juce::Rectangle<float>(
-            0.0f, static_cast<float>(menuPanelHeight() + panelGap),
-            static_cast<float>(getWidth()), static_cast<float>(toolPanelHeight));
+        // Bottom: compact tool block around the six icons, like the top bar.
+        // It is NOT as wide as the action card; the column hangs from it.
+        const int blockWidth = toolRowWidth() + 2 * toolPadX;
+        const int blockX = (getWidth() - blockWidth) / 2;
+        const auto toolBlock = juce::Rectangle<float>(
+            static_cast<float>(blockX),
+            static_cast<float>(menuPanelHeight() + panelGap),
+            static_cast<float>(blockWidth),
+            static_cast<float>(toolButtonSize + 2 * panelPadY));
         g.setColour(juce::Colours::black.withAlpha(0.38f));
-        g.fillRoundedRectangle(toolPanel.translated(0.0f, 3.0f).reduced(1.0f), 16.0f);
+        g.fillRoundedRectangle(toolBlock.translated(0.0f, 3.0f).reduced(1.0f), 14.0f);
         g.setColour(APP_COLOR_TOOL_PILL);
-        g.fillRoundedRectangle(toolPanel.reduced(1.0f), 15.0f);
+        g.fillRoundedRectangle(toolBlock.reduced(1.0f), 13.0f);
         g.setColour(APP_COLOR_BORDER_HIGHLIGHT.withAlpha(0.9f));
-        g.drawRoundedRectangle(toolPanel.reduced(1.0f), 15.0f, 1.0f);
+        g.drawRoundedRectangle(toolBlock.reduced(1.0f), 13.0f, 1.0f);
 
         // Melodyne-style column: a second block hanging under the hovered
         // group icon, inside the same tool card.
@@ -242,9 +249,10 @@ public:
 
         // Groups on top; the open group's entries hang as a vertical column
         // under its icon (Melodyne), inside the same card.
-        const int panelTop = menuPanelHeight() + panelGap;
-        const int groupTop = panelTop + 6;
-        toolGroupStrip.setBounds(0, groupTop, width, toolButtonSize);
+        const int blockWidth = toolRowWidth() + 2 * toolPadX;
+        const int blockX = (width - blockWidth) / 2;
+        const int groupTop = menuPanelHeight() + panelGap + panelPadY;
+        toolGroupStrip.setBounds(blockX, groupTop, blockWidth, toolButtonSize);
 
         int columnX = 0;
         if (openFlyoutGroup >= 0)
@@ -269,6 +277,7 @@ private:
         maxVariantEntries * variantButtonSize +
         (maxVariantEntries - 1) * variantButtonGap + 6;
     static constexpr int panelGap = 4;
+    static constexpr int panelPadY = 6;
     static constexpr int rowHeight = 26, menuPadX = 6, menuPadY = 4;
 
     int visibleGroupCount() const

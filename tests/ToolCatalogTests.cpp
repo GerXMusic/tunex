@@ -443,7 +443,7 @@ void floatingCardDispatch() {
                          .getChildFile("opencode")
                          .getChildFile("v2-gate");
     dir.createDirectory();
-    juce::FileOutputStream stream(dir.getChildFile("card-v2.png"));
+    juce::FileOutputStream stream(dir.getChildFile("card-v2-final.png"));
     if (stream.openedOk())
         juce::PNGImageFormat().writeImageToStream(snapshot, stream);
 
@@ -636,4 +636,5 @@ int main() {
   std::printf("ToolCatalogTests passed\n");
   return 0;
 }
+
 
