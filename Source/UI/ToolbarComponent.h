@@ -126,6 +126,8 @@ public:
     bool isToolButtonEnabled(int groupIndex) const;
     bool isToolGroupVisible(int groupIndex) const;
     bool isToolGroupActive(int groupIndex) const;
+    /** The tool currently drawn on that group's icon (active sub-tool). */
+    EditorTool getDisplayedToolForGroup(int groupIndex) const;
 
     // Submenu column under the hovered group icon.
     int getOpenSubmenuGroup() const { return openSubmenuGroup; }

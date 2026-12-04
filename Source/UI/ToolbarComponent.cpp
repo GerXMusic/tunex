@@ -136,7 +136,17 @@ ToolbarComponent::ToolbarComponent()
 
     submenuOverlay = std::make_unique<SubmenuOverlay>();
     submenuOverlay->strip.onToolSelected = [this](EditorTool tool)
-    { activateTool(tool); };
+    {
+        // The selection rebuilds the column (the chosen tool moves to the
+        // group icon), which would destroy the button whose onClick is still
+        // on the stack. Defer one message turn.
+        juce::Component::SafePointer<ToolbarComponent> safeThis(this);
+        juce::MessageManager::callAsync([safeThis, tool]
+        {
+            if (safeThis != nullptr)
+                safeThis->activateTool(tool);
+        });
+    };
     submenuOverlay->setVisible(false);
     openSubmenuGroup = toolGroupIndexOf(activeTool);
 
@@ -440,9 +450,25 @@ void ToolbarComponent::updateModeButtonStates()
 
 void ToolbarComponent::updateToolButtonStates()
 {
+    // Melodyne replaces the group icon with the active sub-tool, so the bar
+    // always shows which gesture is armed. Groups without an active sub-tool
+    // keep their default icon.
+    const auto& groups = editorToolGroups();
+    const int activeGroup = toolGroupIndexOf(activeTool);
+    for (int i = 0; i < static_cast<int>(groups.size()); ++i)
+    {
+        const EditorTool displayed =
+            i == activeGroup ? activeTool : groups[static_cast<size_t>(i)].tool;
+        toolGroupStrip.setToolAt(i, displayed);
+    }
     toolGroupStrip.setActiveTool(activeTool);
     if (submenuOverlay != nullptr)
         submenuOverlay->strip.setActiveTool(activeTool);
+}
+
+EditorTool ToolbarComponent::getDisplayedToolForGroup(int groupIndex) const
+{
+    return toolGroupStrip.getToolAt(groupIndex);
 }
 
 juce::Rectangle<int> ToolbarComponent::getToolButtonBounds(int groupIndex) const
@@ -568,10 +594,18 @@ void ToolbarComponent::refreshSubmenu()
     }
 
     const auto& group = groups[static_cast<size_t>(openSubmenuGroup)];
+    const bool activeIsHere = toolGroupIndexOf(activeTool) == openSubmenuGroup;
     std::vector<EditorTool> entries;
     entries.reserve(static_cast<size_t>(group.submenuCount));
     for (int i = 0; i < group.submenuCount; ++i)
-        entries.push_back(group.submenu[static_cast<size_t>(i)]);
+    {
+        const auto entry = group.submenu[static_cast<size_t>(i)];
+        // Melodyne: the tool already shown on the group icon is not repeated
+        // in the drop-down; the column lists the other gestures only.
+        if (activeIsHere && entry == activeTool)
+            continue;
+        entries.push_back(entry);
+    }
     submenuOverlay->strip.setTools(entries);
     submenuOverlay->strip.setAdvancedVisible(uiMode == EditorUiMode::Advanced);
     submenuOverlay->strip.setActiveTool(activeTool);
@@ -665,8 +699,12 @@ bool ToolbarComponent::clickToolGroup(int groupIndex)
 
 bool ToolbarComponent::clickSubmenu(int index)
 {
-    return submenuOverlay != nullptr &&
-           submenuOverlay->strip.simulateClickAt(index);
+    if (submenuOverlay == nullptr ||
+        !submenuOverlay->strip.simulateClickAt(index))
+        return false;
+    // The real selection is deferred one message turn (see the constructor).
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(30);
+    return true;
 }
 
 void ToolbarComponent::setBypassState(bool active)
@@ -751,9 +789,9 @@ void ToolbarComponent::setActiveTool(EditorTool tool)
     const int groupIndex = toolGroupIndexOf(tool);
     if (groupIndex >= 0)
         openSubmenuGroup = groupIndex;
+    updateToolButtonStates();
     if (isSubmenuVisible())
         refreshSubmenu();
-    updateToolButtonStates();
 }
 
 void ToolbarComponent::setScaleSummary(const juce::String& root,

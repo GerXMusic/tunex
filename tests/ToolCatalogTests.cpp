@@ -214,14 +214,19 @@ void topBarSubmenuAndExactDispatch() {
     CHECK(b.getRight() <= bar.getWidth());
   }
 
-  // Clic real en la variante Inclinacion.
+  // Clic real en la variante Inclinacion. Melodyne: la herramienta elegida
+  // pasa al icono del grupo y deja de repetirse en la columna.
   CHECK(bar.clickSubmenu(2));
   CHECK(picked == EditorTool::PitchTilt);
   CHECK(bar.getActiveTool() == EditorTool::PitchTilt);
   CHECK(bar.isToolGroupActive(1));
   CHECK(bar.isSubmenuVisible());
+  CHECK(bar.getDisplayedToolForGroup(1) == EditorTool::PitchTilt);
+  CHECK(bar.getSubmenuToolCount() == 2);
+  CHECK(bar.getSubmenuToolAt(0) == EditorTool::Pitch);
+  CHECK(bar.getSubmenuToolAt(1) == EditorTool::PitchModulation);
 
-  // Mano/Lupa: la columna de Mouse tambien incluye la principal.
+  // Mano/Lupa: con Inclinacion activa, Mouse muestra sus tres gestos.
   CHECK(bar.hoverToolGroup(0));
   CHECK(bar.getSubmenuToolCount() == 3);
   CHECK(bar.getSubmenuToolAt(0) == EditorTool::Main);
@@ -238,34 +243,58 @@ void topBarSubmenuAndExactDispatch() {
   CHECK(picked == EditorTool::Pan);
   CHECK(bar.getActiveTool() == EditorTool::Pan);
   CHECK(bar.isToolGroupActive(0));
-  CHECK(bar.clickSubmenu(2));
+  CHECK(bar.getDisplayedToolForGroup(0) == EditorTool::Pan);
+  // Ahora la columna de Mouse omite Mano y deja Seleccion y Lupa.
+  CHECK(bar.getSubmenuToolCount() == 2);
+  CHECK(bar.getSubmenuToolAt(0) == EditorTool::Main);
+  CHECK(bar.getSubmenuToolAt(1) == EditorTool::Zoom);
+  CHECK(bar.clickSubmenu(1));
   CHECK(picked == EditorTool::Zoom);
+  CHECK(bar.getDisplayedToolForGroup(0) == EditorTool::Zoom);
 
-  // Clic real en el icono de grupo: herramienta principal exacta.
+  // Clic real en el icono de grupo: herramienta que muestra el icono.
   CHECK(bar.clickToolGroup(1));
   CHECK(picked == EditorTool::Pitch);
   CHECK(bar.getActiveTool() == EditorTool::Pitch);
+  CHECK(bar.getDisplayedToolForGroup(1) == EditorTool::Pitch);
+  CHECK(bar.getSubmenuToolCount() == 2); // Modulacion e Inclinacion
+  CHECK(bar.getSubmenuToolAt(0) == EditorTool::PitchModulation);
+  CHECK(bar.getSubmenuToolAt(1) == EditorTool::PitchTilt);
 
-  // Tiempo: principal, Separacion y Separacion con espacio.
+  // Tiempo: el icono pasa a la herramienta elegida y la columna lista el resto.
   CHECK(bar.clickToolGroup(5));
   CHECK(picked == EditorTool::Timing);
-  CHECK(bar.getSubmenuToolCount() == 3);
-  CHECK(bar.getSubmenuToolAt(1) == EditorTool::Separation);
-  CHECK(bar.getSubmenuToolAt(2) == EditorTool::SeparationWithSpace);
-  CHECK(bar.clickSubmenu(1));
+  CHECK(bar.getSubmenuToolCount() == 2);
+  CHECK(bar.getSubmenuToolAt(0) == EditorTool::Separation);
+  CHECK(bar.getSubmenuToolAt(1) == EditorTool::SeparationWithSpace);
+  CHECK(bar.clickSubmenu(0));
   CHECK(picked == EditorTool::Separation);
-  CHECK(bar.clickSubmenu(2));
+  CHECK(bar.getDisplayedToolForGroup(5) == EditorTool::Separation);
+  CHECK(bar.getSubmenuToolCount() == 2); // Tiempo y Separacion con espacio
+  CHECK(bar.getSubmenuToolAt(0) == EditorTool::Timing);
+  CHECK(bar.getSubmenuToolAt(1) == EditorTool::SeparationWithSpace);
+  CHECK(bar.clickSubmenu(1));
   CHECK(picked == EditorTool::SeparationWithSpace);
   CHECK(bar.getActiveTool() == EditorTool::SeparationWithSpace);
+  CHECK(bar.getDisplayedToolForGroup(5) == EditorTool::SeparationWithSpace);
+  CHECK(bar.getSubmenuToolCount() == 2); // Tiempo y Separacion
+  CHECK(bar.getSubmenuToolAt(0) == EditorTool::Timing);
+  CHECK(bar.getSubmenuToolAt(1) == EditorTool::Separation);
 
   // El Lapiz se ve pero no se activa por ningun camino.
   CHECK(bar.hoverToolGroup(2));
-  CHECK(bar.getSubmenuToolCount() == 2);
+  CHECK(bar.getSubmenuToolCount() == 2); // Curva de nodos y Lapiz
+  CHECK(bar.getSubmenuToolAt(0) == EditorTool::CurveNodes);
   CHECK(bar.getSubmenuToolAt(1) == EditorTool::Pencil);
-  CHECK(!bar.clickSubmenu(1)); // deshabilitado: el clic no llega
-  CHECK(bar.getActiveTool() == EditorTool::SeparationWithSpace);
+  CHECK(bar.clickSubmenu(0));
+  CHECK(bar.getActiveTool() == EditorTool::CurveNodes);
+  CHECK(bar.getDisplayedToolForGroup(2) == EditorTool::CurveNodes);
+  CHECK(bar.getSubmenuToolCount() == 1); // solo queda el Lapiz
+  CHECK(bar.getSubmenuToolAt(0) == EditorTool::Pencil);
+  CHECK(!bar.clickSubmenu(0)); // deshabilitado: el clic no llega
+  CHECK(bar.getActiveTool() == EditorTool::CurveNodes);
   bar.activateTool(EditorTool::Pencil);
-  CHECK(bar.getActiveTool() == EditorTool::SeparationWithSpace);
+  CHECK(bar.getActiveTool() == EditorTool::CurveNodes);
 
   // F1..F6 por el mismo camino de activacion que los iconos.
   struct KeyCase {
@@ -386,12 +415,14 @@ void floatingCardDispatch() {
     content.resized();
 
     CHECK(content.getVisibleGroupCountForTest() == 6);
-    // La fila del grupo activo ya esta abierta al construir.
+    // La fila del grupo activo ya esta abierta al construir. El icono del
+    // grupo muestra Inclinacion y la fila omite la herramienta activa.
     CHECK(content.getOpenFlyoutGroup() == 1);
+    CHECK(content.getGroupToolAt(1) == EditorTool::PitchTilt);
     CHECK(content.getFlyoutLabel(0).isNotEmpty());
     CHECK(content.getFlyoutToolAt(0) == EditorTool::Pitch);
     CHECK(content.getFlyoutToolAt(1) == EditorTool::PitchModulation);
-    CHECK(content.getFlyoutToolAt(2) == EditorTool::PitchTilt);
+    CHECK(content.getFlyoutToolAt(2) != EditorTool::PitchTilt); // ya en el icono
 
     // Hover real sobre el icono de Tiempo cambia la fila.
     CHECK(content.hoverGroupIconAt(5));
@@ -414,11 +445,12 @@ void floatingCardDispatch() {
     CHECK(*choice == kEditorToolChoiceBase +
                           static_cast<int>(EditorTool::Pan));
 
-    // Clic real en el icono de grupo: herramienta principal.
+    // Clic real en el icono de grupo: la herramienta que muestra el icono
+    // (Inclinacion, la activa), no el default del grupo.
     *choice = 0;
     CHECK(content.clickGroupAt(1));
     CHECK(*choice == kEditorToolChoiceBase +
-                          static_cast<int>(EditorTool::Pitch));
+                          static_cast<int>(EditorTool::PitchTilt));
 
     // El Lapiz esta visible pero deshabilitado.
     CHECK(content.hoverGroupIconAt(2));

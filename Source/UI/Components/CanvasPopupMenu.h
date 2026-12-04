@@ -84,8 +84,14 @@ public:
 
         std::vector<EditorTool> groupTools;
         groupTools.reserve(groups.size());
-        for (const auto& group : groups)
-            groupTools.push_back(group.tool);
+        for (int i = 0; i < static_cast<int>(groups.size()); ++i)
+        {
+            // Melodyne: the group icon shows the active sub-tool of that group.
+            const auto& group = groups[static_cast<size_t>(i)];
+            groupTools.push_back(toolGroupIndexOf(activeTool) == i
+                                     ? activeTool
+                                     : group.tool);
+        }
         toolGroupStrip.setTools(groupTools);
         toolGroupStrip.setAdvancedVisible(state.showAdvancedTools);
         toolGroupStrip.setActiveTool(activeTool);
@@ -261,10 +267,20 @@ private:
             return;
         openFlyoutGroup = groupIndex;
         const auto& group = groups[static_cast<size_t>(groupIndex)];
+        const EditorTool active =
+            state.activeTool >= 0 ? static_cast<EditorTool>(state.activeTool)
+                                  : EditorTool::Main;
+        const bool activeIsHere = toolGroupIndexOf(active) == groupIndex;
         std::vector<EditorTool> entries;
         entries.reserve(static_cast<size_t>(group.submenuCount));
         for (int i = 0; i < group.submenuCount; ++i)
-            entries.push_back(group.submenu[static_cast<size_t>(i)]);
+        {
+            const auto entry = group.submenu[static_cast<size_t>(i)];
+            // The tool already on the group icon is not repeated in the row.
+            if (activeIsHere && entry == active)
+                continue;
+            entries.push_back(entry);
+        }
         toolVariantStrip.setTools(entries);
         toolVariantStrip.setAdvancedVisible(state.showAdvancedTools);
         toolVariantStrip.setActiveTool(state.activeTool >= 0
@@ -300,6 +316,10 @@ public:
     juce::Rectangle<int> getGroupButtonBounds(int index) const
     {
         return toolGroupStrip.getButtonBounds(index);
+    }
+    EditorTool getGroupToolAt(int index) const
+    {
+        return toolGroupStrip.getToolAt(index);
     }
     bool clickGroupAt(int index) { return toolGroupStrip.simulateClickAt(index); }
     bool clickFlyoutAt(int index)

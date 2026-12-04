@@ -97,6 +97,17 @@ public:
 
     EditorTool getTool() const { return tool; }
 
+    /** Melodyne replaces the group icon with the active sub-tool. */
+    void setDisplayedTool(EditorTool newTool)
+    {
+        if (tool == newTool)
+            return;
+        tool = newTool;
+        icon = iconForTool(newTool);
+        refreshTooltip();
+        repaint();
+    }
+
     /** Real JUCE click path: mouse down and up inside the icon. */
     void simulateClick()
     {
@@ -248,6 +259,16 @@ public:
         if (index < 0 || index >= static_cast<int>(tools.size()))
             return EditorTool::Main;
         return tools[static_cast<size_t>(index)];
+    }
+
+    /** Replaces one slot in place (no rebuild, safe from its own onClick). */
+    void setToolAt(int index, EditorTool tool)
+    {
+        if (index < 0 || index >= static_cast<int>(tools.size()) ||
+            buttons[static_cast<size_t>(index)] == nullptr)
+            return;
+        tools[static_cast<size_t>(index)] = tool;
+        buttons[static_cast<size_t>(index)]->setDisplayedTool(tool);
     }
 
     juce::Rectangle<int> getButtonBounds(int index) const
