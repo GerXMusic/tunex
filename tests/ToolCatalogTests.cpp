@@ -25,6 +25,7 @@
 #include "../Source/Models/Project.h"
 #include "../Source/UI/PianoRollComponent.h"
 #include "../Source/UI/ToolbarComponent.h"
+#include "../Source/UI/ToolPill.h"
 #include "../Source/UI/GuiTypes.h"
 #include "../Source/Undo/PitchUndoManager.h"
 #include "TestAssert.h"
@@ -479,6 +480,88 @@ void floatingCardDispatch() {
               "completo con y sin nota\n");
 }
 
+void floatingPillMatchesTopBar() {
+  ToolPill pill;
+  pill.setEditorMode(EditorUiMode::Advanced);
+  pill.setCurrentTool(EditorTool::Main);
+  const juce::Rectangle<int> host(0, 0, 1400, 900);
+  pill.showAt({700, 500}, host);
+  CHECK(pill.isOpen());
+  CHECK(pill.getDisplayedToolAt(0) == EditorTool::Main);
+
+  // Seleccion activa: la columna trae Mano y Lupa, sin repetir Seleccion.
+  CHECK(pill.hoverSlotForTest(0));
+  CHECK(pill.getOpenSubmenuSlot() == 0);
+  CHECK(pill.getSubmenuCount() == 2);
+  CHECK(pill.getSubmenuToolAt(0) == EditorTool::Pan);
+  CHECK(pill.getSubmenuToolAt(1) == EditorTool::Zoom);
+  const auto column = pill.getSubmenuBoundsForTest();
+  const auto row0 = pill.getSlotBoundsForTest(0);
+  CHECK(!column.isEmpty());
+  CHECK(column.getX() == row0.getX());
+  CHECK(column.getY() >= row0.getBottom() - 4);
+
+  // Afinacion: principal y las dos variantes.
+  CHECK(pill.hoverSlotForTest(1));
+  CHECK(pill.getSubmenuCount() == 3);
+  CHECK(pill.getSubmenuToolAt(0) == EditorTool::Pitch);
+  CHECK(pill.getSubmenuToolAt(1) == EditorTool::PitchModulation);
+  CHECK(pill.getSubmenuToolAt(2) == EditorTool::PitchTilt);
+
+  EditorTool picked = EditorTool::Main;
+  pill.onToolSelected = [&](EditorTool tool) { picked = tool; };
+  CHECK(pill.clickSubmenuForTest(1));
+  CHECK(picked == EditorTool::PitchModulation);
+  CHECK(!pill.isOpen());
+
+  // Al reabrir, el icono del grupo muestra Modulacion y la columna omite la
+  // herramienta activa.
+  pill.showAt({700, 500}, host);
+  CHECK(pill.getDisplayedToolAt(1) == EditorTool::PitchModulation);
+  CHECK(pill.hoverSlotForTest(1));
+  CHECK(pill.getSubmenuCount() == 2);
+  CHECK(pill.getSubmenuToolAt(0) == EditorTool::Pitch);
+  CHECK(pill.getSubmenuToolAt(1) == EditorTool::PitchTilt);
+  CHECK(pill.clickSlotForTest(1));
+  CHECK(picked == EditorTool::PitchModulation);
+  CHECK(!pill.isOpen());
+
+  // Tiempo: el clic en la columna elige la herramienta exacta.
+  pill.showAt({700, 500}, host);
+  CHECK(pill.hoverSlotForTest(5));
+  CHECK(pill.getSubmenuCount() == 3);
+  CHECK(pill.getSubmenuToolAt(0) == EditorTool::Timing);
+  CHECK(pill.getSubmenuToolAt(1) == EditorTool::Separation);
+  CHECK(pill.getSubmenuToolAt(2) == EditorTool::SeparationWithSpace);
+  CHECK(pill.clickSubmenuForTest(2));
+  CHECK(picked == EditorTool::SeparationWithSpace);
+  CHECK(!pill.isOpen());
+
+  // Curva: el Lapiz se ve pero no se activa; el clic no cierra la columna.
+  pill.showAt({700, 500}, host);
+  CHECK(pill.getDisplayedToolAt(5) == EditorTool::SeparationWithSpace);
+  CHECK(pill.hoverSlotForTest(2));
+  CHECK(pill.getSubmenuCount() == 2);
+  CHECK(pill.getSubmenuToolAt(0) == EditorTool::CurveNodes);
+  CHECK(pill.getSubmenuToolAt(1) == EditorTool::Pencil);
+  CHECK(pill.clickSubmenuForTest(1));
+  CHECK(picked == EditorTool::SeparationWithSpace);
+  CHECK(pill.isOpen());
+  CHECK(pill.clickSubmenuForTest(0));
+  CHECK(picked == EditorTool::CurveNodes);
+  CHECK(!pill.isOpen());
+
+  // Basico: cuatro grupos; el indice visible 3 es Tiempo.
+  pill.setEditorMode(EditorUiMode::Basic);
+  pill.showAt({700, 500}, host);
+  CHECK(pill.getDisplayedToolAt(3) == EditorTool::Timing);
+  CHECK(pill.hoverSlotForTest(3));
+  CHECK(pill.getSubmenuCount() == 3); // Tiempo, Separacion, Separacion con espacio
+  CHECK(!pill.hoverSlotForTest(4));
+
+  std::printf("flotante: mismo catalogo, icono activo y columna sin duplicar\n");
+}
+
 void viewToolsDoNotEdit() {
   Project project = makeProject();
   PianoRollComponent roll;
@@ -526,6 +609,7 @@ int main() {
   topBarSubmenuAndExactDispatch();
   narrowWindowAndEdge();
   floatingCardDispatch();
+  floatingPillMatchesTopBar();
   viewToolsDoNotEdit();
   std::printf("ToolCatalogTests passed\n");
   return 0;

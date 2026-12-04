@@ -1,14 +1,21 @@
-#include "ToolPill.h"
+﻿#include "ToolPill.h"
 #include "Components/AppFont.h"
+
+namespace
+{
+constexpr int kSlot = 40;
+constexpr int kMenuSlot = 34;
+constexpr int kPadX = 8;
+constexpr int kPadY = 7;
+constexpr int kBaseHeight = kSlot + 2 * kPadY;
+} // namespace
 
 ToolPill::ToolPill()
 {
-    slots = {{EditorTool::Main, GuiIcon::MainTool, false},
-             {EditorTool::Pitch, GuiIcon::PitchTool, false},
-             {EditorTool::Formant, GuiIcon::FormantTool, true},
-             {EditorTool::Amplitude, GuiIcon::AmplitudeTool, true},
-             {EditorTool::Timing, GuiIcon::TimingTool, false},
-             {EditorTool::Separation, GuiIcon::SeparationTool, false}};
+    // 0.3.2 (V2): same six groups as the top bar, in the same order.
+    const auto& groups = editorToolGroups();
+    for (const auto& group : groups)
+        slots.push_back({group.tool, isAdvancedOnlyTool(group.tool)});
     setVisible(false);
     setInterceptsMouseClicks(true, false);
 }
@@ -17,23 +24,83 @@ int ToolPill::visibleSlotCount() const
 {
     int count = 0;
     for (const auto& slot : slots)
-        if (!slot.advancedOnly || editorMode == EditorUiMode::Advanced)
-            ++count;
+    {
+        if (slot.advancedOnly && editorMode != EditorUiMode::Advanced)
+            continue;
+        ++count;
+    }
     return count;
+}
+
+int ToolPill::visibleIndexForGroup(int groupIndex) const
+{
+    int visibleIndex = 0;
+    for (int i = 0; i < static_cast<int>(slots.size()); ++i)
+    {
+        const auto& slot = slots[static_cast<size_t>(i)];
+        if (slot.advancedOnly && editorMode != EditorUiMode::Advanced)
+            continue;
+        if (i == groupIndex)
+            return visibleIndex;
+        ++visibleIndex;
+    }
+    return -1;
+}
+
+int ToolPill::groupIndexForVisibleSlot(int visibleIndex) const
+{
+    int index = 0;
+    for (int i = 0; i < static_cast<int>(slots.size()); ++i)
+    {
+        const auto& slot = slots[static_cast<size_t>(i)];
+        if (slot.advancedOnly && editorMode != EditorUiMode::Advanced)
+            continue;
+        if (index == visibleIndex)
+            return i;
+        ++index;
+    }
+    return -1;
+}
+
+EditorTool ToolPill::displayedToolForSlot(int visibleIndex) const
+{
+    const int groupIndex = groupIndexForVisibleSlot(visibleIndex);
+    if (groupIndex < 0)
+        return EditorTool::Main;
+    if (toolGroupIndexOf(currentTool) == groupIndex)
+        return currentTool;
+    return slots[static_cast<size_t>(groupIndex)].tool;
 }
 
 juce::Rectangle<int> ToolPill::slotBounds(int index) const
 {
-    int visibleIndex = 0;
-    for (const auto& slot : slots)
-    {
-        if (slot.advancedOnly && editorMode != EditorUiMode::Advanced)
-            continue;
-        if (visibleIndex == index)
-            return { padX + visibleIndex * slotSize, padY, slotSize, slotSize };
-        ++visibleIndex;
-    }
-    return {};
+    if (index < 0 || index >= visibleSlotCount())
+        return {};
+    return {kPadX + index * kSlot, kPadY, kSlot, kSlot};
+}
+
+juce::Rectangle<int> ToolPill::menuBoxBounds() const
+{
+    const int count = visibleSlotCount();
+    return {kPadX + count * kSlot + 8, kPadY, kMenuSlot, kSlot};
+}
+
+juce::Rectangle<int> ToolPill::submenuColumnBounds() const
+{
+    if (openSubmenuSlot < 0 || submenuEntries.empty())
+        return {};
+    const auto row = slotBounds(openSubmenuSlot);
+    const int height = 4 + static_cast<int>(submenuEntries.size()) * kSlot + kPadY;
+    return {row.getX(), kPadY + kSlot - 4, kSlot, height};
+}
+
+juce::Rectangle<int> ToolPill::submenuSlotBounds(int index) const
+{
+    if (openSubmenuSlot < 0 || index < 0 ||
+        index >= static_cast<int>(submenuEntries.size()))
+        return {};
+    return {slotBounds(openSubmenuSlot).getX(), kPadY + kSlot + index * kSlot,
+            kSlot, kSlot};
 }
 
 int ToolPill::slotAt(juce::Point<int> p) const
@@ -45,9 +112,122 @@ int ToolPill::slotAt(juce::Point<int> p) const
     return -1;
 }
 
+ToolPill::Target ToolPill::targetAt(juce::Point<int> p) const
+{
+    if (openSubmenuSlot >= 0)
+    {
+        for (int i = 0; i < static_cast<int>(submenuEntries.size()); ++i)
+            if (submenuSlotBounds(i).contains(p))
+                return {TargetKind::Submenu, i};
+    }
+    const int row = slotAt(p);
+    if (row >= 0)
+        return {TargetKind::Row, row};
+    if (menuBoxBounds().contains(p))
+        return {TargetKind::Menu, 0};
+    return {};
+}
+
+void ToolPill::openSubmenuForSlot(int visibleIndex)
+{
+    const int groupIndex = groupIndexForVisibleSlot(visibleIndex);
+    if (groupIndex < 0)
+    {
+        closeSubmenu();
+        return;
+    }
+    const auto& groups = editorToolGroups();
+    const auto& group = groups[static_cast<size_t>(groupIndex)];
+    if (group.submenuCount <= 0)
+    {
+        closeSubmenu();
+        return;
+    }
+
+    std::vector<EditorTool> entries;
+    const bool activeIsHere = toolGroupIndexOf(currentTool) == groupIndex;
+    for (int i = 0; i < group.submenuCount; ++i)
+    {
+        const auto entry = group.submenu[static_cast<size_t>(i)];
+        // Melodyne: the tool already on the group icon is not repeated.
+        if (activeIsHere && entry == currentTool)
+            continue;
+        entries.push_back(entry);
+    }
+    if (entries.empty())
+    {
+        closeSubmenu();
+        return;
+    }
+
+    openSubmenuSlot = visibleIndex;
+    submenuEntries = std::move(entries);
+    const int width = getWidth() > 0
+                          ? getWidth()
+                          : kPadX * 2 + visibleSlotCount() * kSlot + 8 + kMenuSlot;
+    const int height = kPadY + kSlot +
+                       static_cast<int>(submenuEntries.size()) * kSlot + kPadY;
+    setBounds(getX(), getY(), width, height);
+    repaint();
+}
+
+void ToolPill::closeSubmenu()
+{
+    if (openSubmenuSlot < 0)
+        return;
+    openSubmenuSlot = -1;
+    hoveredSubmenu = -1;
+    submenuEntries.clear();
+    setBounds(getX(), getY(), getWidth(), kBaseHeight);
+    repaint();
+}
+
+bool ToolPill::activate(Target target)
+{
+    switch (target.kind)
+    {
+    case TargetKind::Row:
+    {
+        const auto tool = displayedToolForSlot(target.index);
+        if (!isToolAvailable(tool))
+            return false;
+        currentTool = tool;
+        if (onToolSelected)
+            onToolSelected(tool);
+        return true;
+    }
+    case TargetKind::Submenu:
+        if (target.index < 0 ||
+            target.index >= static_cast<int>(submenuEntries.size()))
+            return false;
+        {
+            const auto tool = submenuEntries[static_cast<size_t>(target.index)];
+            if (!isToolAvailable(tool))
+                return false;
+            currentTool = tool;
+            if (onToolSelected)
+                onToolSelected(tool);
+            return true;
+        }
+    case TargetKind::Menu:
+        if (onMenuRequested)
+            onMenuRequested();
+        return true;
+    case TargetKind::None:
+        break;
+    }
+    return false;
+}
+
 void ToolPill::setCurrentTool(EditorTool tool)
 {
     currentTool = tool;
+    if (openSubmenuSlot >= 0)
+    {
+        const int groupIndex = groupIndexForVisibleSlot(openSubmenuSlot);
+        if (groupIndex >= 0 && toolGroupIndexOf(tool) == groupIndex)
+            openSubmenuForSlot(openSubmenuSlot);
+    }
     repaint();
 }
 
@@ -58,7 +238,14 @@ void ToolPill::setEditorMode(EditorUiMode mode)
     editorMode = mode;
     if (isAdvancedOnlyTool(currentTool) && mode != EditorUiMode::Advanced)
         currentTool = EditorTool::Main;
-    setSize(getWidth(), getHeight());
+    if (openSubmenuSlot >= 0)
+    {
+        const int groupIndex = groupIndexForVisibleSlot(openSubmenuSlot);
+        if (groupIndex < 0 ||
+            (isAdvancedOnlyTool(slots[static_cast<size_t>(groupIndex)].tool) &&
+             mode != EditorUiMode::Advanced))
+            closeSubmenu();
+    }
     resized();
     repaint();
 }
@@ -71,29 +258,41 @@ void ToolPill::refreshLocalisedText()
 void ToolPill::paint(juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
-    // Shadow.
+    const auto row = bounds.withHeight(static_cast<float>(kBaseHeight));
+
+    // Shadow and row body.
     g.setColour(juce::Colours::black.withAlpha(0.38f));
-    g.fillRoundedRectangle(bounds.translated(0.0f, 3.0f).reduced(1.0f), 16.0f);
+    g.fillRoundedRectangle(row.translated(0.0f, 3.0f).reduced(1.0f), 16.0f);
     g.setColour(APP_COLOR_TOOL_PILL);
-    g.fillRoundedRectangle(bounds.reduced(1.0f), 15.0f);
+    g.fillRoundedRectangle(row.reduced(1.0f), 15.0f);
     g.setColour(APP_COLOR_BORDER_HIGHLIGHT.withAlpha(0.9f));
-    g.drawRoundedRectangle(bounds.reduced(1.0f), 15.0f, 1.0f);
+    g.drawRoundedRectangle(row.reduced(1.0f), 15.0f, 1.0f);
+
+    // Column attached under the hovered group icon.
+    if (openSubmenuSlot >= 0 && !submenuEntries.empty())
+    {
+        const auto column = submenuColumnBounds().toFloat();
+        g.setColour(juce::Colours::black.withAlpha(0.38f));
+        g.fillRoundedRectangle(column.translated(0.0f, 3.0f).reduced(1.0f), 12.0f);
+        g.setColour(APP_COLOR_TOOL_PILL);
+        g.fillRoundedRectangle(column.reduced(1.0f), 12.0f);
+        g.setColour(APP_COLOR_BORDER_HIGHLIGHT.withAlpha(0.9f));
+        g.drawRoundedRectangle(column.reduced(1.0f), 12.0f, 1.0f);
+        // Hide the seam with the row.
+        g.setColour(APP_COLOR_TOOL_PILL);
+        g.fillRect(column.getX() + 2.0f, column.getY(),
+                   column.getWidth() - 4.0f, 5.0f);
+    }
 
     const int count = visibleSlotCount();
     for (int i = 0; i < count; ++i)
     {
+        const int groupIndex = groupIndexForVisibleSlot(i);
+        if (groupIndex < 0)
+            continue;
+        const auto tool = displayedToolForSlot(i);
         const auto slot = slotBounds(i).toFloat().reduced(5.0f);
-        int slotIndex = 0;
-        for (const auto& candidate : slots)
-        {
-            if (candidate.advancedOnly && editorMode != EditorUiMode::Advanced)
-                continue;
-            if (slotIndex == i)
-                break;
-            ++slotIndex;
-        }
-        const auto& definition = slots[static_cast<size_t>(slotIndex)];
-        const bool active = definition.tool == currentTool;
+        const bool active = toolGroupIndexOf(currentTool) == groupIndex;
         const bool hover = i == hovered;
 
         if (active)
@@ -109,30 +308,46 @@ void ToolPill::paint(juce::Graphics& g)
             g.fillEllipse(slot.expanded(1.5f));
         }
 
-        drawGuiIcon(g, definition.icon, slot.reduced(7.0f),
+        drawGuiIcon(g, iconForTool(tool), slot.reduced(7.0f),
                     active ? APP_COLOR_PRIMARY_GLOW
-                           : (hover ? APP_COLOR_TEXT_PRIMARY : APP_COLOR_RAIL_ICON),
+                           : (hover ? APP_COLOR_TEXT_PRIMARY
+                                    : APP_COLOR_RAIL_ICON),
+                    1.7f);
+    }
+
+    for (int i = 0; i < static_cast<int>(submenuEntries.size()); ++i)
+    {
+        const auto slot = submenuSlotBounds(i).toFloat().reduced(5.0f);
+        const bool hover = i == hoveredSubmenu;
+        if (hover)
+        {
+            g.setColour(APP_COLOR_RAIL_ACTIVE);
+            g.fillEllipse(slot.expanded(1.5f));
+        }
+        drawGuiIcon(g, iconForTool(submenuEntries[static_cast<size_t>(i)]),
+                    slot.reduced(7.0f),
+                    hover ? APP_COLOR_TEXT_PRIMARY : APP_COLOR_RAIL_ICON,
                     1.7f);
     }
 
     // Separator and the "more" slot that opens the canvas menu.
-    const float sepX = static_cast<float>(padX + count * slotSize + 2);
+    const float sepX = static_cast<float>(kPadX + count * kSlot + 2);
     g.setColour(APP_COLOR_BORDER);
-    g.drawVerticalLine(static_cast<int>(sepX), 12.0f, bounds.getHeight() - 12.0f);
-    const auto menuBox = juce::Rectangle<float>(
-        sepX + 5.0f, static_cast<float>(padY), static_cast<float>(menuSlotWidth - 8),
-        static_cast<float>(slotSize));
-    drawGuiIcon(g, GuiIcon::Menu, menuBox.reduced(9.0f),
-                hovered == count ? APP_COLOR_TEXT_PRIMARY : APP_COLOR_RAIL_ICON, 1.6f);
+    g.drawVerticalLine(static_cast<int>(sepX), 12.0f, row.getHeight() - 12.0f);
+    const auto menuBox = menuBoxBounds().toFloat().reduced(4.0f);
+    drawGuiIcon(g, GuiIcon::Menu, menuBox.reduced(5.0f),
+                hovered == count ? APP_COLOR_TEXT_PRIMARY : APP_COLOR_RAIL_ICON,
+                1.6f);
 
-    if (hovered >= 0 && hovered < count && hoverLabel.isNotEmpty())
+    if (hoverLabel.isNotEmpty() &&
+        ((hovered >= 0 && hovered < count) || hoveredSubmenu >= 0))
     {
         const auto labelFont = AppFont::getFont(12.5f);
         const float width =
             static_cast<float>(juce::GlyphArrangement::getStringWidthInt(
                 labelFont, hoverLabel)) + 14.0f;
         const auto tag = juce::Rectangle<float>(
-            bounds.getCentreX() - width * 0.5f, -25.0f, width, 21.0f);
+            row.getCentreX() - width * 0.5f, -25.0f, width, 21.0f);
         g.setColour(juce::Colour(0xF0202429u));
         g.fillRoundedRectangle(tag, 5.0f);
         g.setColour(APP_COLOR_TEXT_PRIMARY);
@@ -143,9 +358,13 @@ void ToolPill::paint(juce::Graphics& g)
 
 void ToolPill::resized()
 {
-    const int count = visibleSlotCount();
-    setSize(padX * 2 + count * slotSize + 8 + menuSlotWidth,
-            slotSize + padY * 2);
+    const int width = kPadX * 2 + visibleSlotCount() * kSlot + 8 + kMenuSlot;
+    const int height =
+        openSubmenuSlot >= 0 && !submenuEntries.empty()
+            ? kPadY + kSlot + static_cast<int>(submenuEntries.size()) * kSlot + kPadY
+            : kBaseHeight;
+    if (getWidth() != width || getHeight() != height)
+        setSize(width, height);
 }
 
 void ToolPill::mouseMove(const juce::MouseEvent& e)
@@ -155,86 +374,78 @@ void ToolPill::mouseMove(const juce::MouseEvent& e)
 
 void ToolPill::setHoverAt(juce::Point<int> position)
 {
-    const int count = visibleSlotCount();
-    const int previous = hovered;
-    hovered = slotAt(position);
-    if (hovered < 0)
+    const int previousHovered = hovered;
+    const int previousSubmenu = hoveredSubmenu;
+    const int previousOpen = openSubmenuSlot;
+    const Target target = targetAt(position);
+
+    switch (target.kind)
     {
-        const auto menuBox = juce::Rectangle<int>(
-            padX + count * slotSize + 8, padY, menuSlotWidth, slotSize);
-        if (menuBox.contains(position))
-            hovered = count;
+    case TargetKind::Row:
+        hovered = target.index;
+        hoveredSubmenu = -1;
+        hoverLabel = TR(toolLabelKey(displayedToolForSlot(target.index)));
+        openSubmenuForSlot(target.index);
+        break;
+    case TargetKind::Submenu:
+        hovered = -1;
+        hoveredSubmenu = target.index;
+        if (target.index >= 0 &&
+            target.index < static_cast<int>(submenuEntries.size()))
+            hoverLabel =
+                TR(toolLabelKey(submenuEntries[static_cast<size_t>(target.index)]));
+        break;
+    case TargetKind::Menu:
+        hovered = visibleSlotCount();
+        hoveredSubmenu = -1;
+        hoverLabel.clear();
+        closeSubmenu();
+        break;
+    case TargetKind::None:
+        hovered = -1;
+        hoveredSubmenu = -1;
+        hoverLabel.clear();
+        if (!getLocalBounds().contains(position))
+            closeSubmenu();
+        break;
     }
-    hoverLabel.clear();
-    if (hovered >= 0 && hovered < count)
-    {
-        int visibleIndex = 0;
-        for (const auto& slot : slots)
-        {
-            if (slot.advancedOnly && editorMode != EditorUiMode::Advanced)
-                continue;
-            if (visibleIndex == hovered)
-            {
-                hoverLabel = TR(toolLabelKey(slot.tool));
-                break;
-            }
-            ++visibleIndex;
-        }
-    }
-    if (hovered != previous)
+
+    if (previousHovered != hovered || previousSubmenu != hoveredSubmenu ||
+        previousOpen != openSubmenuSlot)
         repaint();
 }
 
 void ToolPill::mouseExit(const juce::MouseEvent&)
 {
-    if (hovered != -1)
+    if (hovered != -1 || hoveredSubmenu != -1 || openSubmenuSlot >= 0)
     {
         hovered = -1;
+        hoveredSubmenu = -1;
         hoverLabel.clear();
+        closeSubmenu();
         repaint();
     }
 }
 
 void ToolPill::mouseDown(const juce::MouseEvent& e)
 {
-    pressed = slotAt(e.getPosition());
+    pressed = targetAt(e.getPosition());
+    setHoverAt(e.getPosition());
 }
 
 void ToolPill::mouseUp(const juce::MouseEvent& e)
 {
-    const int count = visibleSlotCount();
-    const int slot = slotAt(e.getPosition());
-    if (slot >= 0 && slot == pressed && slot < count)
+    const Target target = targetAt(e.getPosition());
+    if (target.kind != TargetKind::None && target.kind == pressed.kind &&
+        target.index == pressed.index)
     {
-        int visibleIndex = 0;
-        for (const auto& definition : slots)
-        {
-            if (definition.advancedOnly && editorMode != EditorUiMode::Advanced)
-                continue;
-            if (visibleIndex == slot)
-            {
-                currentTool = definition.tool;
-                if (onToolSelected)
-                    onToolSelected(currentTool);
-                break;
-            }
-            ++visibleIndex;
-        }
-        hidePill();
+        if (activate(target))
+            hidePill();
         return;
     }
 
-    const auto menuBox = juce::Rectangle<int>(
-        padX + count * slotSize + 8, padY, menuSlotWidth, slotSize);
-    if (menuBox.contains(e.getPosition()))
-    {
-        hidePill();
-        if (onMenuRequested)
-            onMenuRequested();
-        return;
-    }
-
-    if (!getLocalBounds().contains(e.getPosition()))
+    if (!getLocalBounds().contains(e.getPosition()) &&
+        (hovered >= 0 || openSubmenuSlot >= 0))
         hidePill();
 }
 
@@ -250,40 +461,17 @@ void ToolPill::releaseAtScreen(juce::Point<int> screenPoint)
     if (!open || getParentComponent() == nullptr)
         return;
     const auto local = getParentComponent()->getLocalPoint(nullptr, screenPoint);
-    const int count = visibleSlotCount();
-    const int slot = slotAt(local);
-    if (slot >= 0 && slot < count)
+    const Target target = targetAt(local);
+    if (target.kind != TargetKind::None)
     {
-        int visibleIndex = 0;
-        for (const auto &definition : slots)
-        {
-            if (definition.advancedOnly && editorMode != EditorUiMode::Advanced)
-                continue;
-            if (visibleIndex == slot)
-            {
-                currentTool = definition.tool;
-                if (onToolSelected)
-                    onToolSelected(currentTool);
-                break;
-            }
-            ++visibleIndex;
-        }
-        hidePill();
-        return;
-    }
-
-    const auto menuBox = juce::Rectangle<int>(
-        padX + count * slotSize + 8, padY, menuSlotWidth, slotSize);
-    if (menuBox.contains(local))
-    {
-        hidePill();
-        if (onMenuRequested)
-            onMenuRequested();
+        if (activate(target))
+            hidePill();
         return;
     }
     // Released outside: a plain right click (no drag) keeps the pill open so
     // it can be clicked normally; a drag off the pill cancels it.
-    if (!getLocalBounds().contains(local) && hovered >= 0)
+    if (!getLocalBounds().contains(local) &&
+        (hovered >= 0 || openSubmenuSlot >= 0))
         hidePill();
 }
 
@@ -293,6 +481,10 @@ void ToolPill::showAt(juce::Point<int> screenPoint, juce::Rectangle<int> hostBou
     const auto local = getParentComponent() != nullptr
                            ? getParentComponent()->getLocalPoint(nullptr, screenPoint)
                            : screenPoint;
+    openSubmenuSlot = -1;
+    hovered = -1;
+    hoveredSubmenu = -1;
+    submenuEntries.clear();
     resized();
     int x = local.x - getWidth() / 2;
     int y = local.y - getHeight() - 10;
@@ -300,7 +492,6 @@ void ToolPill::showAt(juce::Point<int> screenPoint, juce::Rectangle<int> hostBou
     y = juce::jlimit(hostBounds.getY() + 6, hostBounds.getBottom() - getHeight() - 6, y);
     setBounds(x, y, getWidth(), getHeight());
     open = true;
-    hovered = -1;
     setVisible(true);
     toFront(false);
     repaint();
@@ -311,9 +502,73 @@ void ToolPill::hidePill()
     if (!open)
         return;
     open = false;
-    pressed = -1;
+    pressed = {};
     hovered = -1;
+    hoveredSubmenu = -1;
+    hoverLabel.clear();
+    openSubmenuSlot = -1;
+    submenuEntries.clear();
     setVisible(false);
     if (onClosed)
         onClosed();
 }
+
+juce::MouseEvent ToolPill::makeEvent(const juce::Component& c,
+                                     juce::Point<float> at)
+{
+    static auto source = juce::Desktop::getInstance().getMainMouseSource();
+    return juce::MouseEvent(
+        source, at, juce::ModifierKeys::leftButtonModifier, 1.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, const_cast<juce::Component*>(&c),
+        const_cast<juce::Component*>(&c), juce::Time::getCurrentTime(), at,
+        juce::Time::getCurrentTime(), 1, false);
+}
+
+bool ToolPill::hoverSlotForTest(int visibleIndex)
+{
+    if (visibleIndex < 0 || visibleIndex >= visibleSlotCount())
+        return false;
+    setHoverAt(slotBounds(visibleIndex).getCentre());
+    return hovered == visibleIndex;
+}
+
+bool ToolPill::hoverSubmenuForTest(int index)
+{
+    if (index < 0 || index >= static_cast<int>(submenuEntries.size()))
+        return false;
+    setHoverAt(submenuSlotBounds(index).getCentre());
+    return hoveredSubmenu == index;
+}
+
+bool ToolPill::clickSlotForTest(int visibleIndex)
+{
+    if (visibleIndex < 0 || visibleIndex >= visibleSlotCount())
+        return false;
+    const auto at = slotBounds(visibleIndex).getCentre().toFloat();
+    mouseDown(makeEvent(*this, at));
+    mouseUp(makeEvent(*this, at));
+    return true;
+}
+
+bool ToolPill::clickSubmenuForTest(int index)
+{
+    if (index < 0 || index >= static_cast<int>(submenuEntries.size()))
+        return false;
+    const auto at = submenuSlotBounds(index).getCentre().toFloat();
+    mouseDown(makeEvent(*this, at));
+    mouseUp(makeEvent(*this, at));
+    return true;
+}
+
+EditorTool ToolPill::getSubmenuToolAt(int index) const
+{
+    if (index < 0 || index >= static_cast<int>(submenuEntries.size()))
+        return EditorTool::Main;
+    return submenuEntries[static_cast<size_t>(index)];
+}
+
+EditorTool ToolPill::getDisplayedToolAt(int visibleIndex) const
+{
+    return displayedToolForSlot(visibleIndex);
+}
+
