@@ -447,7 +447,10 @@ void ToolbarComponent::updateToolButtonStates()
 
 juce::Rectangle<int> ToolbarComponent::getToolButtonBounds(int groupIndex) const
 {
-    return toolGroupStrip.getButtonBounds(groupIndex);
+    // The strip's buttons live in the strip's coordinate space; the submenu
+    // anchor and the tests both work in toolbar coordinates.
+    return getLocalArea(&toolGroupStrip,
+                        toolGroupStrip.getButtonBounds(groupIndex));
 }
 
 bool ToolbarComponent::toolGroupHasSubmenu(int groupIndex) const
@@ -519,7 +522,7 @@ void ToolbarComponent::positionSubmenu()
 {
     if (!isSubmenuVisible() || openSubmenuGroup < 0)
         return;
-    const auto icon = toolGroupStrip.getButtonBounds(openSubmenuGroup);
+    const auto icon = getToolButtonBounds(openSubmenuGroup);
     if (icon.isEmpty())
     {
         hideSubmenu();
