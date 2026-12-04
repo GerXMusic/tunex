@@ -435,6 +435,18 @@ void floatingCardDispatch() {
     CHECK(fly0.getY() >= group1.getBottom() - 4);
     CHECK(std::abs(fly0.getCentreX() - group1.getCentreX()) <= 4);
 
+    // Evidencia visual de la tarjeta (sin host): la columna bajo el icono.
+    const auto snapshot =
+        content.createComponentSnapshot(content.getLocalBounds(), true, 1.0f);
+    const auto dir = juce::File::getSpecialLocation(
+                         juce::File::tempDirectory)
+                         .getChildFile("opencode")
+                         .getChildFile("v2-gate");
+    dir.createDirectory();
+    juce::FileOutputStream stream(dir.getChildFile("card-v2.png"));
+    if (stream.openedOk())
+        juce::PNGImageFormat().writeImageToStream(snapshot, stream);
+
     // Hover real sobre el icono de Tiempo cambia la fila.
     CHECK(content.hoverGroupIconAt(5));
     CHECK(content.getOpenFlyoutGroup() == 5);
