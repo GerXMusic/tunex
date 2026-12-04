@@ -467,11 +467,29 @@ void PianoRollComponent::drawPianoKeys(juce::Graphics &g)
                               pitchReferenceHz));
 }
 
+juce::Rectangle<float>
+PianoRollComponent::getFormantHandleBounds(const Note &note) const
+{
+  // V3: the handle is the visible note rectangle (same width) at a fraction
+  // of the body height. At 0 st it is centred in the body; each semitone
+  // moves the whole rectangle by exactly one piano-roll row.
+  const float bodyTop = midiToY(note.getAdjustedMidiNote());
+  const float centreY = bodyTop + pixelsPerSemitone * 0.5f;
+  const float height = juce::jmax(4.0f, pixelsPerSemitone * 0.5f);
+  const float x = static_cast<float>(
+      framesToSeconds(note.getStartFrame()) * pixelsPerSecond);
+  const float w = static_cast<float>(
+      framesToSeconds(note.getEndFrame() - note.getStartFrame()) *
+      pixelsPerSecond);
+  const float y = centreY - note.getFormantShift() * pixelsPerSemitone -
+                  height * 0.5f;
+  return {x, y, juce::jmax(4.0f, w), height};
+}
+
 void PianoRollComponent::drawFormantBoxes(juce::Graphics &g)
 {
-  // 0.3.0 (V3): in the Formant tool each note shows a rectangle of its own
-  // width, aligned with its start and end. It is the drag target for the
-  // formant; the note keeps its pitch and its position.
+  // 0.3.3 (V3): in the Formant tool each note shows the handle rectangle at
+  // its real formant row. The note body, its pitch and its curve do not move.
   if (project == nullptr)
     return;
 
@@ -479,22 +497,14 @@ void PianoRollComponent::drawFormantBoxes(juce::Graphics &g)
   {
     if (note.isRest() || note.isDeleted())
       continue;
-    const float x = framesToSeconds(note.getStartFrame()) * pixelsPerSecond;
-    const float w = static_cast<float>(
-        framesToSeconds(note.getEndFrame() - note.getStartFrame()) *
-        pixelsPerSecond);
-    const float y = midiToY(note.getAdjustedMidiNote());
-    const juce::Rectangle<float> box(x, y, std::max(4.0f, w),
-                                     pixelsPerSemitone);
+    const auto box = getFormantHandleBounds(note);
     const bool selected = note.isSelected();
-    g.setColour(APP_COLOR_PRIMARY.withAlpha(selected ? 0.85f : 0.45f));
-    g.drawRoundedRectangle(box.reduced(1.0f), 3.0f, selected ? 1.6f : 1.0f);
-    // The formant is shown as the box's grip: a small notch at the centre,
-    // above or below the body depending on the sign.
-    const float gripOffset = juce::jlimit(-1.0f, 1.0f, note.getFormantShift() / 12.0f);
-    const float gripY = box.getCentreY() + gripOffset * box.getHeight() * 0.35f;
-    g.fillEllipse(juce::Rectangle<float>(0.0f, 0.0f, 5.0f, 5.0f)
-                      .withCentre({box.getCentreX(), gripY}));
+    g.setColour(APP_COLOR_PRIMARY.withAlpha(selected ? 0.90f : 0.50f));
+    g.drawRoundedRectangle(box.reduced(1.0f), 3.0f, selected ? 1.8f : 1.1f);
+    // Centre tick: the handle is the whole rectangle, not a point.
+    g.drawLine(box.getCentreX() - 5.0f, box.getCentreY(),
+               box.getCentreX() + 5.0f, box.getCentreY(),
+               selected ? 1.4f : 1.0f);
   }
 }
 

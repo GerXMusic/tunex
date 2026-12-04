@@ -116,7 +116,8 @@ void formantDragKeepsPitchAndTime() {
   f.roll.setCurrentEditorTool(EditorTool::Formant);
   CHECK(f.roll.beginParamGestureAt(f.noteX(), f.noteY()));
   CHECK(f.roll.getParamGesture() == PianoRollComponent::ParamGesture::Formant);
-  f.roll.updateParamGestureAt(f.noteY() - 50.0f); // 50 px up = +2.5 st
+  const float row = f.roll.getPixelsPerSemitone();
+  f.roll.updateParamGestureAt(f.noteY() - row * 2.5f); // 2,5 filas = +2,5 st
   CHECK(near(f.note().getFormantShift(), 2.5f));
   // F0 y tiempo intactos.
   CHECK(near(f.note().getMidiNote(), midiBefore));
@@ -240,10 +241,13 @@ void mousePathDrivesTheSameGesture() {
 
   const juce::Point<float> screen(f.noteX() + PianoRollComponent::pianoKeysWidth,
                                   50.0f + PianoRollComponent::headerHeight);
+  const float row = f.roll.getPixelsPerSemitone();
   f.roll.mouseDown(makeEvent(f.roll, screen, false));
   CHECK(f.roll.getParamGesture() == PianoRollComponent::ParamGesture::Formant);
-  f.roll.mouseDrag(makeEvent(f.roll, screen.translated(0.0f, -40.0f), true));
-  f.roll.mouseUp(makeEvent(f.roll, screen.translated(0.0f, -40.0f), true));
+  f.roll.mouseDrag(
+      makeEvent(f.roll, screen.translated(0.0f, -2.0f * row), true));
+  f.roll.mouseUp(
+      makeEvent(f.roll, screen.translated(0.0f, -2.0f * row), true));
   CHECK(near(f.note().getFormantShift(), 2.0f));
   CHECK(!f.roll.isParamGestureActive());
   CHECK(f.history.canUndo());
@@ -251,11 +255,88 @@ void mousePathDrivesTheSameGesture() {
   std::printf("raton: el mismo gesto y un solo paso de undo\n");
 }
 
+void saveRollSnapshot(PianoRollComponent &roll, const juce::String &name) {
+  const auto image =
+      roll.createComponentSnapshot(roll.getLocalBounds(), true, 1.0f);
+  auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                 .getChildFile("opencode")
+                 .getChildFile("v3");
+  dir.createDirectory();
+  auto file = dir.getChildFile(name);
+  file.deleteFile();
+  juce::FileOutputStream stream(file);
+  if (stream.openedOk())
+    juce::PNGImageFormat().writeImageToStream(image, stream);
+}
+
+void formantHandleUsesPianoRollScale() {
+  Fixture f;
+  using Param = PianoRollComponent::InspectorParam;
+  f.note().setSelected(true);
+  const float midiBefore = f.note().getMidiNote();
+  const int startBefore = f.note().getStartFrame();
+  const int endBefore = f.note().getEndFrame();
+  f.roll.setCurrentEditorTool(EditorTool::Formant);
+
+  for (float pps : {20.0f, 40.0f}) {
+    f.roll.setPixelsPerSemitone(pps);
+    f.roll.setScrollY(f.noteY() - 120.0f);
+    f.roll.resized();
+
+    f.note().setFormantShift(0.0f);
+    const auto box0 = f.roll.getFormantHandleBounds(f.note());
+    const float bodyCentre =
+        (MAX_MIDI_NOTE - f.note().getAdjustedMidiNote()) * pps + pps * 0.5f;
+    CHECK(near(box0.getCentreY(), bodyCentre, 1.0e-3f));
+    CHECK(near(box0.getHeight(), pps * 0.5f, 1.0e-3f));
+    CHECK(near(box0.getWidth(),
+               static_cast<float>(framesToSeconds(f.note().getEndFrame() -
+                                                  f.note().getStartFrame()) *
+                                  f.roll.getPixelsPerSecond()),
+               0.5f));
+    saveRollSnapshot(
+        f.roll, "formant-" + juce::String(static_cast<int>(pps)) + "-0.png");
+
+    f.note().setFormantShift(1.0f);
+    const auto boxUp = f.roll.getFormantHandleBounds(f.note());
+    CHECK(near(boxUp.getCentreY(), box0.getCentreY() - pps, 1.0e-3f));
+    saveRollSnapshot(
+        f.roll, "formant-" + juce::String(static_cast<int>(pps)) + "-p1.png");
+
+    f.note().setFormantShift(-1.0f);
+    const auto boxDown = f.roll.getFormantHandleBounds(f.note());
+    CHECK(near(boxDown.getCentreY(), box0.getCentreY() + pps, 1.0e-3f));
+    saveRollSnapshot(
+        f.roll, "formant-" + juce::String(static_cast<int>(pps)) + "-m1.png");
+
+    // Gesto a este zoom: una fila = un semitono, y el inspector coincide.
+    f.note().setFormantShift(0.0f);
+    CHECK(f.roll.beginParamGestureAt(f.noteX(), f.noteY()));
+    f.roll.updateParamGestureAt(f.noteY() - pps);
+    CHECK(near(f.note().getFormantShift(), 1.0f));
+    f.roll.endParamGesture();
+    CHECK(near(f.inspectorValue(Param::Formant), 1.0f));
+    f.history.undo();
+    CHECK(near(f.note().getFormantShift(), 0.0f));
+    f.history.redo();
+    CHECK(near(f.note().getFormantShift(), 1.0f));
+    f.note().setFormantShift(0.0f);
+  }
+
+  CHECK(near(f.note().getMidiNote(), midiBefore));
+  CHECK(f.note().getStartFrame() == startBefore);
+  CHECK(f.note().getEndFrame() == endBefore);
+
+  std::printf("formante: una fila = un semitono, handle de ancho de nota, "
+              "0/+1/-1 en dos zooms\n");
+}
+
 } // namespace
 
 int main() {
   juce::ScopedJuceInitialiser_GUI gui;
   formantDragKeepsPitchAndTime();
+  formantHandleUsesPianoRollScale();
   amplitudeRangeAndOwnLevel();
   modulationSharesV1Scale();
   tiltKeepsTheCentre();

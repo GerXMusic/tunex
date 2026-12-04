@@ -131,9 +131,15 @@ void PianoRollComponent::updateParamGestureAt(float worldY)
   if (paramGesture == ParamGesture::None || !paramGestureUsesPixelDrag)
     return;
   const float deltaY = paramGestureStartY - worldY; // up = increase
+  // V3: the formant drag uses the same scale as the piano-roll rows, so one
+  // row of vertical movement is exactly one semitone (and matches the
+  // handle's displacement). The other tools keep their own sensitivities.
+  float sensitivity = sensitivityForTool(currentEditorTool);
+  if (currentEditorTool == EditorTool::Formant)
+    sensitivity = pixelsPerSemitone > 0.0f ? 1.0f / pixelsPerSemitone : 0.05f;
   const float value = clampValueForTool(
       currentEditorTool,
-      paramGestureBaseValue + deltaY * sensitivityForTool(currentEditorTool));
+      paramGestureBaseValue + deltaY * sensitivity);
   setInspectorEditValue(value);
   repaint();
 }
