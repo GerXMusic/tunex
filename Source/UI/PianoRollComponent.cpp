@@ -127,6 +127,16 @@ PianoRollComponent::PianoRollComponent()
       mergeMouseCursor(createMergeCursorImage(), 10, 8),
       zoomMouseCursor(createZoomCursorImage(), 6, 6)
 {
+  // 0.3.9: every catalog tool gets its own piano-roll cursor, drawn from the
+  // same vector icon as the toolbar. The two contextual gestures (stretch and
+  // transition) have their own figures.
+  for (int i = 0; i < kEditorToolCount; ++i)
+    toolMouseCursors[static_cast<size_t>(i)] = juce::MouseCursor(
+        makeToolCursorImage(iconForTool(static_cast<EditorTool>(i))), 1, 1);
+  stretchMouseCursor = juce::MouseCursor(makeStretchCursorImage(), 16, 16);
+  transitionMouseCursor =
+      juce::MouseCursor(makeTransitionCursorImage(), 16, 16);
+
   // Initialize modular components
   coordMapper = std::make_unique<CoordinateMapper>();
   pianoKeysRenderer = std::make_unique<PianoKeysRenderer>();

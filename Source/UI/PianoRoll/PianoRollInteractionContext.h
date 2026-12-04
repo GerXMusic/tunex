@@ -64,6 +64,12 @@ public:
 
   void repaint();
   void setMouseCursor(const juce::MouseCursor &cursorType);
+  // 0.3.9: per-tool cursors and the Main-tool border stretch (forwarded to the
+  // component so the handlers do not need the whole class).
+  juce::MouseCursor canvasCursorForCurrentTool() const;
+  const juce::MouseCursor &stretchCursor() const;
+  bool pointerTimingStretchHoverAt(float worldX, float worldY) const;
+  bool beginPointerTimingStretchAt(float worldX, float worldY);
 
   float midiToY(float midiNote) const;
   float yToMidi(float y) const;

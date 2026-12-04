@@ -26,6 +26,13 @@ public:
   void cancel() override;
   bool isHoveringStretchForTest() const { return hoverStretchActive; }
 
+  // 0.3.9: the pointer (Main) tool can grab a note's lateral border and
+  // stretch the shared boundary, exactly like the Timing tool. `isStretchAt`
+  // is the hover test used for the cursor; `beginStretchAt` starts the same
+  // drag the Timing tool would start.
+  bool isStretchAt(float worldX, float worldY) const;
+  bool beginStretchAt(float worldX, float worldY);
+
 private:
   struct Boundary
   {
@@ -55,6 +62,13 @@ private:
                            const std::vector<Boundary>& boundaries,
                            bool& stretch, Note*& stretchNote,
                            bool& movesEnd) const;
+  // 0.3.9: only the 6 px lateral border (step 1), without the frontier or the
+  // "nearest edge inside the note" fallbacks. The Main tool uses this so a
+  // normal body drag never becomes a timing stretch.
+  int resolveNoteBorderAt(float worldX, float worldY,
+                          const std::vector<Boundary>& boundaries,
+                          bool& stretch, Note*& stretchNote,
+                          bool& movesEnd) const;
   std::vector<Note*> collectAffectedNotes(const Boundary& boundary) const;
   std::vector<Note*> collectAffectedNotes(
       const std::vector<Boundary>& boundaries) const;

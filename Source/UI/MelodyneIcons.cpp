@@ -408,3 +408,110 @@ void drawGuiIcon(juce::Graphics& g, GuiIcon icon, juce::Rectangle<float> bounds,
     }
     }
 }
+
+namespace
+{
+void strokeOutlined(juce::Graphics& g, const juce::Path& path, float size,
+                    float whiteWidth)
+{
+    g.setColour(juce::Colour(0xE6000000));
+    g.strokePath(path, juce::PathStrokeType(size * 0.10f,
+                                            juce::PathStrokeType::curved,
+                                            juce::PathStrokeType::rounded));
+    g.setColour(juce::Colours::white);
+    g.strokePath(path, juce::PathStrokeType(whiteWidth,
+                                            juce::PathStrokeType::curved,
+                                            juce::PathStrokeType::rounded));
+}
+} // namespace
+
+juce::Image makeToolCursorImage(GuiIcon icon, int size)
+{
+    size = juce::jmax(16, size);
+    juce::Image image(juce::Image::ARGB, size, size, true);
+    juce::Graphics g(image);
+    g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+
+    // The pointer itself: the same arrow the toolbar uses for Main, with a
+    // dark halo so it reads over the bright waveform.
+    auto arrow = arrowCursorPath();
+    const float arrowScale = static_cast<float>(size) * 0.74f;
+    arrow.applyTransform(juce::AffineTransform::scale(arrowScale)
+                             .translated(1.0f, 1.0f));
+    g.setColour(juce::Colour(0xE6000000));
+    g.strokePath(arrow, juce::PathStrokeType(static_cast<float>(size) * 0.10f,
+                                             juce::PathStrokeType::curved,
+                                             juce::PathStrokeType::rounded));
+    g.setColour(juce::Colours::white);
+    g.fillPath(arrow);
+
+    // Tool badge: the exact vector glyph the top bar and the floating card
+    // draw, so the cursor and the active tool can never disagree.
+    const float badge = static_cast<float>(size) * 0.50f;
+    const juce::Rectangle<float> box(
+        static_cast<float>(size) - badge - 1.0f,
+        static_cast<float>(size) - badge - 1.0f, badge, badge);
+    g.setColour(juce::Colour(0xF0181B20));
+    g.fillRoundedRectangle(box, badge * 0.24f);
+    g.setColour(juce::Colours::white.withAlpha(0.55f));
+    g.drawRoundedRectangle(box.reduced(0.5f), badge * 0.24f, 1.0f);
+    drawGuiIcon(g, icon, box.reduced(badge * 0.16f), juce::Colours::white,
+                juce::jmax(1.2f, static_cast<float>(size) * 0.05f));
+    return image;
+}
+
+juce::Image makeStretchCursorImage(int size)
+{
+    size = juce::jmax(16, size);
+    juce::Image image(juce::Image::ARGB, size, size, true);
+    juce::Graphics g(image);
+    g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+
+    const float s = static_cast<float>(size);
+    const float y = s * 0.5f;
+    const float lx = s * 0.16f;
+    const float rx = s * 0.84f;
+    juce::Path glyph;
+    const auto line = [&glyph](float x1, float y1, float x2, float y2) {
+        glyph.startNewSubPath(x1, y1);
+        glyph.lineTo(x2, y2);
+    };
+    // Two note borders and the horizontal double arrow between them.
+    line(lx, s * 0.22f, lx, s * 0.78f);
+    line(rx, s * 0.22f, rx, s * 0.78f);
+    line(lx, y, rx, y);
+    line(lx, y, lx + s * 0.13f, y - s * 0.10f);
+    line(lx, y, lx + s * 0.13f, y + s * 0.10f);
+    line(rx, y, rx - s * 0.13f, y - s * 0.10f);
+    line(rx, y, rx - s * 0.13f, y + s * 0.10f);
+    strokeOutlined(g, glyph, s, juce::jmax(1.3f, s * 0.045f));
+    return image;
+}
+
+juce::Image makeTransitionCursorImage(int size)
+{
+    size = juce::jmax(16, size);
+    juce::Image image(juce::Image::ARGB, size, size, true);
+    juce::Graphics g(image);
+    g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+
+    const float s = static_cast<float>(size);
+    const float x = s * 0.42f;
+    juce::Path glyph;
+    const auto line = [&glyph](float x1, float y1, float x2, float y2) {
+        glyph.startNewSubPath(x1, y1);
+        glyph.lineTo(x2, y2);
+    };
+    // Vertical arrow: up grows the transition.
+    line(x, s * 0.12f, x, s * 0.88f);
+    line(x, s * 0.12f, x - s * 0.10f, s * 0.24f);
+    line(x, s * 0.12f, x + s * 0.10f, s * 0.24f);
+    line(x, s * 0.88f, x - s * 0.10f, s * 0.76f);
+    line(x, s * 0.88f, x + s * 0.10f, s * 0.76f);
+    // The Bezier it edits.
+    glyph.startNewSubPath(s * 0.62f, s * 0.74f);
+    glyph.cubicTo(s * 0.72f, s * 0.74f, s * 0.72f, s * 0.26f, s * 0.90f,
+                  s * 0.26f);
+    strokeOutlined(g, glyph, s, juce::jmax(1.3f, s * 0.045f));
+    return image;
+}

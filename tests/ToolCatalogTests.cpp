@@ -632,6 +632,44 @@ void viewToolsDoNotEdit() {
   std::printf("mano/lupa: vista si, notas/seleccion/historial no\n");
 }
 
+void saveCursorImage(const juce::Image &image, const juce::String &name) {
+  auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                 .getChildFile("opencode")
+                 .getChildFile("v039");
+  dir.createDirectory();
+  // 4x so the 32 px figures are readable in the review.
+  const auto big = image.rescaled(128, 128, juce::Graphics::highResamplingQuality);
+  auto file = dir.getChildFile(name);
+  file.deleteFile();
+  juce::FileOutputStream stream(file);
+  if (stream.openedOk())
+    juce::PNGImageFormat().writeImageToStream(big, stream);
+}
+
+void everyToolHasItsOwnCursorImage() {
+  // 0.3.9: the piano-roll cursor of each catalog tool is drawn from the same
+  // vector icon as the toolbar; the two contextual gestures have their own.
+  for (const auto &group : editorToolGroups()) {
+    for (int i = 0; i < juce::jmax(1, group.submenuCount); ++i) {
+      const EditorTool tool = i == 0 ? group.tool : group.submenu[static_cast<size_t>(i)];
+      const auto image = makeToolCursorImage(iconForTool(tool));
+      CHECK(image.isValid());
+      CHECK(image.getWidth() == 32 && image.getHeight() == 32);
+      saveCursorImage(image, "cursor-" + juce::String(static_cast<int>(tool)) +
+                                 "-" + juce::String(toolLabelKey(tool)) + ".png");
+    }
+  }
+  const auto stretch = makeStretchCursorImage();
+  CHECK(stretch.isValid());
+  CHECK(stretch.getWidth() == 32 && stretch.getHeight() == 32);
+  saveCursorImage(stretch, "cursor-stretch.png");
+  const auto transition = makeTransitionCursorImage();
+  CHECK(transition.isValid());
+  CHECK(transition.getWidth() == 32 && transition.getHeight() == 32);
+  saveCursorImage(transition, "cursor-transition.png");
+  std::printf("cursores: un icono propio por herramienta y dos gestos\n");
+}
+
 } // namespace
 
 int main() {
@@ -642,6 +680,7 @@ int main() {
   floatingCardDispatch();
   floatingPillMatchesTopBar();
   viewToolsDoNotEdit();
+  everyToolHasItsOwnCursorImage();
   std::printf("ToolCatalogTests passed\n");
   return 0;
 }

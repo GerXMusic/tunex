@@ -474,7 +474,7 @@ PianoRollComponent::getFormantHandleBounds(const Note &note) const
   // fraction of the body. Its centre is the grab point and sits at the real
   // formant row: 0 st = body centre, each semitone = one piano-roll row.
   // Paint, hover cursor and drag start all use this same rectangle.
-  constexpr float kHandleHeight = 8.0f;
+  constexpr float kHandleHeight = 16.0f;
   const float bodyTop = midiToY(note.getAdjustedMidiNote());
   const float centreY = bodyTop + pixelsPerSemitone * 0.5f;
   const float x = static_cast<float>(

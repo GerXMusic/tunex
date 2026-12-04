@@ -444,17 +444,46 @@ bool PianoRollComponent::handleSmartControlClick(float worldX, float worldY,
   return true;
 }
 
+juce::MouseCursor PianoRollComponent::canvasCursorForCurrentTool() const
+{
+  // 0.3.9: the active tool shows its own toolbar icon on the canvas. Main is
+  // the plain arrow (the same figure the toolbar uses for it).
+  if (currentEditorTool == EditorTool::Main)
+    return juce::MouseCursor::NormalCursor;
+  const int index = static_cast<int>(currentEditorTool);
+  if (index >= 0 && index < kEditorToolCount)
+    return toolMouseCursors[static_cast<size_t>(index)];
+  return juce::MouseCursor::NormalCursor;
+}
+
+bool PianoRollComponent::pointerTimingStretchHoverAt(float worldX,
+                                                     float worldY) const
+{
+  return currentEditorTool == EditorTool::Main &&
+         editMode == EditMode::Select && timingHandler_ != nullptr &&
+         timingHandler_->isStretchAt(worldX, worldY);
+}
+
+bool PianoRollComponent::beginPointerTimingStretchAt(float worldX,
+                                                     float worldY)
+{
+  return currentEditorTool == EditorTool::Main &&
+         editMode == EditMode::Select && timingHandler_ != nullptr &&
+         timingHandler_->beginStretchAt(worldX, worldY);
+}
+
 void PianoRollComponent::updateMouseCursorForEditMode()
 {
-  // 0.3.0 (V2): the view tools own the cursor.
+  // 0.3.9: the tool cursor is the default. Contextual hits (split, merge,
+  // stretch, transition, zoom) override it where they apply.
   if (currentEditorTool == EditorTool::Pan)
   {
-    setMouseCursor(juce::MouseCursor::DraggingHandCursor);
+    setMouseCursor(canvasCursorForCurrentTool());
     return;
   }
   if (currentEditorTool == EditorTool::Zoom)
   {
-    setMouseCursor(juce::MouseCursor::CrosshairCursor);
+    setMouseCursor(canvasCursorForCurrentTool());
     return;
   }
   if (currentEditorTool == EditorTool::Formant ||
@@ -462,12 +491,12 @@ void PianoRollComponent::updateMouseCursorForEditMode()
       currentEditorTool == EditorTool::PitchModulation ||
       currentEditorTool == EditorTool::PitchTilt)
   {
-    setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+    setMouseCursor(canvasCursorForCurrentTool());
     return;
   }
   if (editMode == EditMode::Split)
   {
-    setMouseCursor(juce::MouseCursor::NormalCursor);
+    setMouseCursor(canvasCursorForCurrentTool());
   }
   else if (editMode == EditMode::PitchDrawing)
   {
@@ -484,15 +513,15 @@ void PianoRollComponent::updateMouseCursorForEditMode()
                          ? juce::MouseCursor::DraggingHandCursor
                          : juce::MouseCursor::CrosshairCursor);
     else
-      setMouseCursor(juce::MouseCursor::NormalCursor);
+      setMouseCursor(canvasCursorForCurrentTool());
   }
   else if (editMode == EditMode::Timing)
   {
-    setMouseCursor(juce::MouseCursor::NormalCursor);
+    setMouseCursor(canvasCursorForCurrentTool());
   }
   else
   {
-    setMouseCursor(juce::MouseCursor::NormalCursor);
+    setMouseCursor(canvasCursorForCurrentTool());
   }
 }
 

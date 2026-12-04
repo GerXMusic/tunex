@@ -169,6 +169,13 @@ public:
   void endTransitionJoinGesture();
   bool isTransitionJoinDragActive() const { return transitionJoinDragActive; }
   int getHoveredTransitionJoin() const { return hoveredTransitionJoinIndex; }
+  // 0.3.9: the canvas cursor follows the active tool's toolbar icon. These are
+  // public because the interaction handlers ask for them too.
+  juce::MouseCursor canvasCursorForCurrentTool() const;
+  const juce::MouseCursor &stretchCursor() const { return stretchMouseCursor; }
+  // 0.3.9: the pointer (Main) tool grabs a note border to stretch, like Time.
+  bool beginPointerTimingStretchAt(float worldX, float worldY);
+  bool pointerTimingStretchHoverAt(float worldX, float worldY) const;
 
   // Glue a selected note with its contiguous neighbour (VariAudio
   // smart-control glue, moved from the note overlay to the inspector). It
@@ -954,6 +961,11 @@ private:
   juce::MouseCursor splitMouseCursor;
   juce::MouseCursor mergeMouseCursor;
   juce::MouseCursor zoomMouseCursor;
+  // 0.3.9: one cursor per catalog tool, drawn from the same vector icons as the
+  // toolbar, plus the two contextual gestures of the piano roll.
+  std::array<juce::MouseCursor, kEditorToolCount> toolMouseCursors;
+  juce::MouseCursor stretchMouseCursor;
+  juce::MouseCursor transitionMouseCursor;
 
   // View settings
   bool &showDeltaPitch = viewState.showDeltaPitch;
@@ -1049,7 +1061,7 @@ private:
   int transitionJoinIndex = -1;
   bool transitionJoinDragActive = false;
   float transitionDragStartY = 0.0f;
-  float transitionDragBaseMs = 0.0f;
+  float transitionDragBasePercent = 0.0f;
   MainViewRegionPreviewList regionPreviews;
   bool trackViewMode = false;
   double regionPreviewsEndSeconds = 0.0;

@@ -98,6 +98,15 @@ bool SelectHandler::mouseDown(const juce::MouseEvent &e, float worldX,
     return true;
   }
 
+  // 0.3.9: with the Main tool, a note's lateral border grabs the timing
+  // boundary (both notes on a shared bar). The split strip keeps priority
+  // because there a single click does not edit and a double click splits or
+  // merges.
+  if (!selectionModifier && !e.mods.isAltDown() &&
+      !(note != nullptr && owner_.isNoteTopZone(*note, worldY)) &&
+      owner_.beginPointerTimingStretchAt(worldX, worldY))
+    return true;
+
   if (note && (e.mods.isCommandDown() || e.mods.isCtrlDown()))
   {
     // Cmd-click toggles the segment in the selection without dragging.

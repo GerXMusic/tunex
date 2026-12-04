@@ -100,6 +100,22 @@ void PianoRollComponent::mouseDrag(const juce::MouseEvent &e)
     updateTransitionJoinGestureAt(worldY);
     return;
   }
+  // 0.3.9: a stretch started from the Main tool's note border keeps using the
+  // Timing drag even though the canvas stays in Select mode.
+  if (editMode == EditMode::Select && timingHandler_ &&
+      timingHandler_->isActive())
+  {
+    const float adjustedX =
+        e.x - pianoKeysWidth + static_cast<float>(scrollX);
+    const float adjustedY =
+        e.y - headerHeight + static_cast<float>(scrollY);
+    if (timingHandler_->mouseDrag(e, adjustedX, adjustedY))
+    {
+      updatePreviewButtonBounds();
+      repaint();
+      return;
+    }
+  }
   if (middlePanActive)
   {
     const auto delta = e.position - middlePanLastPosition;
@@ -214,6 +230,22 @@ void PianoRollComponent::mouseUp(const juce::MouseEvent &e)
   {
     endTransitionJoinGesture();
     return;
+  }
+
+  // 0.3.9: close a stretch that started from the Main tool's note border.
+  if (editMode == EditMode::Select && timingHandler_ &&
+      timingHandler_->isActive())
+  {
+    const float adjustedX =
+        e.x - pianoKeysWidth + static_cast<float>(scrollX);
+    const float adjustedY =
+        e.y - headerHeight + static_cast<float>(scrollY);
+    if (timingHandler_->mouseUp(e, adjustedX, adjustedY))
+    {
+      updatePreviewButtonBounds();
+      repaint();
+      return;
+    }
   }
 
   if (middlePanActive)
@@ -381,22 +413,27 @@ void PianoRollComponent::mouseMove(const juce::MouseEvent &e)
   }
   else if (editMode == EditMode::Select)
   {
-    // Melodyne: sobre la franja superior de la nota el cursor anuncia el corte.
+    // 0.3.9: the Main tool owns the two contextual gestures of the note:
+    // stretch on a lateral border (shared bar included) and split on the top
+    // strip. Every other tool shows its own toolbar icon.
     const Note *noteUnderPointer =
         (isCanvasPoint(e) && e.y >= headerHeight)
             ? findNoteAt(adjustedX, adjustedY)
             : nullptr;
-    // V3 (0.3.7): the formant strip is the only target; the vertical cursor
-    // follows the same rectangle used to paint and to start the drag, even
-    // when the strip is completely outside the body.
-    if (isCanvasPoint(e) && currentEditorTool == EditorTool::Formant &&
-        findFormantHandleNoteAt(adjustedX, adjustedY) != nullptr)
-      setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
-    else if (noteUnderPointer != nullptr &&
-             isNoteTopZone(*noteUnderPointer, adjustedY))
-      setMouseCursor(splitMouseCursor);
-    else
+    if (!isCanvasPoint(e))
       setMouseCursor(juce::MouseCursor::NormalCursor);
+    else if (currentEditorTool == EditorTool::Main)
+    {
+      if (noteUnderPointer != nullptr &&
+          isNoteTopZone(*noteUnderPointer, adjustedY))
+        setMouseCursor(splitMouseCursor);
+      else if (pointerTimingStretchHoverAt(adjustedX, adjustedY))
+        setMouseCursor(stretchMouseCursor);
+      else
+        setMouseCursor(juce::MouseCursor::NormalCursor);
+    }
+    else
+      setMouseCursor(canvasCursorForCurrentTool());
   }
   else if (editMode == EditMode::Split)
   {
@@ -411,7 +448,7 @@ void PianoRollComponent::mouseMove(const juce::MouseEvent &e)
       setMouseCursor(hoveringMergeBoundary
                          ? mergeMouseCursor
                          : (hoveringNote ? splitMouseCursor
-                                         : juce::MouseCursor::NormalCursor));
+                                         : canvasCursorForCurrentTool()));
     }
   }
   else if (editMode == EditMode::PitchDrawing)
@@ -423,7 +460,7 @@ void PianoRollComponent::mouseMove(const juce::MouseEvent &e)
     else
       setMouseCursor(pitchDrawingHandler_->isPointerOverPitchRegion()
                          ? juce::MouseCursor::CrosshairCursor
-                         : juce::MouseCursor::NormalCursor);
+                         : canvasCursorForCurrentTool());
   }
   else if (editMode == EditMode::Timing)
   {

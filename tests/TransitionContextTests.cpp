@@ -147,8 +147,9 @@ void dragAndSliderShareTheValue() {
   auto p0 = f.joinPoint(0);
   CHECK(f.roll.beginTransitionJoinGestureAt(p0.x, p0.y));
   CHECK(f.roll.isTransitionJoinDragActive());
-  f.roll.updateTransitionJoinGestureAt(p0.y - 80.0f); // 80 px arriba = 80 ms
-  CHECK(f.note(0).getTransitionOutMs() == 80);
+  // 0.3.9: 80 px arriba = 80 % = 280 ms (100 % = 350 ms).
+  f.roll.updateTransitionJoinGestureAt(p0.y - 80.0f);
+  CHECK(f.note(0).getTransitionOutMs() == 280);
   const auto inspectorAfterDrag =
       f.roll.getInspectorValue(PianoRollComponent::InspectorParam::Transition);
   CHECK(inspectorAfterDrag.has_value() && near(*inspectorAfterDrag, 80.0f));
@@ -159,7 +160,7 @@ void dragAndSliderShareTheValue() {
   f.history.undo();
   CHECK(f.note(0).getTransitionOutMs() == 0);
   f.history.redo();
-  CHECK(f.note(0).getTransitionOutMs() == 80);
+  CHECK(f.note(0).getTransitionOutMs() == 280);
 
   // Union vecina intacta.
   CHECK(f.note(1).getTransitionOutMs() == 0);
@@ -167,13 +168,13 @@ void dragAndSliderShareTheValue() {
   // El deslizador escribe el mismo valor, y el gesto parte de el.
   f.note(0).setSelected(true);
   f.roll.beginInspectorEdit(PianoRollComponent::InspectorParam::Transition);
-  f.roll.setInspectorEditValue(120.0f);
+  f.roll.setInspectorEditValue(40.0f); // 40 % = 140 ms
   f.roll.endInspectorEdit();
-  CHECK(f.note(0).getTransitionOutMs() == 120);
+  CHECK(f.note(0).getTransitionOutMs() == 140);
   p0 = f.joinPoint(0);
   f.roll.beginTransitionJoinGestureAt(p0.x, p0.y);
-  f.roll.updateTransitionJoinGestureAt(p0.y - 30.0f);
-  CHECK(f.note(0).getTransitionOutMs() == 150);
+  f.roll.updateTransitionJoinGestureAt(p0.y - 30.0f); // 40 + 30 = 70 %
+  CHECK(f.note(0).getTransitionOutMs() == 245);
   f.roll.endTransitionJoinGesture();
   CHECK(f.note(1).getTransitionOutMs() == 0);
 
@@ -184,9 +185,9 @@ void editUsesNewMixAndClearingDropsIt() {
   Fixture f;
   f.note(0).setSelected(true);
   f.roll.beginInspectorEdit(PianoRollComponent::InspectorParam::Transition);
-  f.roll.setInspectorEditValue(80.0f);
+  f.roll.setInspectorEditValue(80.0f); // 80 % = 280 ms
   f.roll.endInspectorEdit();
-  CHECK(f.note(0).getTransitionOutMs() == 80);
+  CHECK(f.note(0).getTransitionOutMs() == 280);
   CHECK(near(f.note(0).getTransitionMix(), Note::kNewTransitionBlendShare));
   CHECK(near(f.note(0).getTransitionMix(), 0.65f));
 
@@ -197,7 +198,7 @@ void editUsesNewMixAndClearingDropsIt() {
   CHECK(f.note(0).getTransitionMix() == 0.0f);
 
   f.history.undo();
-  CHECK(f.note(0).getTransitionOutMs() == 80);
+  CHECK(f.note(0).getTransitionOutMs() == 280);
   CHECK(near(f.note(0).getTransitionMix(), 0.65f));
   f.history.redo();
   CHECK(f.note(0).getTransitionOutMs() == 0);
@@ -237,9 +238,9 @@ void singleJoinWithMultiSelectionAndRegions() {
   f.note(2).setSelected(true);
   const auto p0 = f.joinPoint(0);
   CHECK(f.roll.beginTransitionJoinGestureAt(p0.x, p0.y));
-  f.roll.updateTransitionJoinGestureAt(p0.y - 50.0f);
+  f.roll.updateTransitionJoinGestureAt(p0.y - 50.0f); // 50 % = 175 ms
   f.roll.endTransitionJoinGesture();
-  CHECK(f.note(0).getTransitionOutMs() == 50);
+  CHECK(f.note(0).getTransitionOutMs() == 175);
   CHECK(f.note(1).getTransitionOutMs() == 0);
   CHECK(f.note(2).getTransitionOutMs() == 0);
 
@@ -414,7 +415,8 @@ void transitionCapIsSingleAndSurvives() {
   CHECK(f.note(0).getTransitionOutMs() == kCap);
   const auto inspector =
       f.roll.getInspectorValue(PianoRollComponent::InspectorParam::Transition);
-  CHECK(inspector.has_value() && near(*inspector, static_cast<float>(kCap)));
+  // 0.3.9: the inspector exposes the 0..100 % control; 100 % is the 350 ms cap.
+  CHECK(inspector.has_value() && near(*inspector, 100.0f));
   CHECK(f.history.undo());
   CHECK(f.note(0).getTransitionOutMs() == 0);
   CHECK(f.history.redo());
@@ -442,6 +444,12 @@ void transitionCapIsSingleAndSurvives() {
   const float width350 = f.roll.getTransitionJoinPathForTest(0)
                              .getBounds().getWidth();
   CHECK(width350 > width250 + 10.0f);
+  // 0.3.9: 90 % still grows; the cap is reached at 100 %, not before.
+  f.note(0).setTransitionOutMs(315);
+  const float width315 = f.roll.getTransitionJoinPathForTest(0)
+                             .getBounds().getWidth();
+  CHECK(width315 > width250 + 5.0f);
+  CHECK(width315 < width350 - 5.0f);
   f.note(0).setTransitionOutMs(999);
   CHECK(f.note(0).getTransitionOutMs() == kCap);
   CHECK(near(f.roll.getTransitionJoinPathForTest(0).getBounds().getWidth(),
@@ -465,7 +473,7 @@ void transitionVisualEvidence() {
     f.note(0).setSelected(true);
     f.roll.setScrollY(f.joinPoint(0).y - 200.0f);
     f.roll.resized();
-    for (int ms : {0, 80, 160}) {
+    for (int ms : {0, 80, 160, 350}) {
       f.note(0).setTransitionOutMs(ms);
       saveRollSnapshot(
           f.roll, juce::String("transition-") +

@@ -116,7 +116,7 @@ int TimingHandler::findBoundary(float worldX, float,
   return best;
 }
 
-int TimingHandler::resolveBoundaryIndex(
+int TimingHandler::resolveNoteBorderAt(
     float worldX, float worldY, const std::vector<Boundary>& boundaries,
     bool& stretch, Note*& stretchNote, bool& movesEnd) const
 {
@@ -135,9 +135,10 @@ int TimingHandler::resolveBoundaryIndex(
     return -1;
   };
 
-  // 1. A lateral border of the note under the pointer wins, even when it
-  // coincides with a shared bar. Equal distances prefer the start side, so at
-  // the exact bar hover and press both resolve to the right note's start.
+  // A lateral border of the note under the pointer. Equal distances prefer the
+  // start side, so at the exact bar hover and press both resolve to the right
+  // note's start. 0.3.9: the returned boundary carries both sides on a shared
+  // bar, so the drag moves the two notes.
   float bestDistance = kBorderZone + 1.0f;
   for (auto &note : owner_.project->getNotes())
   {
@@ -153,8 +154,6 @@ int TimingHandler::resolveBoundaryIndex(
         worldY < noteY || worldY > noteY + owner_.pixelsPerSemitone)
       continue;
     const float startDistance = std::abs(worldX - startX);
-    // A tie (the exact shared bar, within float noise) prefers the start of
-    // the note on the right, which is the note under the pointer.
     if (startDistance <= kBorderZone &&
         startDistance <= bestDistance + kEdgeTolerance)
     {
@@ -171,15 +170,33 @@ int TimingHandler::resolveBoundaryIndex(
       movesEnd = true;
     }
   }
-  if (stretchNote != nullptr)
-  {
-    stretch = true;
-    const float frame = movesEnd
-                            ? static_cast<float>(stretchNote->getVisualEndFrame())
-                            : static_cast<float>(
-                                  stretchNote->getVisualStartFrame());
-    return boundaryIndexFor(frame);
-  }
+  if (stretchNote == nullptr)
+    return -1;
+
+  stretch = true;
+  const float frame = movesEnd
+                          ? static_cast<float>(stretchNote->getVisualEndFrame())
+                          : static_cast<float>(
+                                stretchNote->getVisualStartFrame());
+  return boundaryIndexFor(frame);
+}
+
+int TimingHandler::resolveBoundaryIndex(
+    float worldX, float worldY, const std::vector<Boundary>& boundaries,
+    bool& stretch, Note*& stretchNote, bool& movesEnd) const
+{
+  stretch = false;
+  stretchNote = nullptr;
+  movesEnd = false;
+  if (owner_.project == nullptr)
+    return -1;
+
+  // 1. A lateral border of the note under the pointer wins, even when it
+  // coincides with a shared bar.
+  const int border = resolveNoteBorderAt(worldX, worldY, boundaries, stretch,
+                                         stretchNote, movesEnd);
+  if (border >= 0)
+    return border;
 
   // 2. Away from a note border the frontier gesture keeps its behaviour.
   const int edge = findBoundary(worldX, worldY, boundaries);
@@ -187,6 +204,12 @@ int TimingHandler::resolveBoundaryIndex(
     return edge;
 
   // 3. Inside the note, the nearest edge still stretches (legacy V6).
+  const auto boundaryIndexFor = [&boundaries](float frame) {
+    for (size_t i = 0; i < boundaries.size(); ++i)
+      if (std::abs(boundaries[i].frame - frame) < 0.5f)
+        return static_cast<int>(i);
+    return -1;
+  };
   Note *under = nullptr;
   for (auto &note : owner_.project->getNotes())
   {
@@ -487,27 +510,61 @@ bool TimingHandler::mouseDown(const juce::MouseEvent& e, float worldX,
   addSelected(activeBoundary);
   if (stretchGesture)
   {
-    // V6 (0.3.7): stretching moves ONLY the grabbed note's edge; the opposite
-    // end (and the neighbour sharing the bar) stays where it is. The synthetic
-    // one-sided boundary also drives the preview, the limits and the undo.
-    Boundary oneSided = activeBoundary;
-    oneSided.restCompanion = nullptr;
-    if (stretchMovesEnd)
-    {
-      oneSided.left = stretchNote;
-      oneSided.right = nullptr;
-    }
-    else
-    {
-      oneSided.left = nullptr;
-      oneSided.right = stretchNote;
-    }
-    dragBoundaries = {oneSided};
+    // 0.3.9: a shared bar always moves BOTH adjacent notes. The resolved
+    // boundary already carries its left and right side; an outer edge or a
+    // gap has only one side and therefore only moves that side. This removes
+    // the V6 asymmetry where grabbing the bar from the right moved only the
+    // right note's start.
+    dragBoundaries = {activeBoundary};
   }
   else
   {
     dragBoundaries = resolveSelection(boundaries);
   }
+  before = captureAffected(dragBoundaries);
+  const auto deltaRange = getGroupDeltaRange(dragBoundaries);
+  minimumDelta = deltaRange.first;
+  maximumDelta = deltaRange.second;
+  dragStartFrame = worldX / std::max(1.0f, owner_.pixelsPerSecond) *
+                   SAMPLE_RATE / static_cast<float>(HOP_SIZE);
+  previewDelta = 0.0f;
+  dragging = true;
+  owner_.repaint();
+  return true;
+}
+
+bool TimingHandler::isStretchAt(float worldX, float worldY) const
+{
+  if (owner_.project == nullptr)
+    return false;
+  const auto boundaries = buildBoundaries();
+  bool stretchHit = false;
+  Note *stretchNote = nullptr;
+  bool stretchMovesEnd = false;
+  const int index = resolveNoteBorderAt(worldX, worldY, boundaries, stretchHit,
+                                        stretchNote, stretchMovesEnd);
+  return index >= 0 && stretchHit && stretchNote != nullptr;
+}
+
+bool TimingHandler::beginStretchAt(float worldX, float worldY)
+{
+  if (owner_.project == nullptr || dragging || selecting)
+    return false;
+  const auto boundaries = buildBoundaries();
+  bool stretchHit = false;
+  Note *stretchNote = nullptr;
+  bool stretchMovesEnd = false;
+  const int index = resolveNoteBorderAt(worldX, worldY, boundaries, stretchHit,
+                                        stretchNote, stretchMovesEnd);
+  if (index < 0 || !stretchHit || stretchNote == nullptr)
+    return false;
+
+  // 0.3.9: the pointer tool reuses the timing drag. The full boundary moves,
+  // so a shared bar stretches both notes and an outer edge only its own side.
+  activeBoundary = boundaries[static_cast<size_t>(index)];
+  selectedBoundaries.clear();
+  addSelected(activeBoundary);
+  dragBoundaries = {activeBoundary};
   before = captureAffected(dragBoundaries);
   const auto deltaRange = getGroupDeltaRange(dragBoundaries);
   minimumDelta = deltaRange.first;
@@ -639,9 +696,8 @@ void TimingHandler::mouseMove(const juce::MouseEvent& e, float worldX,
     hoveredBoundaryFrame = nextHover;
     owner_.repaint();
   }
-  owner_.setMouseCursor(index >= 0
-                            ? juce::MouseCursor::LeftRightResizeCursor
-                            : juce::MouseCursor::NormalCursor);
+  owner_.setMouseCursor(index >= 0 ? owner_.stretchCursor()
+                                   : owner_.canvasCursorForCurrentTool());
 }
 
 void TimingHandler::draw(juce::Graphics& g)

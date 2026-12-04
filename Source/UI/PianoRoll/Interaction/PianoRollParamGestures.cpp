@@ -120,12 +120,8 @@ bool PianoRollComponent::beginParamGestureAt(float worldX, float worldY)
   paramGestureBaseValue = *current;
   paramGestureUsesPixelDrag = true;
 
-  if (currentEditorTool == EditorTool::Formant)
-    setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
-  else if (currentEditorTool == EditorTool::Amplitude)
-    setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
-  else
-    setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+  // 0.3.9: keep the tool's own cursor during the gesture.
+  setMouseCursor(canvasCursorForCurrentTool());
   repaint();
   return true;
 }

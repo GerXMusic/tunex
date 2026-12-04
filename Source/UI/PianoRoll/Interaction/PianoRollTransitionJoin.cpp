@@ -62,20 +62,23 @@ juce::Path PianoRollComponent::transitionJoinPath(const Note &left,
   const float ms =
       juce::jlimit(0.0f, static_cast<float>(Note::kMaxTransitionOutMs),
                    static_cast<float>(left.getTransitionOutMs()));
-  // At 0 ms the connector keeps a visible 16 px grip; longer transitions
-  // extend the Bezier with their effective duration.
-  const float span = juce::jmax(16.0f, ms * pixelsPerSecond / 1000.0f * 2.0f);
-  // V0.3.8: the figure never passes the MIDDLE of either note and the two
-  // endpoints sit on the note bodies, not on the white contour. The duration
-  // still controls the horizontal span up to that midpoint cap.
+  // 0.3.9: the transition is a 0..100 % control where 100 % is 350 ms. The
+  // figure uses the WHOLE available span linearly: 0 % is the grip at the
+  // join, 100 % puts both endpoints exactly on the MIDDLE of their note.
+  // Before, the midpoint cap was reached well below 100 % and the curve
+  // stopped moving while the slider kept going. At 0 ms the connector is the
+  // ring drawn by drawTransitionConnectors() and the hit path still gives it a
+  // grabbable radius.
   const float leftMidX = timeToX(framesToSeconds(
       (left.getStartFrame() + left.getEndFrame()) / 2));
   const float rightMidX = timeToX(framesToSeconds(
       (right.getStartFrame() + right.getEndFrame()) / 2));
-  const float x0 =
-      juce::jlimit(leftMidX, joinX, joinX - span * 0.5f);
-  const float x1 =
-      juce::jlimit(joinX, rightMidX, joinX + span * 0.5f);
+  const float t =
+      juce::jlimit(0.0f, 1.0f, ms / static_cast<float>(Note::kMaxTransitionOutMs));
+  const float leftRoom = juce::jmax(0.0f, joinX - leftMidX);
+  const float rightRoom = juce::jmax(0.0f, rightMidX - joinX);
+  const float x0 = joinX - leftRoom * t;
+  const float x1 = joinX + rightRoom * t;
   const float y0 =
       midiToY(left.getAdjustedMidiNote()) + pixelsPerSemitone * 0.5f;
   const float y1 =
@@ -220,7 +223,7 @@ void PianoRollComponent::setTransitionJoinHover(float worldX, float worldY)
     return;
   hoveredTransitionJoinIndex = next;
   if (next >= 0)
-    setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+    setMouseCursor(transitionMouseCursor);
   else
     updateMouseCursorForEditMode();
   repaint();
@@ -259,9 +262,9 @@ bool PianoRollComponent::beginTransitionJoinGestureAt(float worldX,
   }
   transitionJoinIndex = leftIndex;
   transitionDragStartY = worldY;
-  transitionDragBaseMs = *current;
+  transitionDragBasePercent = *current;
   transitionJoinDragActive = true;
-  setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+  setMouseCursor(transitionMouseCursor);
   repaint();
   return true;
 }
@@ -270,10 +273,10 @@ void PianoRollComponent::updateTransitionJoinGestureAt(float worldY)
 {
   if (!transitionJoinDragActive)
     return;
-  // V0.3.8: vertical drag, up grows the transition, 1 ms per pixel.
+  // 0.3.9: vertical drag over the 0..100 % control, up grows the transition,
+  // 1 % per pixel (100 px = 350 ms).
   const float value = juce::jlimit(
-      0.0f, static_cast<float>(Note::kMaxTransitionOutMs),
-      transitionDragBaseMs + (transitionDragStartY - worldY));
+      0.0f, 100.0f, transitionDragBasePercent + (transitionDragStartY - worldY));
   setInspectorEditValue(value);
   repaint();
 }

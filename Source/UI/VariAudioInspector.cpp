@@ -241,8 +241,9 @@ juce::String VariAudioInspector::formatValue(Param param, double value)
             return value <= -59.9 ? juce::String::fromUTF8("-\xe2\x88\x9e dB")
                                   : (value > 0.0 ? "+" : "") + juce::String(value, 1) + " dB";
         case Param::Transition:
+            // 0.3.9: the control is 0..100 %, 100 % = 350 ms.
             return value <= 0.0 ? juce::String("off")
-                                : juce::String(juce::roundToInt(value)) + " ms";
+                                : juce::String(juce::roundToInt(value)) + " %";
     }
     return {};
 }
@@ -315,10 +316,9 @@ VariAudioInspector::VariAudioInspector()
     rows[2] = std::make_unique<ValueRow>(Param::PitchDrift, 0.0, 100.0, 0.0, 1.0);
     rows[3] = std::make_unique<ValueRow>(Param::Formant, -12.0, 12.0, 0.0, 0.1);
     rows[4] = std::make_unique<ValueRow>(Param::Volume, -24.0, 12.0, 0.0, 0.1);
-    rows[5] = std::make_unique<ValueRow>(Param::Transition, 0.0,
-                                         static_cast<double>(
-                                             Note::kMaxTransitionOutMs),
-                                         0.0, 1.0);
+    // 0.3.9: 0..100 %, 100 % = 350 ms. The model still stores milliseconds.
+    rows[5] = std::make_unique<ValueRow>(Param::Transition, 0.0, 100.0, 0.0,
+                                         1.0);
     // D-308: one general tilt control and the two independent fine layers
     // (left half / right half).
     // D-308: el rango util del inspector es -2..+2 st (rara vez se inclina mas).

@@ -47,3 +47,11 @@ enum class GuiIcon
 void drawGuiIcon(juce::Graphics& g, GuiIcon icon,
                  juce::Rectangle<float> bounds, juce::Colour colour,
                  float strokeWidth = 1.6f);
+
+/** 0.3.9: cursor images for the piano roll. Each tool cursor is the standard
+ *  arrow plus a badge with the same vector icon the toolbar draws, so the
+ *  pointer and the toolbar can never drift apart. The stretch and transition
+ *  cursors are the two contextual gestures (note borders and Bezier joins). */
+juce::Image makeToolCursorImage(GuiIcon icon, int size = 32);
+juce::Image makeStretchCursorImage(int size = 32);
+juce::Image makeTransitionCursorImage(int size = 32);

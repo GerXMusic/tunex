@@ -247,9 +247,13 @@ std::optional<float> PianoRollComponent::inspectorValueForTarget(
       // D-225: Transition requires a selection. With nothing selected the
       // slider shows no value (and is disabled); it never falls back to "all
       // segments" like the other sliders.
+      // 0.3.9: the control is 0..100 %, 100 % = kMaxTransitionOutMs (350 ms).
       if (!note.isSelected())
         return std::nullopt;
-      return static_cast<float>(note.getTransitionOutMs());
+      return juce::jlimit(
+          0.0f, 100.0f,
+          static_cast<float>(note.getTransitionOutMs()) * 100.0f /
+              static_cast<float>(Note::kMaxTransitionOutMs));
     case InspectorParam::TiltLeft:
       return note.getTiltFineLeft();
     case InspectorParam::TiltRight:
@@ -427,14 +431,18 @@ void PianoRollComponent::setInspectorEditValue(float value)
         note->setVolumeDb(value);
         break;
       case InspectorParam::Transition:
-        note->setTransitionOutMs(juce::roundToInt(value));
+      {
+        // 0.3.9: the UI value is a percentage; the model keeps milliseconds.
+        const int ms = juce::roundToInt(
+            juce::jlimit(0.0f, 100.0f, value) * 0.01f *
+            static_cast<float>(Note::kMaxTransitionOutMs));
+        note->setTransitionOutMs(ms);
         // 0.3.0 (V5): a transition edited now uses the more marked share;
         // clearing it drops back to the legacy law. Projects that were only
         // opened keep mix 0 and therefore their exact old sound.
-        note->setTransitionMix(value > 0.0f
-                                   ? Note::kNewTransitionBlendShare
-                                   : 0.0f);
+        note->setTransitionMix(ms > 0 ? Note::kNewTransitionBlendShare : 0.0f);
         break;
+      }
       case InspectorParam::TiltLeft:
         // D-308: each control writes only its own layer. The left fine moves
         // the edge->centre half; the right half is untouched.

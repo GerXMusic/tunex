@@ -6,12 +6,14 @@
 //
 // Criterio escrito antes de medir:
 //   1. Con la herramienta Tiempo, el borde lateral de la nota (6 px) estira
-//      ese extremo, con el opuesto fijo, incluso si coincide con una barra
-//      compartida. Dentro de la nota sigue valiendo el extremo mas cercano.
-//   2. Hover y pulsacion resuelven la misma nota y el mismo lado.
-//   3. El gesto de frontera de D-242 se conserva donde el puntero no agarra el
+//      ese extremo; si el borde es una barra compartida, estiran las DOS notas
+//      (0.3.9, simetrico en ambos sentidos). Dentro de la nota sigue valiendo
+//      el extremo mas cercano.
+//   2. Hover y pulsacion resuelven el mismo borde y el mismo lado.
+//   3. La herramienta de mouse (Main) agarra el mismo borde y estira igual.
+//   4. El gesto de frontera de D-242 se conserva donde el puntero no agarra el
 //      borde de una nota.
-//   4. Un arrastre = un paso de undo.
+//   5. Un arrastre = un paso de undo.
 
 #include "../Source/Models/Project.h"
 #include "../Source/UI/PianoRollComponent.h"
@@ -152,7 +154,7 @@ void dragInsideLeftHalfStretchesTheStart() {
   std::printf("stretch izquierda: inicio se mueve, fin intacto\n");
 }
 
-void borderAtSharedBarStretchesOnlyTheGrabbedNote() {
+void sharedBarMovesBothNotes() {
   Fixture f;
   f.project.addNote(makeNote(300, 500, 60.0f));
   auto &left = f.project.getNotes()[0];
@@ -161,7 +163,8 @@ void borderAtSharedBarStretchesOnlyTheGrabbedNote() {
   const int rightStartBefore = right.getStartFrame();
   const int startBefore = left.getStartFrame();
 
-  // 2 px inside the left note's end: the shared bar is at 300.
+  // 2 px inside the left note's end: the shared bar is at 300. 0.3.9: the
+  // shared bar is ONE boundary, so both adjacent notes move with it.
   const float pressX = f.xOfFrameApp(endBefore) - 2.0f;
   const juce::Point<float> press(f.screenX(pressX), f.screenY());
   f.roll.mouseMove(makeEvent(f.roll, press, false));
@@ -172,14 +175,15 @@ void borderAtSharedBarStretchesOnlyTheGrabbedNote() {
 
   const int expected = f.framesForPixels(40.0f);
   CHECK(std::abs(left.getEndFrame() - (endBefore - expected)) <= 6);
+  CHECK(std::abs(right.getStartFrame() - (rightStartBefore - expected)) <= 6);
   CHECK(left.getStartFrame() == startBefore);
-  CHECK(right.getStartFrame() == rightStartBefore); // vecina fija
+  CHECK(left.getEndFrame() == right.getStartFrame()); // siguen pegadas
   CHECK(f.history.canUndo());
   f.history.undo();
   CHECK(left.getEndFrame() == endBefore);
   CHECK(right.getStartFrame() == rightStartBefore);
 
-  // Exact bar: resolves to the right note's start (same hover and press).
+  // Exact bar: the same shared boundary, both notes move the other way too.
   const juce::Point<float> bar(f.screenX(f.xOfFrameApp(endBefore)),
                                f.screenY());
   f.roll.mouseMove(makeEvent(f.roll, bar, false));
@@ -187,13 +191,53 @@ void borderAtSharedBarStretchesOnlyTheGrabbedNote() {
   f.roll.mouseDown(makeEvent(f.roll, bar, false));
   f.roll.mouseDrag(makeEvent(f.roll, bar.translated(40.0f, 0.0f), true));
   f.roll.mouseUp(makeEvent(f.roll, bar.translated(40.0f, 0.0f), true));
-  CHECK(left.getEndFrame() == endBefore); // la izquierda no se mueve
-  CHECK(right.getStartFrame() == rightStartBefore + expected);
+  CHECK(std::abs(left.getEndFrame() - (endBefore + expected)) <= 6);
+  CHECK(std::abs(right.getStartFrame() - (rightStartBefore + expected)) <= 6);
+  CHECK(left.getEndFrame() == right.getStartFrame());
   f.history.undo();
+  CHECK(left.getEndFrame() == endBefore);
   CHECK(right.getStartFrame() == rightStartBefore);
 
-  std::printf("stretch: barra compartida, borde 2 px y barra exacta, vecina "
-              "fija\n");
+  std::printf("stretch: barra compartida mueve las dos notas, borde 2 px y "
+              "barra exacta\n");
+}
+
+void pointerToolBorderStretchesBothNotes() {
+  Fixture f;
+  f.project.addNote(makeNote(300, 500, 60.0f));
+  // The Main (pointer) tool keeps Select mode but now owns the border gesture.
+  f.roll.setEditMode(EditMode::Select);
+  f.roll.setCurrentEditorTool(EditorTool::Main);
+  auto &left = f.project.getNotes()[0];
+  auto &right = f.project.getNotes()[1];
+  const int endBefore = left.getEndFrame();
+  const int rightStartBefore = right.getStartFrame();
+
+  const float pressX = f.xOfFrameApp(endBefore) - 2.0f;
+  // screenY() is the top zone edge (body top + 4); +2 px puts the pointer in
+  // the body but outside the split strip.
+  const juce::Point<float> press(f.screenX(pressX), f.screenY() + 2.0f);
+  f.roll.mouseMove(makeEvent(f.roll, press, false));
+  const float worldX = press.x - static_cast<float>(PianoRollComponent::pianoKeysWidth) +
+                       static_cast<float>(f.roll.getScrollX());
+  const float worldY = press.y - static_cast<float>(PianoRollComponent::headerHeight) +
+                       static_cast<float>(f.roll.getScrollY());
+  CHECK(f.roll.pointerTimingStretchHoverAt(worldX, worldY));
+  f.roll.mouseDown(makeEvent(f.roll, press, false));
+  f.roll.mouseDrag(makeEvent(f.roll, press.translated(-40.0f, 0.0f), true));
+  f.roll.mouseUp(makeEvent(f.roll, press.translated(-40.0f, 0.0f), true));
+
+  const int expected = f.framesForPixels(40.0f);
+  CHECK(std::abs(left.getEndFrame() - (endBefore - expected)) <= 6);
+  CHECK(std::abs(right.getStartFrame() - (rightStartBefore - expected)) <= 6);
+  CHECK(left.getEndFrame() == right.getStartFrame());
+  CHECK(f.history.canUndo());
+  f.history.undo();
+  CHECK(left.getEndFrame() == endBefore);
+  CHECK(right.getStartFrame() == rightStartBefore);
+
+  std::printf("stretch: la herramienta de mouse estira la barra compartida "
+              "(las dos notas)\n");
 }
 
 void frontierGestureSurvivesAwayFromNoteBorders() {
@@ -313,7 +357,8 @@ int main() {
   juce::ScopedJuceInitialiser_GUI gui;
   dragInsideRightHalfStretchesTheEnd();
   dragInsideLeftHalfStretchesTheStart();
-  borderAtSharedBarStretchesOnlyTheGrabbedNote();
+  sharedBarMovesBothNotes();
+  pointerToolBorderStretchesBothNotes();
   frontierGestureSurvivesAwayFromNoteBorders();
   bothBordersAtTwoZooms();
   noJumpAndSameDeltaAtTwoZooms();

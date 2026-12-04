@@ -331,9 +331,10 @@ int main()
         f.note(0).setSelected(true); // 0-100, legato into note 1
 
         f.roll.beginInspectorEdit(Param::Transition);
-        f.roll.setInspectorEditValue(120.0f);
+        // 0.3.9: the control is 0..100 %; 50 % = 175 ms.
+        f.roll.setInspectorEditValue(50.0f);
         f.roll.endInspectorEdit();
-        CHECK(f.note(0).getTransitionOutMs() == 120);
+        CHECK(f.note(0).getTransitionOutMs() == 175);
         CHECK(f.note(1).getTransitionOutMs() == 0); // never the neighbour
         CHECK(f.history.canUndo());
         CHECK(f.history.getUndoName() == "Transition");

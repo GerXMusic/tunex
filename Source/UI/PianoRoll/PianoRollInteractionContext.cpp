@@ -46,6 +46,28 @@ void PianoRollInteractionContext::setMouseCursor(
   component.setMouseCursor(cursorType);
 }
 
+juce::MouseCursor PianoRollInteractionContext::canvasCursorForCurrentTool() const
+{
+  return component.canvasCursorForCurrentTool();
+}
+
+const juce::MouseCursor &PianoRollInteractionContext::stretchCursor() const
+{
+  return component.stretchCursor();
+}
+
+bool PianoRollInteractionContext::pointerTimingStretchHoverAt(
+    float worldX, float worldY) const
+{
+  return component.pointerTimingStretchHoverAt(worldX, worldY);
+}
+
+bool PianoRollInteractionContext::beginPointerTimingStretchAt(float worldX,
+                                                              float worldY)
+{
+  return component.beginPointerTimingStretchAt(worldX, worldY);
+}
+
 float PianoRollInteractionContext::midiToY(float midiNote) const
 {
   return component.midiToY(midiNote);
