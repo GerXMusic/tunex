@@ -128,7 +128,15 @@ if (-not $ghExe) {
 $gh = $ghExe
 
 if (-not $Repo) { $Repo = RepoDeOrigin }
-Write-Host "[nube] repo $Repo  workflow $Workflow"
+# gh workflow run sin --ref compila la rama POR DEFECTO, no la actual (medido
+# el 2026-12-04: disparo desde fix/0.3.x-fases y descargo la 0.1.6 de main).
+# El comentario del parametro decia "vacio = rama actual"; aqui se cumple.
+if (-not $Ref) {
+    $Ref = (& git rev-parse --abbrev-ref HEAD).Trim()
+    if (-not $Ref -or $Ref -eq 'HEAD')
+    { throw 'no pude resolver la rama actual; pasa -Ref <rama>' }
+}
+Write-Host "[nube] repo $Repo  workflow $Workflow  ref $Ref"
 
 # autenticacion: gh auth, o el token de git en el Credential Manager
 # (`gh auth status` escribe en stderr cuando no hay sesion, y con EAP=Stop eso aborta;
@@ -149,8 +157,7 @@ if ($LASTEXITCODE -ne 0) {
 # --------------------------------------------------------------- disparar ---
 if ($Disparar) {
     $antes = @(& gh run list -R $Repo --workflow=$Workflow --limit 10 --json databaseId | ConvertFrom-Json | ForEach-Object { $_.databaseId })
-    $arg = @('workflow', 'run', $Workflow, '-R', $Repo)
-    if ($Ref) { $arg += @('--ref', $Ref) }
+    $arg = @('workflow', 'run', $Workflow, '-R', $Repo, '--ref', $Ref)
     & gh @arg
     if ($LASTEXITCODE -ne 0) { throw 'no pude disparar el workflow (¿existe en la rama remota? ¿token sin permiso actions?)' }
     Write-Host '[nube] build pedido; esperando a que aparezca el run...'
