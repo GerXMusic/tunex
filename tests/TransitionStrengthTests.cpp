@@ -105,25 +105,33 @@ int main() {
   const int total = 400;
 
   Project control = makeChain(kTransitionMs, 0.0f);  // legacy 0.50
+  Project stored55 = makeChain(kTransitionMs, 0.55f); // guardado en 0.3.0
   Project marked = makeChain(kTransitionMs, Note::kNewTransitionBlendShare);
   rebuild(control);
+  rebuild(stored55);
   rebuild(marked);
 
   const auto a = contourCents(control);
+  const auto b55 = contourCents(stored55);
   const auto b = contourCents(marked);
 
-  // 1. Efecto medible dentro de la union.
-  const float inside = maxDiff(a, b, first, last);
-  CHECK(inside > 1.0f); // cents: muy por encima del ruido
+  // 1. Efecto medible dentro de la union y creciente 0.50 < 0.55 < 0.65.
+  const float inside55 = maxDiff(a, b55, first, last);
+  const float inside65 = maxDiff(a, b, first, last);
+  CHECK(inside55 > 1.0f); // cents: muy por encima del ruido
+  CHECK(inside65 > inside55 + 0.5f);
   // 2. Costuras sin cambio: la mezcla no mueve los extremos de la ventana.
-  CHECK(maxDiff(a, b, first, first) == 0.0f);
-  CHECK(maxDiff(a, b, last, last) == 0.0f);
-  // 3. Fuera de la ventana, nada.
-  CHECK(maxDiff(a, b, 0, first - 1) == 0.0f);
-  CHECK(maxDiff(a, b, last + 1, total - 1) == 0.0f);
+  for (const auto *other : {&b55, &b})
+  {
+    CHECK(maxDiff(a, *other, first, first) == 0.0f);
+    CHECK(maxDiff(a, *other, last, last) == 0.0f);
+    // 3. Fuera de la ventana, nada.
+    CHECK(maxDiff(a, *other, 0, first - 1) == 0.0f);
+    CHECK(maxDiff(a, *other, last + 1, total - 1) == 0.0f);
+  }
 
-  std::printf("V5: control 0.50 vs nuevo 0.55 -> contorno dentro %.2f c, "
-              "costuras 0.00 c\n", inside);
+  std::printf("V5: 0.50/0.55/0.65 -> contorno dentro %.2f / %.2f c, "
+              "costuras 0.00 c\n", inside55, inside65);
 
   // 4. Uniones vecinas intactas: con tres notas, marcar la primera union no
   //    toca la segunda.
@@ -149,14 +157,26 @@ int main() {
   const float reopenDiff = maxDiff(a, contourCents(reopened), 0, total - 1);
   CHECK(reopenDiff <= 0.01f);
 
+  Project edited55 = makeChain(kTransitionMs, 0.55f);
+  const auto json55 = ProjectSerializer::toJson(edited55);
+  Project reopened55;
+  CHECK(ProjectSerializer::fromJson(reopened55, json55));
+  CHECK(std::abs(reopened55.getNotes().front().getTransitionMix() - 0.55f) <
+        1.0e-6f);
+  rebuild(reopened55);
+  CHECK(maxDiff(b55, contourCents(reopened55), 0, total - 1) <= 0.01f);
+
   Project edited = makeChain(kTransitionMs, Note::kNewTransitionBlendShare);
   const auto jsonNew = ProjectSerializer::toJson(edited);
   Project reopenedNew;
   CHECK(ProjectSerializer::fromJson(reopenedNew, jsonNew));
   CHECK(std::abs(reopenedNew.getNotes().front().getTransitionMix() -
                  Note::kNewTransitionBlendShare) < 1.0e-6f);
+  rebuild(reopenedNew);
+  CHECK(maxDiff(b, contourCents(reopenedNew), 0, total - 1) <= 0.01f);
 
-  std::printf("V5: union vecina intacta, reapertura 0.50/0.55 conservada\n");
+  std::printf("V5: union vecina intacta, reapertura 0.50/0.55/0.65 "
+              "conservada\n");
   std::printf("TransitionStrengthTests passed\n");
   return 0;
 }

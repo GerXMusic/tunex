@@ -40,6 +40,9 @@ struct NoteEditState
   // fuente (medido en REAPER: 75 ms persistidos dejaban la nota fuera de
   // isNeutralForOriginalWaveform()).
   int transitionOutMs;
+  // V5: la mezcla de la transicion forma parte del estado guardado; limpiar
+  // la transicion y su undo/redo deben restaurar AMBOS valores.
+  float transitionMix;
   // D-258/T6: restablecer limpia tambien el motor elegido y el mute. Sin
   // esto, "restablecer original" dejaba la nota re-sintetizada con su motor
   // o silenciada, y no devolvia la fuente exacta.
@@ -58,7 +61,7 @@ struct NoteEditState
             note.getDeltaScale(), note.getDeltaOffset(),
             note.getBakedDeltaPitch(), note.getDeltaPitch(),
             note.getLastNonMacroMidiNote(), note.getTransitionOutMs(),
-            note.getEngine(), note.isMuted(),
+            note.getTransitionMix(), note.getEngine(), note.isMuted(),
             note.getBlockEngineOverride()};
   }
 
@@ -66,7 +69,7 @@ struct NoteEditState
   {
     return {note.getOriginalMidiNote(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
             0.0f, 1.0f, 1.0f, 0, 0, 1.0f, 0.0f, {},
-            note.getOriginalDeltaPitch(), note.getOriginalMidiNote(), 0,
+            note.getOriginalDeltaPitch(), note.getOriginalMidiNote(), 0, 0.0f,
             NoteEngine::Inherit, false, NoteEngine::Inherit};
   }
 
@@ -89,6 +92,7 @@ struct NoteEditState
     note.setBakedDeltaPitch(bakedDeltaPitch);
     note.setDeltaPitch(deltaPitch);
     note.setTransitionOutMs(transitionOutMs);
+    note.setTransitionMix(transitionMix);
     note.setEngine(engine);
     note.setMuted(muted);
     note.setBlockEngineOverride(blockEngineOverride);
@@ -119,6 +123,7 @@ inline bool hasPitchEdits(const Note& note)
          current.pitchOffset != defaults.pitchOffset ||
          current.renderCenterOffset != defaults.renderCenterOffset ||
          current.transitionOutMs != defaults.transitionOutMs ||
+         current.transitionMix != defaults.transitionMix ||
          current.tilt != defaults.tilt ||
          current.tiltFineLeft != defaults.tiltFineLeft ||
          current.tiltFineRight != defaults.tiltFineRight ||

@@ -103,6 +103,7 @@ Project makeProject() {
   n1.setOriginalDeltaPitch(std::vector<float>(kNote1End - kNote0End, 0.0f));
   // D-225 persistida (el antiguo slideMs): es la que impedia el reset exacto.
   n1.setTransitionOutMs(75);
+  n1.setTransitionMix(0.65f); // V5: una transicion nueva guarda tambien 0.65
   project.addNote(n0);
   project.addNote(n1);
   PitchCurveProcessor::rebuildBaseFromNotes(project);
@@ -171,15 +172,19 @@ int main() {
     roll.setUndoManager(&history);
 
     const int before = project.getNotes()[1].getTransitionOutMs();
+    const float beforeMix = project.getNotes()[1].getTransitionMix();
     const bool applied = roll.resetNoteToOriginal(1);
     const auto &note = project.getNotes()[1];
-    std::printf("A reset de nota: aplicado %d | transition antes %d ms, despues "
-                "%d ms | neutral %d\n",
-                applied ? 1 : 0, before, note.getTransitionOutMs(),
+    std::printf("A reset de nota: aplicado %d | transition %d/%0.2f antes, "
+                "%d/%0.2f despues | neutral %d\n",
+                applied ? 1 : 0, before, beforeMix, note.getTransitionOutMs(),
+                note.getTransitionMix(),
                 note.isNeutralForOriginalWaveform() ? 1 : 0);
     CHECK(applied);
     CHECK(before == 75);
+    CHECK(beforeMix == 0.65f);
     CHECK(note.getTransitionOutMs() == 0);
+    CHECK(note.getTransitionMix() == 0.0f);
     CHECK(note.isNeutralForOriginalWaveform());
 
     CHECK(renderAndWait(project, "A restablecido"));
@@ -188,6 +193,15 @@ int main() {
                    kNote1End - 2);
     std::printf("A nota 1 vs fuente: max|diff| %.9f (lim 1e-7)\n", noteDiff);
     CHECK(noteDiff <= 1.0e-7f);
+
+    // V5: undo/redo restauran duracion y mezcla juntas.
+    CHECK(history.canUndo());
+    history.undo();
+    CHECK(project.getNotes()[1].getTransitionOutMs() == 75);
+    CHECK(project.getNotes()[1].getTransitionMix() == 0.65f);
+    history.redo();
+    CHECK(project.getNotes()[1].getTransitionOutMs() == 0);
+    CHECK(project.getNotes()[1].getTransitionMix() == 0.0f);
   }
 
   // ---------------- B: reset de todas y la cola de la ultima nota -----------
@@ -204,6 +218,8 @@ int main() {
     roll.setUndoManager(&history);
     for (int i = 0; i < static_cast<int>(project.getNotes().size()); ++i)
       CHECK(roll.resetNoteToOriginal(i));
+    for (const auto &note : project.getNotes())
+      CHECK(note.getTransitionMix() == 0.0f);
     CHECK(renderAndWait(project, "B restablecido"));
 
     const float tailDiff =

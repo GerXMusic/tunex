@@ -269,11 +269,11 @@ public:
     {
         transitionOutMs = juce::jlimit(0, 250, ms);
     }
-    // 0.3.0 (V5): the share of the requested ramp that replaces the natural
-    // contour was an engine law of 0.50. New transitions use a slightly more
-    // marked share; 0.0 means "legacy 0.50", so projects saved before 0.3.0
-    // keep their exact sound when reopened.
-    static constexpr float kNewTransitionBlendShare = 0.55f;
+    // V5: the share of the requested ramp that replaces the natural contour
+    // was an engine law of 0.50. New or edited transitions use 0.65; 0.0 means
+    // "legacy 0.50" and a stored 0.55 keeps 0.55, so projects saved before or
+    // during 0.3.x keep their exact sound when reopened.
+    static constexpr float kNewTransitionBlendShare = 0.65f;
     float getTransitionMix() const { return transitionMix; }
     void setTransitionMix(float share)
     {

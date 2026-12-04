@@ -14,6 +14,7 @@
 //   5. La union se puede tomar con 0 ms.
 
 #include "../Source/Models/Project.h"
+#include "../Source/Models/ProjectSerializer.h"
 #include "../Source/UI/PianoRollComponent.h"
 #include "../Source/Undo/PitchUndoManager.h"
 #include "TestAssert.h"
@@ -176,6 +177,42 @@ void dragAndSliderShareTheValue() {
   std::printf("transicion: gesto = deslizador, vecina intacta, undo/redo\n");
 }
 
+void editUsesNewMixAndClearingDropsIt() {
+  Fixture f;
+  f.note(0).setSelected(true);
+  f.roll.beginInspectorEdit(PianoRollComponent::InspectorParam::Transition);
+  f.roll.setInspectorEditValue(80.0f);
+  f.roll.endInspectorEdit();
+  CHECK(f.note(0).getTransitionOutMs() == 80);
+  CHECK(near(f.note(0).getTransitionMix(), Note::kNewTransitionBlendShare));
+  CHECK(near(f.note(0).getTransitionMix(), 0.65f));
+
+  f.roll.beginInspectorEdit(PianoRollComponent::InspectorParam::Transition);
+  f.roll.setInspectorEditValue(0.0f);
+  f.roll.endInspectorEdit();
+  CHECK(f.note(0).getTransitionOutMs() == 0);
+  CHECK(f.note(0).getTransitionMix() == 0.0f);
+
+  f.history.undo();
+  CHECK(f.note(0).getTransitionOutMs() == 80);
+  CHECK(near(f.note(0).getTransitionMix(), 0.65f));
+  f.history.redo();
+  CHECK(f.note(0).getTransitionOutMs() == 0);
+  CHECK(f.note(0).getTransitionMix() == 0.0f);
+
+  // Reapertura: ambos valores vuelven juntos.
+  f.note(0).setTransitionOutMs(80);
+  f.note(0).setTransitionMix(0.65f);
+  const auto json = ProjectSerializer::toJson(f.project);
+  Project reopened;
+  CHECK(ProjectSerializer::fromJson(reopened, json));
+  CHECK(reopened.getNotes().front().getTransitionOutMs() == 80);
+  CHECK(near(reopened.getNotes().front().getTransitionMix(), 0.65f));
+
+  std::printf("transicion: editar usa 0.65, limpiar borra la mezcla, "
+              "undo/redo y reapertura\n");
+}
+
 void outsideTheConnectorKeepsPitch() {
   Fixture f;
   const auto p0 = f.joinPoint(0);
@@ -277,6 +314,7 @@ int main() {
   hoverDoesNotEdit();
   dragAndSliderShareTheValue();
   outsideTheConnectorKeepsPitch();
+  editUsesNewMixAndClearingDropsIt();
   singleJoinWithMultiSelectionAndRegions();
   pathReflectsDurationAndDirection();
   transitionVisualEvidence();
