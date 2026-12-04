@@ -410,6 +410,71 @@ void retimedAndShortNotesKeepTheAnchors() {
               "en el contorno\n");
 }
 
+void transitionCapIsSingleAndSurvives() {
+  constexpr int kCap = 350;
+  CHECK(Note::kMaxTransitionOutMs == kCap);
+  Fixture f;
+
+  // Modelo: un unico maximo, tambien para valores ya guardados fuera.
+  f.note(0).setTransitionOutMs(500);
+  CHECK(f.note(0).getTransitionOutMs() == kCap);
+  f.note(0).setTransitionOutMs(kCap);
+  CHECK(f.note(0).getTransitionOutMs() == kCap);
+  f.note(0).setTransitionOutMs(0);
+
+  // Inspector: el gesto llega al maximo y undo/redo lo conservan.
+  f.note(0).setSelected(true);
+  f.roll.setCurrentEditorTool(EditorTool::Pitch);
+  f.roll.beginInspectorEdit(PianoRollComponent::InspectorParam::Transition);
+  f.roll.setInspectorEditValue(500.0f);
+  f.roll.endInspectorEdit();
+  CHECK(f.note(0).getTransitionOutMs() == kCap);
+  const auto inspector =
+      f.roll.getInspectorValue(PianoRollComponent::InspectorParam::Transition);
+  CHECK(inspector.has_value() && near(*inspector, static_cast<float>(kCap)));
+  CHECK(f.history.undo());
+  CHECK(f.note(0).getTransitionOutMs() == 0);
+  CHECK(f.history.redo());
+  CHECK(f.note(0).getTransitionOutMs() == kCap);
+
+  // Arrastre contextual: tambien llega al maximo y deja un undo.
+  f.note(0).setTransitionOutMs(0);
+  const auto p0 = f.joinPoint(0);
+  CHECK(f.roll.beginTransitionJoinGestureAt(p0.x, p0.y));
+  f.roll.updateTransitionJoinGestureAt(p0.x + 400.0f);
+  CHECK(f.note(0).getTransitionOutMs() == kCap);
+  f.roll.endTransitionJoinGesture();
+  CHECK(f.note(1).getTransitionOutMs() == 0);
+  CHECK(f.history.undo());
+  CHECK(f.note(0).getTransitionOutMs() == 0);
+  CHECK(f.history.redo());
+  CHECK(f.note(0).getTransitionOutMs() == kCap);
+
+  // Geometria: 350 extiende el conector respecto a 250 y el modelo no pasa
+  // del mismo techo.
+  f.note(0).setTransitionOutMs(250);
+  const float width250 = f.roll.getTransitionJoinPathForTest(0)
+                             .getBounds().getWidth();
+  f.note(0).setTransitionOutMs(kCap);
+  const float width350 = f.roll.getTransitionJoinPathForTest(0)
+                             .getBounds().getWidth();
+  CHECK(width350 > width250 + 10.0f);
+  f.note(0).setTransitionOutMs(999);
+  CHECK(f.note(0).getTransitionOutMs() == kCap);
+  CHECK(near(f.roll.getTransitionJoinPathForTest(0).getBounds().getWidth(),
+             width350, 0.01f));
+
+  // Reapertura: 350 vuelve intacto.
+  f.note(0).setTransitionOutMs(kCap);
+  const auto json = ProjectSerializer::toJson(f.project);
+  Project reopened;
+  CHECK(ProjectSerializer::fromJson(reopened, json));
+  CHECK(reopened.getNotes().front().getTransitionOutMs() == kCap);
+
+  std::printf("V5: inspector y arrastre llegan a 350 ms, undo/redo y "
+              "reapertura\n");
+}
+
 void transitionVisualEvidence() {
   for (int direction = 0; direction < 2; ++direction) {
     Fixture f(direction == 1);
@@ -441,6 +506,7 @@ int main() {
   pathReflectsDurationAndDirection();
   endpointsFollowTheVisibleContour();
   retimedAndShortNotesKeepTheAnchors();
+  transitionCapIsSingleAndSurvives();
   transitionVisualEvidence();
   std::printf("TransitionContextTests passed\n");
   return 0;

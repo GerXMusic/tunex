@@ -315,7 +315,10 @@ VariAudioInspector::VariAudioInspector()
     rows[2] = std::make_unique<ValueRow>(Param::PitchDrift, 0.0, 100.0, 0.0, 1.0);
     rows[3] = std::make_unique<ValueRow>(Param::Formant, -12.0, 12.0, 0.0, 0.1);
     rows[4] = std::make_unique<ValueRow>(Param::Volume, -24.0, 12.0, 0.0, 0.1);
-    rows[5] = std::make_unique<ValueRow>(Param::Transition, 0.0, 250.0, 0.0, 1.0);
+    rows[5] = std::make_unique<ValueRow>(Param::Transition, 0.0,
+                                         static_cast<double>(
+                                             Note::kMaxTransitionOutMs),
+                                         0.0, 1.0);
     // D-308: one general tilt control and the two independent fine layers
     // (left half / right half).
     // D-308: el rango util del inspector es -2..+2 st (rara vez se inclina mas).

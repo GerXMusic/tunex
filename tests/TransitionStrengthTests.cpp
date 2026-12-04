@@ -92,6 +92,53 @@ float maxDiff(const std::vector<float> &a, const std::vector<float> &b,
   return worst;
 }
 
+int transitionHalfFrames(int ms) {
+  return std::max(1, static_cast<int>(std::lround(
+                         0.5 * (static_cast<double>(ms) / 1000.0) /
+                         (static_cast<double>(HOP_SIZE) / 44100.0))));
+}
+
+void transitionLengthExtendsTheEffect() {
+  constexpr int kBoundary = 200;
+  constexpr int kTotal = 600; // three notes of 200 frames
+  const int half250 = transitionHalfFrames(250);
+  const int half350 = transitionHalfFrames(350);
+  CHECK(half350 > half250);
+
+  Project control = makeChain(0, 0.0f, true);
+  Project p250 = makeChain(250, Note::kNewTransitionBlendShare, true);
+  Project p350 = makeChain(350, Note::kNewTransitionBlendShare, true);
+  // La segunda union queda fuera: solo se mide la primera.
+  control.getNotes()[1].setTransitionOutMs(0);
+  p250.getNotes()[1].setTransitionOutMs(0);
+  p350.getNotes()[1].setTransitionOutMs(0);
+  rebuild(control);
+  rebuild(p250);
+  rebuild(p350);
+  const auto c = contourCents(control);
+  const auto a = contourCents(p250);
+  const auto b = contourCents(p350);
+
+  // 350 ms sigue actuando donde 250 ya termino.
+  const float extraLeft =
+      maxDiff(a, b, kBoundary - half350, kBoundary - half250 - 1);
+  const float extraRight =
+      maxDiff(a, b, kBoundary + half250 + 1, kBoundary + half350);
+  CHECK(extraLeft > 0.5f);
+  CHECK(extraRight > 0.5f);
+
+  // Fuera de la ventana de 350 nada cambia, ni la union vecina.
+  CHECK(maxDiff(a, b, 0, kBoundary - half350 - 1) == 0.0f);
+  CHECK(maxDiff(a, b, kBoundary + half350 + 1, kTotal - 1) == 0.0f);
+
+  // Costuras de 350: el contorno vuelve al natural, sin escalon.
+  CHECK(maxDiff(b, c, kBoundary - half350, kBoundary - half350) == 0.0f);
+  CHECK(maxDiff(b, c, kBoundary + half350, kBoundary + half350) == 0.0f);
+
+  std::printf("V5: 250 vs 350 a 0.65 -> extension +%.2f/+%.2f c dentro de la "
+              "union, costuras 0.00 c\n", extraLeft, extraRight);
+}
+
 } // namespace
 
 int main() {
@@ -174,6 +221,8 @@ int main() {
                  Note::kNewTransitionBlendShare) < 1.0e-6f);
   rebuild(reopenedNew);
   CHECK(maxDiff(b, contourCents(reopenedNew), 0, total - 1) <= 0.01f);
+
+  transitionLengthExtendsTheEffect();
 
   std::printf("V5: union vecina intacta, reapertura 0.50/0.55/0.65 "
               "conservada\n");

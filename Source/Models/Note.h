@@ -264,10 +264,13 @@ public:
     // next one, at a legato union. The selected note owns the union with the
     // note after it (Melodyne: the control drags the tail of the note).
     // 0 = the existing fixed join smoother.
+    // V5 (0.3.7): one single ceiling for the model, the inspector, the
+    // contextual drag and the connector geometry.
+    static constexpr int kMaxTransitionOutMs = 350;
     int getTransitionOutMs() const { return transitionOutMs; }
     void setTransitionOutMs(int ms)
     {
-        transitionOutMs = juce::jlimit(0, 250, ms);
+        transitionOutMs = juce::jlimit(0, kMaxTransitionOutMs, ms);
     }
     // V5: the share of the requested ramp that replaces the natural contour
     // was an engine law of 0.50. New or edited transitions use 0.65; 0.0 means

@@ -77,8 +77,9 @@ juce::Path PianoRollComponent::transitionJoinPath(const Note &left,
     return path;
 
   const float joinX = timeToX(framesToSeconds(left.getEndFrame()));
-  const float ms = juce::jlimit(0.0f, 250.0f,
-                                static_cast<float>(left.getTransitionOutMs()));
+  const float ms =
+      juce::jlimit(0.0f, static_cast<float>(Note::kMaxTransitionOutMs),
+                   static_cast<float>(left.getTransitionOutMs()));
   // At 0 ms the connector keeps a visible 16 px grip; longer transitions
   // extend the Bezier with their effective duration.
   const float span = juce::jmax(16.0f, ms * pixelsPerSecond / 1000.0f * 2.0f);
@@ -289,7 +290,8 @@ void PianoRollComponent::updateTransitionJoinGestureAt(float worldX)
     return;
   // Horizontal drag: right grows the transition, 1 ms per pixel.
   const float value = juce::jlimit(
-      0.0f, 250.0f, transitionDragBaseMs + (worldX - transitionDragStartX));
+      0.0f, static_cast<float>(Note::kMaxTransitionOutMs),
+      transitionDragBaseMs + (worldX - transitionDragStartX));
   setInspectorEditValue(value);
   repaint();
 }
