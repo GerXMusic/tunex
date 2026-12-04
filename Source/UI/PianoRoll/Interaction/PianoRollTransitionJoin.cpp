@@ -86,10 +86,17 @@ juce::Path PianoRollComponent::transitionJoinPath(const Note &left,
       timeToX(framesToSeconds(left.getStartFrame())) + 4.0f;
   const float rightEdge =
       timeToX(framesToSeconds(right.getEndFrame())) - 4.0f;
-  const float x0 = juce::jlimit(leftEdge, joinX, joinX - span * 0.5f);
-  const float x1 = juce::jlimit(joinX, rightEdge, joinX + span * 0.5f);
-  const float y0 = transitionCurveY(left, left.getEndFrame() - 1);
-  const float y1 = transitionCurveY(right, right.getStartFrame());
+  // V4 (0.3.7): the endpoints may be displaced in X by the transition span
+  // and by short notes. Clamp them inside each note (never invert the path)
+  // and take each Y from the SAME visual mapping at the endpoint's own X.
+  const float x0 =
+      juce::jlimit(juce::jmin(leftEdge, joinX), joinX, joinX - span * 0.5f);
+  const float x1 =
+      juce::jlimit(joinX, juce::jmax(rightEdge, joinX), joinX + span * 0.5f);
+  const int startFrame = secondsToFrames(xToTime(x0));
+  const int endFrame = secondsToFrames(xToTime(x1));
+  const float y0 = transitionCurveY(left, startFrame);
+  const float y1 = transitionCurveY(right, endFrame);
 
   const float dx = juce::jmax(1.0f, x1 - x0);
   path.startNewSubPath(x0, y0);

@@ -149,6 +149,9 @@ void dragAndSliderShareTheValue() {
   CHECK(f.roll.isTransitionJoinDragActive());
   f.roll.updateTransitionJoinGestureAt(p0.x + 80.0f); // 80 px = 80 ms
   CHECK(f.note(0).getTransitionOutMs() == 80);
+  const auto inspectorAfterDrag =
+      f.roll.getInspectorValue(PianoRollComponent::InspectorParam::Transition);
+  CHECK(inspectorAfterDrag.has_value() && near(*inspectorAfterDrag, 80.0f));
   f.roll.endTransitionJoinGesture();
   CHECK(!f.roll.isTransitionJoinDragActive());
 
@@ -288,6 +291,125 @@ void saveRollSnapshot(PianoRollComponent &roll, const juce::String &name) {
     juce::PNGImageFormat().writeImageToStream(image, stream);
 }
 
+float visibleCurveYAtX(const Project &project,
+                       const PianoRollComponent &roll, float x) {
+  const float ppsX = roll.getPixelsPerSecond();
+  const float ppsY = roll.getPixelsPerSemitone();
+  const int frame = secondsToFrames(x / ppsX);
+  const auto &audio = project.getAudioData();
+  float midi = 0.0f;
+  if (frame >= 0 && frame < static_cast<int>(audio.basePitch.size()) &&
+      frame < static_cast<int>(audio.deltaPitch.size())) {
+    const float base = audio.basePitch[static_cast<size_t>(frame)];
+    if (base > 0.0f)
+      midi = base + audio.deltaPitch[static_cast<size_t>(frame)] +
+             project.getGlobalPitchOffset();
+  }
+  return (MAX_MIDI_NOTE - midi) * ppsY + ppsY * 0.5f;
+}
+
+void makeContourMoveInsideNotes(Project &project) {
+  auto &audio = project.getAudioData();
+  for (int frame = 40; frame < 340; ++frame) {
+    if (frame < 140)
+      audio.deltaPitch[static_cast<size_t>(frame)] = (frame - 100) * 0.2f;
+    else if (frame < 240)
+      audio.deltaPitch[static_cast<size_t>(frame)] = -(frame - 140) * 0.2f;
+    else
+      audio.deltaPitch[static_cast<size_t>(frame)] = (frame - 240) * 0.15f;
+  }
+}
+
+void endpointsFollowTheVisibleContour() {
+  for (int direction = 0; direction < 2; ++direction) {
+    Fixture f(direction == 1);
+    makeContourMoveInsideNotes(f.project);
+    f.note(0).setTransitionOutMs(200);
+
+    for (float pps : {250.0f, 350.0f, 500.0f}) {
+      f.roll.setPixelsPerSecond(pps);
+      f.roll.resized();
+      const auto path = f.roll.getTransitionJoinPathForTest(0);
+      CHECK(!path.isEmpty());
+      const auto start = path.getPointAlongPath(0.0f);
+      const auto end = path.getPointAlongPath(path.getLength());
+      const float expectedStart = visibleCurveYAtX(f.project, f.roll, start.x);
+      const float expectedEnd = visibleCurveYAtX(f.project, f.roll, end.x);
+      CHECK(near(start.y, expectedStart, 1.0f));
+      CHECK(near(end.y, expectedEnd, 1.0f));
+
+      // Lo que se pinta es lo que recibe el raton.
+      const auto mid = path.getPointAlongPath(path.getLength() * 0.5f);
+      CHECK(f.roll.findTransitionJoinAtForTest(mid.x, mid.y) == 0);
+
+      f.roll.setScrollY(f.joinPoint(0).y - 200.0f);
+      f.roll.resized();
+      saveRollSnapshot(
+          f.roll, juce::String("transition-contour-") +
+                      (direction == 0 ? "asc" : "desc") + "-" +
+                      juce::String(static_cast<int>(pps)) + ".png");
+    }
+  }
+  std::printf("transicion: extremos sobre el contorno visible, subida, "
+              "bajada y tres zooms\n");
+}
+
+void retimedAndShortNotesKeepTheAnchors() {
+  // Una nota retimeada mueve la union: el ancla debe tomar la altura en la
+  // nueva X, no en el frame viejo.
+  Fixture f;
+  makeContourMoveInsideNotes(f.project);
+  f.note(0).setEndFrame(190);
+  f.note(1).setStartFrame(190);
+  f.note(1).setEndFrame(330);
+  f.note(2).setStartFrame(330);
+  f.note(0).setTransitionOutMs(200);
+  f.roll.setPixelsPerSecond(100.0f);
+  f.roll.resized();
+  auto path = f.roll.getTransitionJoinPathForTest(0);
+  CHECK(!path.isEmpty());
+  auto start = path.getPointAlongPath(0.0f);
+  auto end = path.getPointAlongPath(path.getLength());
+  CHECK(near(start.y, visibleCurveYAtX(f.project, f.roll, start.x), 1.0f));
+  CHECK(near(end.y, visibleCurveYAtX(f.project, f.roll, end.x), 1.0f));
+  f.roll.setScrollY(f.joinPoint(0).y - 200.0f);
+  f.roll.resized();
+  saveRollSnapshot(f.roll, "transition-retime-100.png");
+
+  // Notas cortas con saltos de altura: el conector se recorta a la nota y
+  // sigue anclado al contorno en cada extremo.
+  Fixture g;
+  g.note(0).setEndFrame(90);
+  g.note(1).setStartFrame(90);
+  g.note(1).setEndFrame(140);
+  g.note(2).setStartFrame(140);
+  g.note(2).setEndFrame(240);
+  auto &audio = g.project.getAudioData();
+  for (int frame = 40; frame < 240; ++frame) {
+    const float base = frame < 90 ? 60.0f : (frame < 140 ? 67.0f : 72.0f);
+    audio.basePitch[static_cast<size_t>(frame)] = base;
+    audio.deltaPitch[static_cast<size_t>(frame)] =
+        frame < 90 ? (frame - 40) * 0.1f : 0.0f;
+  }
+  g.note(0).setTransitionOutMs(200);
+  g.roll.setPixelsPerSecond(200.0f);
+  g.roll.resized();
+  path = g.roll.getTransitionJoinPathForTest(0);
+  CHECK(!path.isEmpty());
+  start = path.getPointAlongPath(0.0f);
+  end = path.getPointAlongPath(path.getLength());
+  CHECK(near(start.y, visibleCurveYAtX(g.project, g.roll, start.x), 1.0f));
+  CHECK(near(end.y, visibleCurveYAtX(g.project, g.roll, end.x), 1.0f));
+  const auto mid = path.getPointAlongPath(path.getLength() * 0.5f);
+  CHECK(g.roll.findTransitionJoinAtForTest(mid.x, mid.y) == 0);
+  g.roll.setScrollY(g.joinPoint(0).y - 200.0f);
+  g.roll.resized();
+  saveRollSnapshot(g.roll, "transition-short-jumps-200.png");
+
+  std::printf("transicion: nota retimeada y notas cortas con saltos, anclas "
+              "en el contorno\n");
+}
+
 void transitionVisualEvidence() {
   for (int direction = 0; direction < 2; ++direction) {
     Fixture f(direction == 1);
@@ -317,6 +439,8 @@ int main() {
   editUsesNewMixAndClearingDropsIt();
   singleJoinWithMultiSelectionAndRegions();
   pathReflectsDurationAndDirection();
+  endpointsFollowTheVisibleContour();
+  retimedAndShortNotesKeepTheAnchors();
   transitionVisualEvidence();
   std::printf("TransitionContextTests passed\n");
   return 0;
