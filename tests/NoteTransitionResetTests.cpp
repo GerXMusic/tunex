@@ -76,7 +76,7 @@ juce::AudioBuffer<float> makePhrase() {
   return buffer;
 }
 
-Project makeProject() {
+Project makeProject(float transitionMix = 0.65f) {
   Project project;
   auto &audio = project.getAudioData();
   audio.sampleRate = kSampleRate;
@@ -103,7 +103,7 @@ Project makeProject() {
   n1.setOriginalDeltaPitch(std::vector<float>(kNote1End - kNote0End, 0.0f));
   // D-225 persistida (el antiguo slideMs): es la que impedia el reset exacto.
   n1.setTransitionOutMs(75);
-  n1.setTransitionMix(0.65f); // V5: una transicion nueva guarda tambien 0.65
+  n1.setTransitionMix(transitionMix); // V5: una transicion nueva guarda 0.65
   project.addNote(n0);
   project.addNote(n1);
   PitchCurveProcessor::rebuildBaseFromNotes(project);
@@ -142,6 +142,71 @@ float maxAbsDiff(const juce::AudioBuffer<float> &a,
   return worst;
 }
 
+float maxSampleDiff(const juce::AudioBuffer<float> &a,
+                    const juce::AudioBuffer<float> &b, int firstSample,
+                    int lastSample) {
+  float worst = 0.0f;
+  const int n = std::min({a.getNumSamples(), b.getNumSamples(), lastSample});
+  for (int i = std::max(0, firstSample); i < n; ++i)
+    worst = std::max(worst, std::abs(a.getSample(0, i) - b.getSample(0, i)));
+  return worst;
+}
+
+void saveWav(const juce::AudioBuffer<float> &buffer, const juce::String &name) {
+  auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                 .getChildFile("opencode")
+                 .getChildFile("v5");
+  dir.createDirectory();
+  auto file = dir.getChildFile(name);
+  file.deleteFile();
+  auto stream = std::unique_ptr<juce::FileOutputStream>(file.createOutputStream());
+  if (stream == nullptr)
+    return;
+  juce::WavAudioFormat wav;
+  std::unique_ptr<juce::AudioFormatWriter> writer(
+      wav.createWriterFor(stream.get(), kSampleRate, 1, 16, {}, 0));
+  if (writer == nullptr)
+    return;
+  stream.release();
+  writer->writeFromAudioSampleBuffer(buffer, 0, buffer.getNumSamples());
+}
+
+void renderMixVariants() {
+  juce::AudioBuffer<float> w50, w55, w65;
+  for (float mix : {0.0f, 0.55f, 0.65f}) {
+    Project project = makeProject(mix);
+    // La union audible es n0 -> n1: la transicion pertenece a la nota
+    // izquierda. n1 conserva la suya para el test de reset.
+    project.getNotes()[0].setTransitionOutMs(75);
+    project.getNotes()[0].setTransitionMix(mix);
+    std::vector<Note *> all;
+    for (auto &note : project.getNotes())
+      all.push_back(&note);
+    PitchCurveProcessor::rebuildDeltaForNotes(project, all);
+    CHECK(renderAndWait(project, "mix"));
+    const auto &buffer = project.getAudioData().waveform;
+    if (mix == 0.0f)
+      w50.makeCopyOf(buffer);
+    else if (mix == 0.55f)
+      w55.makeCopyOf(buffer);
+    else
+      w65.makeCopyOf(buffer);
+    const int label = mix <= 0.0f ? 50 : static_cast<int>(mix * 100);
+    saveWav(buffer, "transition-" + juce::String(label) + ".wav");
+  }
+
+  const int join = kNote0End * kHop;
+  const int half = 75 / 2 * kSampleRate / 1000;
+  const float diff55 =
+      maxSampleDiff(w50, w55, join - half, join + half);
+  const float diff65 =
+      maxSampleDiff(w50, w65, join - half, join + half);
+  std::printf("V5 audio: 0.50/0.55/0.65 dentro de la union max|diff| %.6f / "
+              "%.6f\n", diff55, diff65);
+  CHECK(diff55 > 1.0e-4f);
+  CHECK(diff65 > diff55);
+}
+
 void editAndRender(Project &project) {
   auto &notes = project.getNotes();
   notes[1].setMidiNote(notes[1].getMidiNote() + 2.0f);
@@ -157,6 +222,10 @@ void editAndRender(Project &project) {
 
 int main() {
   juce::ScopedJuceInitialiser_GUI gui;
+
+  // V5: tres renders del MISMO pasaje, motor PSOLA y duracion, para la
+  // comparacion auditiva 0,50/0,55/0,65.
+  renderMixVariants();
 
   // ---------------- A: reset de una nota borra la transicion ----------------
   {
