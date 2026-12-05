@@ -169,6 +169,8 @@ PianoRollComponent::PianoRollComponent()
       juce::MouseCursor(makeOutlinedToolCursorImage(GuiIcon::FadeInTool), 16, 16);
   fadeOutMouseCursor =
       juce::MouseCursor(makeOutlinedToolCursorImage(GuiIcon::FadeOutTool), 16, 16);
+  eraserMouseCursor =
+      juce::MouseCursor(makeOutlinedToolCursorImage(GuiIcon::EraserTool), 16, 16);
 
   // Initialize modular components
   coordMapper = std::make_unique<CoordinateMapper>();

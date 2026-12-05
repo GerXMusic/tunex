@@ -126,6 +126,8 @@ public:
   void setEditorUiMode(EditorUiMode mode) { editorUiMode = mode; }
   void setCurrentEditorTool(EditorTool tool)
   {
+    if (currentEditorTool == EditorTool::Pencil && tool != EditorTool::Pencil)
+      cancelPencilGesture();
     currentEditorTool = tool;
     hoveredTransitionJoinIndex = -1;
   }
@@ -184,6 +186,18 @@ public:
   juce::Rectangle<float> getFadeNodeHitBoundsFor(const Note& note,
                                                  bool fadeIn, int frames,
                                                  float curve) const;
+
+  // 0.4.0 (V6): free-hand pencil and right-button eraser. Left drag paints the
+  // manual layer (fractional pitch, no semitone snap); right press erases under
+  // a 6 px brush and a short right click outside the drawing opens the canvas
+  // menu on release. One gesture = one PencilAction + one render request.
+  bool beginPencilGestureAt(const juce::MouseEvent &e, float worldX, float worldY);
+  bool updatePencilGestureAt(const juce::MouseEvent &e, float worldX, float worldY);
+  bool endPencilGestureAt(const juce::MouseEvent &e, float worldX, float worldY);
+  void cancelPencilGesture();
+  bool isPencilGestureActive() const { return pencilStrokeActive || pencilEraseActive; }
+  // True when a manual trace is within the 6 px eraser brush at this point.
+  bool isPencilDrawingAt(float worldX, float worldY) const;
 
   // 0.3.0 (V4): contextual Transition over the editable joins. The painter and
   // the hit test share joinConnectorBounds().
@@ -619,6 +633,10 @@ public:
   std::function<void(const Note &)> onNoteSelectedAudition;
   // The active project is about to change: silence any preview tied to it.
   std::function<void()> onProjectAuditionCancelRequested;
+  // 0.4.0 (V6): the canvas menu can be observed/intercepted by the gesture
+  // test, so "right click outside the drawing" is verifiable without opening a
+  // real popup window.
+  std::function<void(juce::Point<int>, Note *)> onCanvasMenuRequested;
   // Set on a press that may become a plain selection click; consumed on mouse
   // up only when it never became a drag.
   Note *selectionAuditionCandidate = nullptr;
@@ -1029,6 +1047,8 @@ private:
   // 0.3.12: the single Fade tool shows the side under the pointer.
   juce::MouseCursor fadeInMouseCursor;
   juce::MouseCursor fadeOutMouseCursor;
+  // 0.4.0 (V6): right-button eraser pointer.
+  juce::MouseCursor eraserMouseCursor;
 
   // View settings
   bool &showDeltaPitch = viewState.showDeltaPitch;
@@ -1127,6 +1147,31 @@ private:
   int fadeGestureBaseFrames = 0;
   float fadeGestureBaseCurve = 0.0f;
   int fadeGesturePreviewFrames = 0;
+  // 0.4.0 (V6): pencil gesture state.
+  struct PencilNoteSnapshot
+  {
+    Note *note = nullptr;
+    std::vector<float> pitch;
+    std::vector<std::uint8_t> mask;
+  };
+  std::vector<PencilNoteSnapshot> pencilBefore;
+  bool pencilStrokeActive = false;
+  bool pencilEraseActive = false;
+  bool pencilRightPress = false;
+  bool pencilRightDragged = false;
+  bool pencilRightOnDrawing = false;
+  juce::Point<float> pencilRightDownPosition;
+  juce::Point<float> pencilPointerWorld;
+  int pencilLastFrame = -1;
+  float pencilLastMidi = 0.0f;
+  int secondsToPencilFrame(float worldX) const;
+  float pencilMidiAt(float worldY) const;
+  void capturePencilBefore(Note &note);
+  void ensurePencilSize(Note &note);
+  void applyPencilFrames(const std::vector<int> &frames,
+                         const std::vector<float> &midiValues);
+  void erasePencilInRange(float worldX, float worldY);
+  void finishPencilGesture();
   float fadeGesturePreviewCurve = 0.0f;
   // 0.3.0 (V4): contextual transition join.
   int hoveredTransitionJoinIndex = -1;

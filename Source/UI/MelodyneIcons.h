@@ -31,6 +31,7 @@ enum class GuiIcon
     ZoomTool,
     CurveNodesTool,
     PencilTool,
+    EraserTool,
     PitchModulationTool,
     PitchTiltTool,
     SeparationSpaceTool,

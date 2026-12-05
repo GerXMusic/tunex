@@ -229,10 +229,24 @@ void PianoRollComponent::paint(juce::Graphics &g)
     drawSelectionRect(g);
 
     // Draw pitch tool handles in world space (transform applied by g.setOrigin above)
-    if (editMode == EditMode::Select && pitchToolHandles && !pitchToolHandles->isEmpty())
+    if (editMode == EditMode::Select && currentEditorTool != EditorTool::Pencil &&
+        pitchToolHandles && !pitchToolHandles->isEmpty())
     {
       pitchToolHandles->draw(g);
     }
+  }
+
+  // 0.4.0 (V6): the eraser footprint follows the pointer while it is held.
+  if (pencilEraseActive)
+  {
+    const float screenX = pianoKeysWidth + pencilPointerWorld.x -
+                          static_cast<float>(scrollX);
+    const float screenY = headerHeight + pencilPointerWorld.y -
+                          static_cast<float>(scrollY);
+    g.setColour(juce::Colours::white.withAlpha(0.75f));
+    g.drawEllipse(screenX - 6.0f, screenY - 6.0f, 12.0f, 12.0f, 1.5f);
+    g.setColour(juce::Colours::white.withAlpha(0.12f));
+    g.fillEllipse(screenX - 6.0f, screenY - 6.0f, 12.0f, 12.0f);
   }
 
   if (trackGestureActive && trackBoxSelecting) {

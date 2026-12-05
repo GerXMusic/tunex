@@ -74,6 +74,18 @@ void PianoRollComponent::mouseDrag(const juce::MouseEvent &e)
     return;
   }
   if (trackGestureActive) { updateTrackGesture(e); return; }
+  // 0.4.0 (V6): the pencil and its eraser consume the drag before the popup
+  // guard (a right drag must keep erasing and never open the menu).
+  if (currentEditorTool == EditorTool::Pencil &&
+      (pencilStrokeActive || pencilRightPress))
+  {
+    const float adjustedX =
+        e.x - pianoKeysWidth + static_cast<float>(scrollX);
+    const float adjustedY =
+        e.y - headerHeight + static_cast<float>(scrollY);
+    updatePencilGestureAt(e, adjustedX, adjustedY);
+    return;
+  }
   if (e.mods.isPopupMenu())
     return;
   if (swallowGestureUntilMouseUp)
@@ -209,6 +221,18 @@ void PianoRollComponent::mouseUp(const juce::MouseEvent &e)
     return;
   }
   if (trackGestureActive) { finishTrackGesture(); return; }
+  // 0.4.0 (V6): finish the pencil/eraser before the popup guard, so a right
+  // click outside the trace can still open the menu on release.
+  if (currentEditorTool == EditorTool::Pencil &&
+      (pencilStrokeActive || pencilRightPress))
+  {
+    const float adjustedX =
+        e.x - pianoKeysWidth + static_cast<float>(scrollX);
+    const float adjustedY =
+        e.y - headerHeight + static_cast<float>(scrollY);
+    endPencilGestureAt(e, adjustedX, adjustedY);
+    return;
+  }
   if (e.mods.isPopupMenu())
     return;
   if (swallowGestureUntilMouseUp)
@@ -318,6 +342,17 @@ void PianoRollComponent::mouseMove(const juce::MouseEvent &e)
       e.x - pianoKeysWidth + static_cast<float>(scrollX);
   const float adjustedY =
       e.y - headerHeight + static_cast<float>(scrollY);
+
+  // 0.4.0 (V6): the pencil never shows note/tool hover controls.
+  if (currentEditorTool == EditorTool::Pencil)
+  {
+    pencilPointerWorld = {adjustedX, adjustedY};
+    setMouseCursor(pencilRightPress ? eraserMouseCursor
+                                    : canvasCursorForCurrentTool());
+    if (pencilEraseActive)
+      repaint();
+    return;
+  }
 
   // 0.3.0 (V4): hovering a join shows Transition + cursor and never edits.
   if (isCanvasPoint(e))

@@ -194,10 +194,10 @@ inline bool isAdvancedOnlyTool(EditorTool tool)
 
 /** Whether the tool's gesture is connected yet.
  *
- * 0.3.0 V2 wires Mouse, Mano, Lupa, Afinacion, Curva de nodos, Tiempo and
- * Separacion. Modulation/Tilt, Formant and Amplitude are wired in V3;
- * Separation with space in V6. The Pencil is 0.5.x and never activates on any
- * path: no inference decision exists yet.
+ * 0.3.0 V2 wired Mouse, Mano, Lupa, Afinacion, Curva de nodos, Tiempo and
+ * Separacion; V3 added Modulation/Tilt, Formant and Amplitude; V6 of 0.3.0
+ * added Separation with space. 0.4.0 (V6) enables the manual Pencil: free-hand
+ * painting with no inference, with the right-button eraser.
  */
 inline bool isToolAvailable(EditorTool tool)
 {
@@ -208,6 +208,8 @@ inline bool isToolAvailable(EditorTool tool)
     case EditorTool::Zoom:
     case EditorTool::Pitch:
     case EditorTool::CurveNodes:
+    // 0.4.0 (V6): manual free-hand pencil.
+    case EditorTool::Pencil:
     case EditorTool::Timing:
     case EditorTool::Separation:
     // 0.3.0 (V6): Separation with space has its drag gesture.

@@ -263,6 +263,8 @@ public:
     // (analysis/nodes/modulation/tilt/transition); it never replaces it.
     const std::vector<float>& getPencilPitch() const { return pencilPitch; }
     const std::vector<std::uint8_t>& getPencilMask() const { return pencilMask; }
+    std::vector<float>& getPencilPitchMutable() { return pencilPitch; }
+    std::vector<std::uint8_t>& getPencilMaskMutable() { return pencilMask; }
     void setPencil(std::vector<float> pitch, std::vector<std::uint8_t> mask)
     {
         pencilPitch = std::move(pitch);

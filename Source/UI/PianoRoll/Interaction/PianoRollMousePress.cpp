@@ -100,6 +100,16 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
     clickStartedOnSegment =
         isCanvasPoint(e) && findNoteAt(adjustedX, adjustedY) != nullptr;
 
+  // 0.4.0 (V6): the pencil owns the press before the selection/menu paths.
+  // Right press becomes the eraser (or a deferred menu when outside the trace).
+  if (currentEditorTool == EditorTool::Pencil && isCanvasPoint(e))
+  {
+    if (onHideToolPill)
+      onHideToolPill();
+    if (beginPencilGestureAt(e, adjustedX, adjustedY))
+      return;
+  }
+
   if (e.mods.isPopupMenu() && isCanvasPoint(e))
   {
     // One menu for the whole piano roll: note actions when the pointer is on a
@@ -358,6 +368,11 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
 
 void PianoRollComponent::showCanvasMenuAt(juce::Point<int> screenPoint, Note* note)
 {
+  if (onCanvasMenuRequested)
+  {
+    onCanvasMenuRequested(screenPoint, note);
+    return;
+  }
   canvasPopupMenu::Content::State state;
   state.hasNote = note != nullptr;
   state.noteMuted = note != nullptr && note->isMuted();

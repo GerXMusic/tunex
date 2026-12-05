@@ -106,6 +106,7 @@ const SvgIconResource kSvgIconResources[] = {
     {GuiIcon::ZoomTool, "zoom_tool_svg"},
     {GuiIcon::CurveNodesTool, "curve_nodes_svg"},
     {GuiIcon::PencilTool, "pencil_tool_svg"},
+    {GuiIcon::EraserTool, "eraser_tool_svg"},
     {GuiIcon::PitchModulationTool, "pitch_modulation_svg"},
     {GuiIcon::PitchTiltTool, "pitch_tilt_svg"},
     {GuiIcon::SeparationSpaceTool, "separation_space_svg"},
@@ -418,6 +419,20 @@ void drawGuiIcon(juce::Graphics& g, GuiIcon icon, juce::Rectangle<float> bounds,
         body.closeSubPath();
         g.strokePath(body, juce::PathStrokeType(strokeWidth));
         g.drawLine({ at(0.30f, 0.60f), at(0.44f, 0.74f) }, strokeWidth);
+        break;
+    }
+    case GuiIcon::EraserTool:
+    {
+        // A tilted eraser block with its rubbing edge.
+        juce::Path body;
+        body.startNewSubPath(at(0.24f, 0.62f));
+        body.lineTo(at(0.62f, 0.24f));
+        body.lineTo(at(0.80f, 0.42f));
+        body.lineTo(at(0.42f, 0.80f));
+        body.closeSubPath();
+        g.strokePath(body, juce::PathStrokeType(strokeWidth));
+        g.drawLine({ at(0.24f, 0.62f), at(0.42f, 0.80f) }, strokeWidth);
+        g.drawLine({ at(0.36f, 0.50f), at(0.54f, 0.68f) }, strokeWidth);
         break;
     }
     case GuiIcon::PitchModulationTool:

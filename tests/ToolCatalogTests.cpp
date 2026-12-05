@@ -149,7 +149,7 @@ void catalogOrderAndVariants() {
   CHECK(isToolAvailable(EditorTool::PitchModulation));
   CHECK(isToolAvailable(EditorTool::PitchTilt));
   CHECK(isToolAvailable(EditorTool::Fade));
-  CHECK(!isToolAvailable(EditorTool::Pencil));
+  CHECK(isToolAvailable(EditorTool::Pencil));
   CHECK(isToolAvailable(EditorTool::SeparationWithSpace));
 
   CHECK(editModeForTool(EditorTool::CurveNodes) == EditMode::PitchDrawing);
@@ -291,20 +291,20 @@ void topBarSubmenuAndExactDispatch() {
   CHECK(bar.getSubmenuToolAt(0) == EditorTool::Timing);
   CHECK(bar.getSubmenuToolAt(1) == EditorTool::Separation);
 
-  // El Lapiz se ve pero no se activa por ningun camino. Curva de nodos esta
-  // en el icono del grupo, asi que la columna solo muestra el Lapiz.
+  // 0.4.0 (V6): the Pencil is enabled. Curva de nodos stays on the group icon,
+  // so the column carries the Pencil and clicking it selects the Pencil.
   CHECK(bar.hoverToolGroup(2));
   CHECK(bar.getSubmenuToolCount() == 1);
   CHECK(bar.getSubmenuToolAt(0) == EditorTool::Pencil);
-  CHECK(!bar.clickSubmenu(0)); // deshabilitado: el clic no llega
-  CHECK(bar.getActiveTool() == EditorTool::SeparationWithSpace);
-  CHECK(bar.clickToolGroup(2));
+  CHECK(bar.clickSubmenu(0));
+  CHECK(picked == EditorTool::Pencil);
+  CHECK(bar.getActiveTool() == EditorTool::Pencil);
+  CHECK(bar.getDisplayedToolForGroup(2) == EditorTool::Pencil);
+  bar.activateTool(EditorTool::CurveNodes);
   CHECK(bar.getActiveTool() == EditorTool::CurveNodes);
   CHECK(bar.getDisplayedToolForGroup(2) == EditorTool::CurveNodes);
-  CHECK(bar.getSubmenuToolCount() == 1);
-  CHECK(bar.getSubmenuToolAt(0) == EditorTool::Pencil);
   bar.activateTool(EditorTool::Pencil);
-  CHECK(bar.getActiveTool() == EditorTool::CurveNodes);
+  CHECK(bar.getActiveTool() == EditorTool::Pencil);
 
   // F1..F6 por el mismo camino de activacion que los iconos.
   struct KeyCase {
@@ -517,15 +517,15 @@ void floatingCardDispatch() {
     CHECK(content.clickFlyoutAt(0));
     CHECK(*choice == kEditorToolChoiceBase + static_cast<int>(EditorTool::Fade));
 
-    // Curva de nodos esta en el icono: la columna solo muestra el Lapiz,
-    // visible pero deshabilitado.
+    // 0.4.0 (V6): the Pencil column entry is enabled and selects the tool.
     CHECK(content.hoverGroupIconAt(2));
     CHECK(content.getFlyoutCountForTest() == 1);
     CHECK(content.getFlyoutToolAt(0) == EditorTool::Pencil);
-    CHECK(!content.isFlyoutLabelEnabled(0));
+    CHECK(content.isFlyoutLabelEnabled(0));
     *choice = 0;
-    CHECK(!content.clickFlyoutAt(0));
-    CHECK(*choice == 0);
+    CHECK(content.clickFlyoutAt(0));
+    CHECK(*choice == kEditorToolChoiceBase +
+                          static_cast<int>(EditorTool::Pencil));
   }
 
   // Basico: cuatro grupos y sin Formante/Amplitud.
@@ -601,17 +601,19 @@ void floatingPillMatchesTopBar() {
   CHECK(picked == EditorTool::SeparationWithSpace);
   CHECK(!pill.isOpen());
 
-  // Curva: Curva de nodos esta en el icono, asi que la columna solo trae el
-  // Lapiz; el clic no lo activa y la columna sigue abierta.
+  // 0.4.0 (V6): the Pencil column entry selects it and closes the pill.
   pill.showAt({700, 500}, host);
   CHECK(pill.getDisplayedToolAt(5) == EditorTool::SeparationWithSpace);
   CHECK(pill.hoverSlotForTest(2));
   CHECK(pill.getSubmenuCount() == 1);
   CHECK(pill.getSubmenuToolAt(0) == EditorTool::Pencil);
   CHECK(pill.clickSubmenuForTest(0));
-  CHECK(picked == EditorTool::SeparationWithSpace);
-  CHECK(pill.isOpen());
-  CHECK(pill.clickSlotForTest(2));
+  CHECK(picked == EditorTool::Pencil);
+  CHECK(!pill.isOpen());
+  pill.showAt({700, 500}, host);
+  CHECK(pill.hoverSlotForTest(2));
+  CHECK(pill.getSubmenuToolAt(0) == EditorTool::CurveNodes);
+  CHECK(pill.clickSubmenuForTest(0));
   CHECK(picked == EditorTool::CurveNodes);
   CHECK(!pill.isOpen());
 

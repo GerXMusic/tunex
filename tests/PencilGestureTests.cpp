@@ -1,0 +1,319 @@
+// TuneX - Copyright (C) 2026 Keinoaza
+// Part of TuneX, a modified version of PitchNet. Licensed under the GNU
+// Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
+//
+// 0.4.0 (V6) - pencil gesture and eraser.
+//
+// Criterion fixed in D-444 before measuring: left drag paints fractional pitch
+// with no snap, interpolates skipped frames and lightly smooths in time; a
+// pass crosses tied notes of the same region and stops at gaps/unvoiced; a
+// right hold erases under a 6 px brush and a brief right click outside the
+// drawing opens the menu on release. One gesture = one undo + one render.
+
+#include "../Source/Domain/PitchCurveProcessor.h"
+#include "../Source/Models/Project.h"
+#include "../Source/UI/PianoRollComponent.h"
+#include "../Source/Undo/PitchUndoManager.h"
+#include "TestAssert.h"
+
+#include <cmath>
+#include <iostream>
+#include <vector>
+
+namespace
+{
+constexpr int kFrames = 400;
+
+Note makeNote(int start, int end, float midi)
+{
+    Note note(start, end, midi);
+    note.setSrcStartFrame(start);
+    note.setSrcEndFrame(end);
+    note.setOriginalMidiNote(midi);
+    note.setDeltaPitch(std::vector<float>(static_cast<size_t>(end - start), 0.0f));
+    note.setOriginalDeltaPitch(
+        std::vector<float>(static_cast<size_t>(end - start), 0.0f));
+    return note;
+}
+
+Project makeProject()
+{
+    Project project;
+    auto &audio = project.getAudioData();
+    audio.sampleRate = SAMPLE_RATE;
+    audio.f0.assign(kFrames, midiToFreq(60.0f));
+    audio.basePitch.assign(kFrames, 60.0f);
+    audio.baseF0.assign(kFrames, midiToFreq(60.0f));
+    audio.deltaPitch.assign(kFrames, 0.0f);
+    audio.voicedMask.assign(kFrames, true);
+    audio.melSpectrogram.assign(kFrames, std::vector<float>(NUM_MELS, 0.0f));
+    // Two tied notes (same region) and a third after a real gap.
+    project.addNote(makeNote(40, 90, 60.0f));
+    project.addNote(makeNote(90, 140, 60.0f));
+    project.addNote(makeNote(170, 210, 60.0f));
+    PitchCurveProcessor::rebuildBaseFromNotes(project);
+    return project;
+}
+
+float targetAt(const Project &project, int frame)
+{
+    const auto &audio = project.getAudioData();
+    return audio.basePitch[static_cast<size_t>(frame)] +
+           audio.deltaPitch[static_cast<size_t>(frame)];
+}
+
+juce::MouseEvent makeEvent(const juce::Component &c, juce::Point<float> at,
+                           juce::ModifierKeys mods, bool dragged = false)
+{
+    static auto source = juce::Desktop::getInstance().getMainMouseSource();
+    return juce::MouseEvent(source, at, mods, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                            const_cast<juce::Component *>(&c),
+                            const_cast<juce::Component *>(&c),
+                            juce::Time::getCurrentTime(), at,
+                            juce::Time::getCurrentTime(), 1, dragged);
+}
+
+struct Fixture
+{
+    Project project;
+    PianoRollComponent roll;
+    PitchUndoManager history{100};
+    int renderRequests = 0;
+    int previewRequests = 0;
+    int menus = 0;
+    juce::Rectangle<int> lastMenuTarget;
+
+    Fixture()
+    {
+        project = makeProject();
+        roll.setSize(1000, 460);
+        roll.setProject(&project);
+        roll.setUndoManager(&history);
+        roll.resized();
+        roll.setScrollY((MAX_MIDI_NOTE - 60.0f) * roll.getPixelsPerSemitone() +
+                        roll.getPixelsPerSemitone() * 0.5f -
+                        (roll.getHeight() - PianoRollComponent::headerHeight) * 0.5);
+        roll.setCurrentEditorTool(EditorTool::Pencil);
+        roll.onPitchEditFinished = [this] { ++renderRequests; };
+        roll.onPitchPreviewRenderRequested = [this] { ++previewRequests; };
+        roll.onCanvasMenuRequested = [this](juce::Point<int> at, Note *)
+        {
+            ++menus;
+            lastMenuTarget = {at.x, at.y, 1, 1};
+        };
+    }
+
+    juce::Point<float> pointFor(int frame, float midi)
+    {
+        const float x = framesToSeconds(frame) * roll.getPixelsPerSecond();
+        // Row centre: yToMidi() maps the top edge, and the pencil subtracts
+        // half a row to read the row under the pointer.
+        const float y = (MAX_MIDI_NOTE - midi + 0.5f) *
+                        roll.getPixelsPerSemitone();
+        return {x + PianoRollComponent::pianoKeysWidth -
+                    static_cast<float>(roll.getScrollX()),
+                y + PianoRollComponent::headerHeight -
+                    static_cast<float>(roll.getScrollY())};
+    }
+
+    void leftDown(int frame, float midi)
+    {
+        const auto at = pointFor(frame, midi);
+        roll.mouseDown(makeEvent(roll, at, juce::ModifierKeys::leftButtonModifier));
+    }
+    void leftDrag(int frame, float midi)
+    {
+        const auto at = pointFor(frame, midi);
+        roll.mouseDrag(makeEvent(roll, at, juce::ModifierKeys::leftButtonModifier,
+                                 true));
+    }
+    void leftUp(int frame, float midi)
+    {
+        const auto at = pointFor(frame, midi);
+        roll.mouseUp(makeEvent(roll, at, juce::ModifierKeys::leftButtonModifier));
+    }
+    void leftClick(int frame, float midi)
+    {
+        leftDown(frame, midi);
+        leftUp(frame, midi);
+    }
+    void rightDown(int frame, float midi)
+    {
+        const auto at = pointFor(frame, midi);
+        roll.mouseDown(makeEvent(
+            roll, at,
+            juce::ModifierKeys::rightButtonModifier));
+    }
+    void rightDrag(int frame, float midi)
+    {
+        const auto at = pointFor(frame, midi);
+        roll.mouseDrag(makeEvent(
+            roll, at,
+            juce::ModifierKeys::rightButtonModifier,
+            true));
+    }
+    void rightUp(int frame, float midi)
+    {
+        const auto at = pointFor(frame, midi);
+        roll.mouseUp(makeEvent(
+            roll, at,
+            juce::ModifierKeys::rightButtonModifier));
+    }
+
+    Note &note(size_t index) { return project.getNotes()[index]; }
+    float paintedMidi(size_t index, int frame)
+    {
+        const Note &n = note(index);
+        const int local = frame - n.getStartFrame();
+        if (local < 0 || local >= static_cast<int>(n.getPencilPitch().size()))
+            return 0.0f;
+        return n.getRenderAdjustedMidiNote() +
+               n.getPencilPitch()[static_cast<size_t>(local)];
+    }
+};
+} // namespace
+
+int main()
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+
+    // ---- Left drag: fractional pitch, interpolation, smoothing, one undo ----
+    {
+        std::cout << "left drag\n";
+        Fixture f;
+        f.leftDown(50, 60.0f);
+        f.leftDrag(70, 64.0f);
+        // Preview equals the target the commit will leave.
+        const float previewMid = targetAt(f.project, 60);
+        f.leftUp(70, 64.0f);
+        CHECK(std::abs(targetAt(f.project, 60) - previewMid) < 1.0e-6f);
+        CHECK(std::abs(targetAt(f.project, 60) - 62.0f) < 0.2f);
+        CHECK(f.note(0).hasPencilFrames());
+        CHECK(f.renderRequests == 1);
+        CHECK(f.previewRequests == 0);
+        CHECK(f.history.canUndo());
+
+        // A linear ramp is preserved (the 1-2-1 kernel does not flatten it).
+        const float a = f.paintedMidi(0, 55);
+        const float b = f.paintedMidi(0, 60);
+        const float c = f.paintedMidi(0, 65);
+        CHECK(std::abs((b - a) - (c - b)) < 1.0e-3f);
+
+        // Undo restores the previous state; redo would reapply.
+        CHECK(f.history.undo());
+        CHECK(!f.note(0).hasPencilFrames());
+        CHECK(std::abs(targetAt(f.project, 60) - 60.0f) < 1.0e-4f);
+        CHECK(f.history.redo());
+        CHECK(std::abs(targetAt(f.project, 60) - 62.0f) < 0.2f);
+    }
+
+    // ---- No semitone snap and skipped-frame interpolation ----
+    {
+        std::cout << "fractional and interpolation\n";
+        Fixture f;
+        f.leftClick(60, 61.37f);
+        const int local = 60 - f.note(0).getStartFrame();
+        // One pixel is ~1/45 semitone here; the key point is that it is not
+        // snapped to 1 or 2.
+        CHECK(std::abs(f.note(0).getPencilPitch()[static_cast<size_t>(local)] -
+                       1.37f) < 0.03f);
+
+        Fixture g;
+        g.leftDown(50, 60.0f);
+        g.leftDrag(54, 60.8f); // four frames in one event, no intermediate ones
+        g.leftUp(54, 60.8f);
+        for (int frame = 51; frame <= 53; ++frame)
+            CHECK(g.note(0).getPencilMask()[static_cast<size_t>(
+                      frame - g.note(0).getStartFrame())] != 0);
+        const float mid = g.paintedMidi(0, 52);
+        CHECK(mid > 60.0f && mid < 60.8f);
+    }
+
+    // ---- One pass crosses tied notes and stops at a gap ----
+    {
+        std::cout << "notes and gap\n";
+        Fixture f;
+        f.leftDown(70, 60.0f);
+        f.leftDrag(110, 63.0f);
+        f.leftUp(110, 63.0f);
+        CHECK(f.note(0).hasPencilFrames());
+        CHECK(f.note(1).hasPencilFrames());
+
+        Fixture g;
+        g.leftDown(60, 60.0f);
+        g.leftDrag(180, 64.0f);
+        g.leftUp(180, 64.0f);
+        // The first two notes carry the pass; after the gap the third one has
+        // its own run (no coverage exists in the gap at all).
+        CHECK(g.note(0).hasPencilFrames());
+        CHECK(g.note(1).hasPencilFrames());
+        CHECK(g.note(2).hasPencilFrames());
+    }
+
+    // ---- Eraser: brief right click on the drawing erases; outside opens menu ----
+    {
+        std::cout << "eraser and menu\n";
+        Fixture f;
+        f.leftDown(50, 60.0f);
+        f.leftDrag(70, 64.0f);
+        f.leftUp(70, 64.0f);
+        const int local = 60 - f.note(0).getStartFrame();
+        CHECK(f.note(0).getPencilMask()[static_cast<size_t>(local)] != 0);
+        const float drawn = f.paintedMidi(0, 60);
+        const int undoBefore = f.history.canUndo() ? 1 : 0;
+
+        f.rightDown(60, drawn);
+        f.rightUp(60, drawn);
+        CHECK(f.note(0).getPencilMask()[static_cast<size_t>(local)] == 0);
+        CHECK(f.renderRequests == 2); // one more gesture, one more request
+        CHECK(f.menus == 0);
+        juce::ignoreUnused(undoBefore);
+
+        // Right click outside the drawing opens the menu on release.
+        f.menus = 0;
+        f.rightDown(300, 60.0f);
+        f.rightUp(300, 60.0f);
+        CHECK(f.menus == 1);
+
+        // A right drag never opens the menu.
+        f.menus = 0;
+        f.rightDown(60, drawn);
+        f.rightDrag(65, drawn);
+        f.rightUp(65, drawn);
+        CHECK(f.menus == 0);
+    }
+
+    // ---- A right drag erases when it touches the drawing ----
+    {
+        std::cout << "right drag erases\n";
+        Fixture f;
+        f.leftDown(50, 60.0f);
+        f.leftDrag(70, 64.0f);
+        f.leftUp(70, 64.0f);
+        const float drawn = f.paintedMidi(0, 65);
+        f.rightDown(200, 60.0f); // outside any note
+        f.rightDrag(65, drawn);
+        f.rightUp(65, drawn);
+        CHECK(f.menus == 0);
+        CHECK(f.renderRequests == 2);
+    }
+
+    // ---- Empty gesture and cancel: no undo, no render ----
+    {
+        std::cout << "empty and cancel\n";
+        Fixture f;
+        f.leftClick(300, 60.0f); // no note at that frame
+        CHECK(!f.history.canUndo());
+        CHECK(f.renderRequests == 0);
+
+        f.leftDown(50, 60.0f);
+        f.leftDrag(60, 62.0f);
+        f.roll.setCurrentEditorTool(EditorTool::CurveNodes);
+        CHECK(!f.note(0).hasPencilFrames());
+        CHECK(!f.history.canUndo());
+        CHECK(f.renderRequests == 0);
+    }
+
+    std::cout << "PencilGestureTests: ok\n";
+    return 0;
+}
