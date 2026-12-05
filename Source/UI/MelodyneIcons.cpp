@@ -16,6 +16,30 @@ juce::Path arrowCursorPath()
     return p;
 }
 
+juce::Path handPath(const juce::Rectangle<float>& box)
+{
+    // 0.3.11: a palm with four fingers and a thumb, the Mano tool.
+    const float w = box.getWidth();
+    const float h = box.getHeight();
+    const auto rect = [&](float x, float y, float rw, float rh) {
+        return juce::Rectangle<float>(box.getX() + x * w, box.getY() + y * h,
+                                      rw * w, rh * h);
+    };
+    juce::Path p;
+    p.addRoundedRectangle(rect(0.28f, 0.48f, 0.52f, 0.42f), 0.10f * w);
+    p.addRoundedRectangle(rect(0.31f, 0.22f, 0.10f, 0.40f), 0.05f * w);
+    p.addRoundedRectangle(rect(0.43f, 0.15f, 0.10f, 0.47f), 0.05f * w);
+    p.addRoundedRectangle(rect(0.55f, 0.19f, 0.10f, 0.43f), 0.05f * w);
+    p.addRoundedRectangle(rect(0.67f, 0.27f, 0.10f, 0.35f), 0.05f * w);
+    juce::Path thumb;
+    const auto tr = rect(0.12f, 0.42f, 0.16f, 0.36f);
+    thumb.addRoundedRectangle(tr, 0.08f * w);
+    thumb.applyTransform(juce::AffineTransform::rotation(
+        -0.85f, tr.getCentreX(), tr.getCentreY()));
+    p.addPath(thumb);
+    return p;
+}
+
 juce::Path gearPath()
 {
     juce::Path p;
@@ -143,16 +167,21 @@ void drawGuiIcon(juce::Graphics& g, GuiIcon icon, juce::Rectangle<float> bounds,
     }
     case GuiIcon::PitchTool:
     {
+        // 0.3.11: vertical double arrow, the stretch figure without the bars.
         juce::Path p;
-        p.startNewSubPath(at(0.12f, 0.70f));
-        p.cubicTo(at(0.30f, 0.70f), at(0.36f, 0.30f), at(0.52f, 0.30f));
-        p.cubicTo(at(0.68f, 0.30f), at(0.70f, 0.60f), at(0.88f, 0.58f));
-        g.strokePath(p, juce::PathStrokeType(2.0f, juce::PathStrokeType::curved,
+        p.startNewSubPath(at(0.50f, 0.12f));
+        p.lineTo(at(0.50f, 0.88f));
+        p.startNewSubPath(at(0.50f, 0.12f));
+        p.lineTo(at(0.35f, 0.27f));
+        p.startNewSubPath(at(0.50f, 0.12f));
+        p.lineTo(at(0.65f, 0.27f));
+        p.startNewSubPath(at(0.50f, 0.88f));
+        p.lineTo(at(0.35f, 0.73f));
+        p.startNewSubPath(at(0.50f, 0.88f));
+        p.lineTo(at(0.65f, 0.73f));
+        g.strokePath(p, juce::PathStrokeType(strokeWidth * 1.2f,
+                                             juce::PathStrokeType::curved,
                                              juce::PathStrokeType::rounded));
-        g.fillEllipse(juce::Rectangle<float>(0.0f, 0.0f, 0.17f * w, 0.17f * w)
-                          .withCentre(at(0.12f, 0.70f)));
-        g.fillEllipse(juce::Rectangle<float>(0.0f, 0.0f, 0.17f * w, 0.17f * w)
-                          .withCentre(at(0.88f, 0.58f)));
         break;
     }
     case GuiIcon::FormantTool:
@@ -173,28 +202,39 @@ void drawGuiIcon(juce::Graphics& g, GuiIcon icon, juce::Rectangle<float> bounds,
     }
     case GuiIcon::AmplitudeTool:
     {
-        const float heights[] = {0.30f, 0.52f, 0.78f, 0.42f, 0.64f};
-        for (int i = 0; i < 5; ++i)
-        {
-            const float x = 0.18f + static_cast<float>(i) * 0.16f;
-            const float hh = heights[i];
-            g.fillRoundedRectangle(juce::Rectangle<float>(
-                                       box.getX() + x * w - 1.8f,
-                                       box.getY() + (0.5f - hh * 0.5f) * h,
-                                       3.6f, hh * h),
-                                   1.8f);
-        }
+        // 0.3.11: the stretch figure, vertical: two note borders and the
+        // vertical double arrow between them.
+        g.drawLine({ at(0.28f, 0.16f), at(0.72f, 0.16f) }, strokeWidth);
+        g.drawLine({ at(0.28f, 0.84f), at(0.72f, 0.84f) }, strokeWidth);
+        juce::Path arrow;
+        arrow.startNewSubPath(at(0.50f, 0.22f));
+        arrow.lineTo(at(0.50f, 0.78f));
+        arrow.startNewSubPath(at(0.50f, 0.22f));
+        arrow.lineTo(at(0.37f, 0.37f));
+        arrow.startNewSubPath(at(0.50f, 0.22f));
+        arrow.lineTo(at(0.63f, 0.37f));
+        arrow.startNewSubPath(at(0.50f, 0.78f));
+        arrow.lineTo(at(0.37f, 0.63f));
+        arrow.startNewSubPath(at(0.50f, 0.78f));
+        arrow.lineTo(at(0.63f, 0.63f));
+        g.strokePath(arrow, juce::PathStrokeType(strokeWidth * 1.2f,
+                                                  juce::PathStrokeType::curved,
+                                                  juce::PathStrokeType::rounded));
         break;
     }
     case GuiIcon::SeparationTool:
     {
-        g.drawLine({ at(0.20f, 0.16f), at(0.78f, 0.78f) }, strokeWidth);
-        g.drawLine({ at(0.80f, 0.16f), at(0.22f, 0.78f) }, strokeWidth);
-        g.drawEllipse(juce::Rectangle<float>(0.0f, 0.0f, 0.16f, 0.16f)
-                          .withCentre(at(0.18f, 0.82f)),
+        // 0.3.11: scissors for the fixed and floating bars (the cursor keeps
+        // its current cut figure).
+        g.drawLine({ at(0.18f, 0.12f), at(0.68f, 0.54f) }, strokeWidth);
+        g.drawLine({ at(0.82f, 0.12f), at(0.32f, 0.54f) }, strokeWidth);
+        g.drawLine({ at(0.68f, 0.54f), at(0.78f, 0.76f) }, strokeWidth);
+        g.drawLine({ at(0.32f, 0.54f), at(0.22f, 0.76f) }, strokeWidth);
+        g.drawEllipse(juce::Rectangle<float>(0.0f, 0.0f, 0.15f * w, 0.15f * h)
+                          .withCentre(at(0.80f, 0.84f)),
                       strokeWidth);
-        g.drawEllipse(juce::Rectangle<float>(0.0f, 0.0f, 0.16f, 0.16f)
-                          .withCentre(at(0.82f, 0.82f)),
+        g.drawEllipse(juce::Rectangle<float>(0.0f, 0.0f, 0.15f * w, 0.15f * h)
+                          .withCentre(at(0.20f, 0.84f)),
                       strokeWidth);
         break;
     }
@@ -210,28 +250,18 @@ void drawGuiIcon(juce::Graphics& g, GuiIcon icon, juce::Rectangle<float> bounds,
     }
     case GuiIcon::PanTool:
     {
-        // Four-way move glyph: a cross with an open hand's fingers implied by
-        // the arrowheads.
-        g.drawLine({ at(0.50f, 0.16f), at(0.50f, 0.84f) }, strokeWidth);
-        g.drawLine({ at(0.16f, 0.50f), at(0.84f, 0.50f) }, strokeWidth);
-        g.drawLine({ at(0.38f, 0.28f), at(0.50f, 0.16f) }, strokeWidth);
-        g.drawLine({ at(0.62f, 0.28f), at(0.50f, 0.16f) }, strokeWidth);
-        g.drawLine({ at(0.38f, 0.72f), at(0.50f, 0.84f) }, strokeWidth);
-        g.drawLine({ at(0.62f, 0.72f), at(0.50f, 0.84f) }, strokeWidth);
-        g.drawLine({ at(0.28f, 0.38f), at(0.16f, 0.50f) }, strokeWidth);
-        g.drawLine({ at(0.28f, 0.62f), at(0.16f, 0.50f) }, strokeWidth);
-        g.drawLine({ at(0.72f, 0.38f), at(0.84f, 0.50f) }, strokeWidth);
-        g.drawLine({ at(0.72f, 0.62f), at(0.84f, 0.50f) }, strokeWidth);
+        // 0.3.11: a hand (the Mano tool), not the old four-way cross.
+        g.fillPath(handPath(box));
         break;
     }
     case GuiIcon::ZoomTool:
     {
-        g.drawEllipse(juce::Rectangle<float>(0.0f, 0.0f, 0.56f * w, 0.56f * h)
-                          .withCentre(at(0.44f, 0.44f)),
+        // 0.3.11: the plain white magnifier (the same figure as the Ctrl
+        // cursor), without the old plus inside the lens.
+        g.drawEllipse(juce::Rectangle<float>(0.0f, 0.0f, 0.58f * w, 0.58f * h)
+                          .withCentre(at(0.42f, 0.42f)),
                       strokeWidth);
-        g.drawLine({ at(0.66f, 0.68f), at(0.86f, 0.88f) }, strokeWidth * 1.4f);
-        g.drawLine({ at(0.26f, 0.44f), at(0.62f, 0.44f) }, strokeWidth);
-        g.drawLine({ at(0.44f, 0.26f), at(0.44f, 0.62f) }, strokeWidth);
+        g.drawLine({ at(0.66f, 0.68f), at(0.88f, 0.90f) }, strokeWidth * 1.5f);
         break;
     }
     case GuiIcon::CurveNodesTool:
@@ -265,23 +295,49 @@ void drawGuiIcon(juce::Graphics& g, GuiIcon icon, juce::Rectangle<float> bounds,
     }
     case GuiIcon::PitchModulationTool:
     {
-        juce::Path p;
-        p.startNewSubPath(at(0.10f, 0.50f));
-        p.cubicTo(at(0.22f, 0.14f), at(0.34f, 0.14f), at(0.46f, 0.50f));
-        p.cubicTo(at(0.58f, 0.86f), at(0.70f, 0.86f), at(0.82f, 0.50f));
-        p.lineTo(at(0.92f, 0.50f));
-        g.strokePath(p, juce::PathStrokeType(strokeWidth,
-                                             juce::PathStrokeType::curved,
-                                             juce::PathStrokeType::rounded));
+        // 0.3.11: the wave plus a vertical stretch arrow on its right.
+        juce::Path wave;
+        wave.startNewSubPath(at(0.06f, 0.50f));
+        wave.cubicTo(at(0.14f, 0.20f), at(0.26f, 0.20f), at(0.36f, 0.50f));
+        wave.cubicTo(at(0.46f, 0.80f), at(0.56f, 0.80f), at(0.64f, 0.50f));
+        g.strokePath(wave, juce::PathStrokeType(strokeWidth,
+                                                juce::PathStrokeType::curved,
+                                                juce::PathStrokeType::rounded));
+        juce::Path arrow;
+        arrow.startNewSubPath(at(0.86f, 0.14f));
+        arrow.lineTo(at(0.86f, 0.86f));
+        arrow.startNewSubPath(at(0.86f, 0.14f));
+        arrow.lineTo(at(0.76f, 0.26f));
+        arrow.startNewSubPath(at(0.86f, 0.14f));
+        arrow.lineTo(at(0.96f, 0.26f));
+        arrow.startNewSubPath(at(0.86f, 0.86f));
+        arrow.lineTo(at(0.76f, 0.74f));
+        arrow.startNewSubPath(at(0.86f, 0.86f));
+        arrow.lineTo(at(0.96f, 0.74f));
+        g.strokePath(arrow, stroke);
         break;
     }
     case GuiIcon::PitchTiltTool:
     {
-        g.drawLine({ at(0.16f, 0.74f), at(0.84f, 0.26f) }, strokeWidth);
-        g.fillEllipse(juce::Rectangle<float>(0.0f, 0.0f, 0.14f * w, 0.14f * w)
-                          .withCentre(at(0.16f, 0.74f)));
-        g.fillEllipse(juce::Rectangle<float>(0.0f, 0.0f, 0.14f * w, 0.14f * w)
-                          .withCentre(at(0.84f, 0.26f)));
+        // 0.3.11: a Bezier at roughly 30 degrees plus the vertical arrow.
+        juce::Path curve;
+        curve.startNewSubPath(at(0.06f, 0.72f));
+        curve.cubicTo(at(0.24f, 0.62f), at(0.44f, 0.46f), at(0.64f, 0.36f));
+        g.strokePath(curve, juce::PathStrokeType(strokeWidth,
+                                                 juce::PathStrokeType::curved,
+                                                 juce::PathStrokeType::rounded));
+        juce::Path arrow;
+        arrow.startNewSubPath(at(0.84f, 0.14f));
+        arrow.lineTo(at(0.84f, 0.86f));
+        arrow.startNewSubPath(at(0.84f, 0.14f));
+        arrow.lineTo(at(0.74f, 0.26f));
+        arrow.startNewSubPath(at(0.84f, 0.14f));
+        arrow.lineTo(at(0.94f, 0.26f));
+        arrow.startNewSubPath(at(0.84f, 0.86f));
+        arrow.lineTo(at(0.74f, 0.74f));
+        arrow.startNewSubPath(at(0.84f, 0.86f));
+        arrow.lineTo(at(0.94f, 0.74f));
+        g.strokePath(arrow, stroke);
         break;
     }
     case GuiIcon::SeparationSpaceTool:
@@ -427,7 +483,7 @@ void strokeOutlined(juce::Graphics& g, const juce::Path& path, float size,
 }
 } // namespace
 
-juce::Image makeToolCursorImage(GuiIcon icon, int size)
+juce::Image makeToolCursorImage(GuiIcon icon, int size, bool invertBadge)
 {
     size = juce::jmax(16, size);
     juce::Image image(juce::Image::ARGB, size, size, true);
@@ -453,12 +509,69 @@ juce::Image makeToolCursorImage(GuiIcon icon, int size)
     const juce::Rectangle<float> box(
         static_cast<float>(size) - badge - 1.0f,
         static_cast<float>(size) - badge - 1.0f, badge, badge);
-    g.setColour(juce::Colour(0xF0181B20));
+    g.setColour(invertBadge ? juce::Colours::white
+                            : juce::Colour(0xF0181B20));
     g.fillRoundedRectangle(box, badge * 0.24f);
-    g.setColour(juce::Colours::white.withAlpha(0.55f));
+    g.setColour(invertBadge ? juce::Colour(0x99000000)
+                            : juce::Colours::white.withAlpha(0.55f));
     g.drawRoundedRectangle(box.reduced(0.5f), badge * 0.24f, 1.0f);
-    drawGuiIcon(g, icon, box.reduced(badge * 0.16f), juce::Colours::white,
-                juce::jmax(1.2f, static_cast<float>(size) * 0.05f));
+    if (icon == GuiIcon::FormantTool && invertBadge)
+    {
+        // 0.3.11: the Formant cursor is white-on-black inverted to black-on-
+        // white and its three bars are wider (the toolbar icon stays as is).
+        const auto inner = box.reduced(badge * 0.12f);
+        const float barW = inner.getWidth() * 0.20f;
+        const float heights[] = {0.52f, 0.86f, 0.42f};
+        const float xs[] = {0.22f, 0.50f, 0.78f};
+        g.setColour(juce::Colours::black);
+        for (int i = 0; i < 3; ++i)
+        {
+            const float cx = inner.getX() + xs[i] * inner.getWidth();
+            const float hh = heights[i] * inner.getHeight();
+            g.fillRoundedRectangle(cx - barW * 0.5f,
+                                   inner.getCentreY() - hh * 0.5f, barW, hh,
+                                   barW * 0.5f);
+        }
+        const float dot = inner.getWidth() * 0.14f;
+        g.fillEllipse(inner.getCentreX() - dot * 0.5f,
+                      inner.getBottom() - dot * 0.9f, dot, dot);
+    }
+    else
+    {
+        drawGuiIcon(g, icon, box.reduced(badge * 0.16f),
+                    invertBadge ? juce::Colours::black : juce::Colours::white,
+                    juce::jmax(1.2f, static_cast<float>(size) * 0.05f));
+    }
+    return image;
+}
+
+juce::Image makeOutlinedToolCursorImage(GuiIcon icon, int size)
+{
+    // 0.3.11: a standalone white glyph with a dark halo for the tools whose
+    // cursor is the figure itself (hand, magnifier, vertical arrows, wave,
+    // tilt, amplitude). The icon box is large so the gesture reads at once.
+    size = juce::jmax(16, size);
+    juce::Image image(juce::Image::ARGB, size, size, true);
+    juce::Graphics g(image);
+    g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+    const float s = static_cast<float>(size);
+    const auto box = juce::Rectangle<float>(s * 0.10f, s * 0.10f, s * 0.80f,
+                                            s * 0.80f);
+    const float offset = s * 0.045f;
+    const float darkWidth = juce::jmax(2.8f, s * 0.105f);
+    const float whiteWidth = juce::jmax(1.8f, s * 0.065f);
+    g.setColour(juce::Colour(0xE6000000));
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx)
+        {
+            if (dx == 0 && dy == 0)
+                continue;
+            drawGuiIcon(g, icon,
+                        box.translated(static_cast<float>(dx) * offset,
+                                       static_cast<float>(dy) * offset),
+                        juce::Colour(0xE6000000), darkWidth);
+        }
+    drawGuiIcon(g, icon, box, juce::Colours::white, whiteWidth);
     return image;
 }
 

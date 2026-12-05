@@ -52,6 +52,8 @@ void drawGuiIcon(juce::Graphics& g, GuiIcon icon,
  *  arrow plus a badge with the same vector icon the toolbar draws, so the
  *  pointer and the toolbar can never drift apart. The stretch and transition
  *  cursors are the two contextual gestures (note borders and Bezier joins). */
-juce::Image makeToolCursorImage(GuiIcon icon, int size = 32);
+juce::Image makeToolCursorImage(GuiIcon icon, int size = 32,
+                                bool invertBadge = false);
+juce::Image makeOutlinedToolCursorImage(GuiIcon icon, int size = 32);
 juce::Image makeStretchCursorImage(int size = 32);
 juce::Image makeTransitionCursorImage(int size = 32);

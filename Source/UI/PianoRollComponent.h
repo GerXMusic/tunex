@@ -964,6 +964,9 @@ private:
   // 0.3.9: one cursor per catalog tool, drawn from the same vector icons as the
   // toolbar, plus the two contextual gestures of the piano roll.
   std::array<juce::MouseCursor, kEditorToolCount> toolMouseCursors;
+  // 0.3.11: standalone glyph cursors (hand, magnifier, vertical arrows, wave,
+  // tilt and amplitude) instead of the arrow + small badge.
+  std::array<juce::MouseCursor, kEditorToolCount> outlinedMouseCursors;
   juce::MouseCursor stretchMouseCursor;
   juce::MouseCursor transitionMouseCursor;
 

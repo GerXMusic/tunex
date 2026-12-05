@@ -446,14 +446,27 @@ bool PianoRollComponent::handleSmartControlClick(float worldX, float worldY,
 
 juce::MouseCursor PianoRollComponent::canvasCursorForCurrentTool() const
 {
-  // 0.3.9: the active tool shows its own toolbar icon on the canvas. Main is
-  // the plain arrow (the same figure the toolbar uses for it).
+  // 0.3.11: Main is the plain arrow. Pan/Zoom and the gesture tools show the
+  // standalone figure (hand, lupa, arrows, wave, tilt, amplitude). Formant
+  // keeps the arrow + inverted badge; the rest keep the arrow + badge.
   if (currentEditorTool == EditorTool::Main)
     return juce::MouseCursor::NormalCursor;
   const int index = static_cast<int>(currentEditorTool);
-  if (index >= 0 && index < kEditorToolCount)
+  if (index < 0 || index >= kEditorToolCount)
+    return juce::MouseCursor::NormalCursor;
+  switch (currentEditorTool)
+  {
+  case EditorTool::Pan:
+  case EditorTool::Pitch:
+  case EditorTool::PitchModulation:
+  case EditorTool::PitchTilt:
+  case EditorTool::Amplitude:
+    return outlinedMouseCursors[static_cast<size_t>(index)];
+  case EditorTool::Zoom:
+    return zoomMouseCursor; // the white lupa, same as the Ctrl cursor
+  default:
     return toolMouseCursors[static_cast<size_t>(index)];
-  return juce::MouseCursor::NormalCursor;
+  }
 }
 
 bool PianoRollComponent::pointerTimingStretchHoverAt(float worldX,

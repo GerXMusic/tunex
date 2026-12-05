@@ -646,17 +646,53 @@ void saveCursorImage(const juce::Image &image, const juce::String &name) {
     juce::PNGImageFormat().writeImageToStream(big, stream);
 }
 
+void saveToolIconStrip() {
+  // 0.3.11: the same glyph the fixed and floating bars draw, on the dark bar.
+  constexpr int cell = 64;
+  constexpr int count = kEditorToolCount;
+  juce::Image image(juce::Image::ARGB, cell * count, cell, true);
+  {
+    juce::Graphics g(image);
+    g.fillAll(juce::Colours::black);
+    for (int i = 0; i < count; ++i) {
+      drawGuiIcon(g, iconForTool(static_cast<EditorTool>(i)),
+                  juce::Rectangle<float>(static_cast<float>(i * cell + 12),
+                                         12.0f,
+                                         static_cast<float>(cell - 24),
+                                         static_cast<float>(cell - 24)),
+                  juce::Colours::white, 2.2f);
+    }
+  }
+  auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                 .getChildFile("opencode")
+                 .getChildFile("v0310");
+  dir.createDirectory();
+  auto file = dir.getChildFile("toolbar-icons.png");
+  file.deleteFile();
+  juce::FileOutputStream stream(file);
+  if (stream.openedOk())
+    juce::PNGImageFormat().writeImageToStream(image, stream);
+}
+
 void everyToolHasItsOwnCursorImage() {
   // 0.3.9: the piano-roll cursor of each catalog tool is drawn from the same
   // vector icon as the toolbar; the two contextual gestures have their own.
   for (const auto &group : editorToolGroups()) {
     for (int i = 0; i < juce::jmax(1, group.submenuCount); ++i) {
       const EditorTool tool = i == 0 ? group.tool : group.submenu[static_cast<size_t>(i)];
-      const auto image = makeToolCursorImage(iconForTool(tool));
+      const auto image = makeToolCursorImage(
+          iconForTool(tool), 32, tool == EditorTool::Formant);
       CHECK(image.isValid());
       CHECK(image.getWidth() == 32 && image.getHeight() == 32);
-      saveCursorImage(image, "cursor-" + juce::String(static_cast<int>(tool)) +
-                                 "-" + juce::String(toolLabelKey(tool)) + ".png");
+      saveCursorImage(image, "cursor-badge-" +
+                                 juce::String(static_cast<int>(tool)) + "-" +
+                                 juce::String(toolLabelKey(tool)) + ".png");
+      const auto outlined = makeOutlinedToolCursorImage(iconForTool(tool));
+      CHECK(outlined.isValid());
+      CHECK(outlined.getWidth() == 32 && outlined.getHeight() == 32);
+      saveCursorImage(outlined, "cursor-outline-" +
+                                    juce::String(static_cast<int>(tool)) + "-" +
+                                    juce::String(toolLabelKey(tool)) + ".png");
     }
   }
   const auto stretch = makeStretchCursorImage();
@@ -680,6 +716,7 @@ int main() {
   floatingCardDispatch();
   floatingPillMatchesTopBar();
   viewToolsDoNotEdit();
+  saveToolIconStrip();
   everyToolHasItsOwnCursorImage();
   std::printf("ToolCatalogTests passed\n");
   return 0;

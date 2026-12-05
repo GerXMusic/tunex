@@ -88,8 +88,10 @@ namespace
     auto image = juce::ImageFileFormat::loadFrom(
         BinaryData::zoom_png,
         static_cast<size_t>(BinaryData::zoom_pngSize));
-    return image.rescaled(image.getWidth() / 2, (image.getHeight() + 1) / 2,
-                          juce::Graphics::highResamplingQuality);
+    image = image.rescaled(image.getWidth() / 2, (image.getHeight() + 1) / 2,
+                           juce::Graphics::highResamplingQuality);
+    // 0.3.11: the Ctrl lupa ships black; the user asked for it white.
+    return recolourOpaqueWhite(image);
   }
 
   using pianoRollView::getScaleAccentColour;
@@ -146,8 +148,18 @@ PianoRollComponent::PianoRollComponent()
   // same vector icon as the toolbar. The two contextual gestures (stretch and
   // transition) have their own figures.
   for (int i = 0; i < kEditorToolCount; ++i)
-    toolMouseCursors[static_cast<size_t>(i)] = juce::MouseCursor(
-        makeToolCursorImage(iconForTool(static_cast<EditorTool>(i))), 1, 1);
+  {
+    const auto tool = static_cast<EditorTool>(i);
+    const auto icon = iconForTool(tool);
+    // 0.3.11: the Formant cursor is the only inverted badge (white with black
+    // and wider bars).
+    toolMouseCursors[static_cast<size_t>(i)] =
+        juce::MouseCursor(makeToolCursorImage(
+                              icon, 32, tool == EditorTool::Formant),
+                          1, 1);
+    outlinedMouseCursors[static_cast<size_t>(i)] = juce::MouseCursor(
+        makeOutlinedToolCursorImage(icon), 16, 16);
+  }
   stretchMouseCursor = juce::MouseCursor(makeStretchCursorImage(), 16, 16);
   transitionMouseCursor =
       juce::MouseCursor(makeTransitionCursorImage(), 16, 16);
