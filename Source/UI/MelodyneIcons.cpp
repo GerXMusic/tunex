@@ -1,4 +1,9 @@
 #include "MelodyneIcons.h"
+#include "../Utils/UI/SvgUtils.h"
+#include "BinaryData.h"
+
+#include <map>
+#include <set>
 
 namespace
 {
@@ -64,9 +69,129 @@ juce::Path gearPath()
 }
 } // namespace
 
+namespace
+{
+// 0.3.12: optional SVG overrides, one file per icon in Resources/images/.
+//
+// If Resources/images/<name>.svg exists it is embedded by juce_add_binary_data
+// and replaces the built-in vector figure everywhere: fixed bar, floating
+// card, tool pill, side rail and every tool cursor (the cursor badge reuses
+// this same draw). Without the file the code-drawn path below is used, so the
+// build never depends on the art being present.
+//
+// The strings are the identifiers BinaryData generates, not the file names:
+// juce_add_binary_data keeps [A-Za-z0-9_], turns '.' into '_' and DROPS '-' and
+// spaces. That is why every file below uses underscores (pitch_tool.svg ->
+// pitch_tool_svg) and the 'midiguide_svg' spelling has no dash.
+struct SvgIconResource
+{
+    GuiIcon icon;
+    const char* resourceName;
+};
+
+const SvgIconResource kSvgIconResources[] = {
+    {GuiIcon::Notes, "notes_svg"},
+    {GuiIcon::Engine, "engine_svg"},
+    {GuiIcon::Tracks, "tracks_svg"},
+    {GuiIcon::Harmony, "harmony_svg"},
+    {GuiIcon::MidiGuide, "midiguide_svg"},
+    {GuiIcon::Settings, "settings_svg"},
+    {GuiIcon::MainTool, "main_tool_svg"},
+    {GuiIcon::PitchTool, "pitch_tool_svg"},
+    {GuiIcon::FormantTool, "formant_tool_svg"},
+    {GuiIcon::AmplitudeTool, "amplitude_tool_svg"},
+    {GuiIcon::SeparationTool, "separation_tool_svg"},
+    {GuiIcon::TimingTool, "timing_tool_svg"},
+    {GuiIcon::PanTool, "pan_tool_svg"},
+    {GuiIcon::ZoomTool, "zoom_tool_svg"},
+    {GuiIcon::CurveNodesTool, "curve_nodes_svg"},
+    {GuiIcon::PencilTool, "pencil_tool_svg"},
+    {GuiIcon::PitchModulationTool, "pitch_modulation_svg"},
+    {GuiIcon::PitchTiltTool, "pitch_tilt_svg"},
+    {GuiIcon::SeparationSpaceTool, "separation_space_svg"},
+    {GuiIcon::Menu, "menu_svg"},
+    {GuiIcon::Close, "close_svg"},
+    {GuiIcon::ChevronDown, "chevron_down_svg"},
+    {GuiIcon::ChevronLeft, "chevron_left_svg"},
+    {GuiIcon::ChevronRight, "chevron_right_svg"},
+    {GuiIcon::Play, "play_svg"},
+    {GuiIcon::Stop, "stop_svg"},
+    {GuiIcon::Loop, "loop_svg"},
+    {GuiIcon::Undo, "undo_svg"},
+    {GuiIcon::Redo, "redo_svg"},
+    {GuiIcon::Record, "record_svg"},
+    {GuiIcon::Audition, "audition_svg"},
+};
+
+// Parsed and tinted per (icon, colour). Theme colours are a tiny fixed set, so
+// the map stays small; parsing an SVG on every repaint would not.
+struct SvgIconKey
+{
+    int icon;
+    juce::uint32 argb;
+
+    bool operator<(const SvgIconKey& other) const
+    {
+        if (icon != other.icon)
+            return icon < other.icon;
+        return argb < other.argb;
+    }
+};
+
+const juce::Drawable* findSvgIcon(GuiIcon icon, juce::Colour colour)
+{
+    static std::map<SvgIconKey, std::unique_ptr<juce::Drawable>> cache;
+    static std::set<int> unavailable;
+
+    const int iconId = static_cast<int>(icon);
+    if (unavailable.count(iconId) != 0)
+        return nullptr;
+
+    const SvgIconKey key{iconId, colour.getARGB()};
+    if (const auto found = cache.find(key); found != cache.end())
+        return found->second.get();
+
+    const char* resourceName = nullptr;
+    for (const auto& entry : kSvgIconResources)
+    {
+        if (entry.icon == icon)
+        {
+            resourceName = entry.resourceName;
+            break;
+        }
+    }
+    if (resourceName == nullptr)
+        return nullptr;
+
+    int size = 0;
+    const char* data = BinaryData::getNamedResource(resourceName, size);
+    auto drawable = (data != nullptr && size > 0)
+                        ? SvgUtils::loadSvg(data, size, colour)
+                        : nullptr;
+    if (drawable == nullptr)
+    {
+        // Remember the miss so a repaint never re-hashes and re-parses.
+        unavailable.insert(iconId);
+        return nullptr;
+    }
+
+    auto* raw = drawable.get();
+    cache.emplace(key, std::move(drawable));
+    return raw;
+}
+} // namespace
+
 void drawGuiIcon(juce::Graphics& g, GuiIcon icon, juce::Rectangle<float> bounds,
                  juce::Colour colour, float strokeWidth)
 {
+    // 0.3.12: an editable SVG in Resources/images/<name>.svg wins over the
+    // built-in path. Same square box for both, so layout never shifts.
+    if (const auto* svg = findSvgIcon(icon, colour))
+    {
+        svg->drawWithin(g, bounds, juce::RectanglePlacement::centred, 1.0f);
+        return;
+    }
+
     const auto box = bounds.reduced(0.5f);
     const float w = box.getWidth();
     const float h = box.getHeight();

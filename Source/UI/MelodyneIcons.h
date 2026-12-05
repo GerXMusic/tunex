@@ -8,6 +8,10 @@
  * floating tool pill stay crisp at every scale and in every host zoom. The
  * set is intentionally small: it covers the Melodyne tool row and the SynthV
  * rail, nothing else.
+ *
+ * 0.3.12: any figure can be replaced by an editable SVG dropped into
+ * Resources/images/ (see docs/iconos-svg.md for the file names). The built-in
+ * paths stay as the fallback when the file is absent.
  */
 enum class GuiIcon
 {
