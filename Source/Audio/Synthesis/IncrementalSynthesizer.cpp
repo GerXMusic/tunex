@@ -3,6 +3,7 @@
 #include "FormantShifter.h"
 #include "OriginalWaveformRestore.h"
 #include "../../Utils/Core/NoteGainCurve.h"
+#include "../../Utils/Core/NoteFadeEnvelope.h"
 #include "../../Domain/PitchCurveProcessor.h"
 #include "../../Utils/Core/AppLogger.h"
 #include "../../Utils/Core/Constants.h"
@@ -2256,9 +2257,27 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
               gainRegions, startSample, samplesToWrite,
               audioData.waveform.getNumSamples(), hopSize);
 
+          // 0.3.13: per-note gain fades, multiplied after volume/mute so both
+          // amplitude edits compose. Notes without fades keep gain 1.
+          std::vector<NoteFadeEnvelope::Region> fadeRegions;
+          for (const auto& note : capturedProject->getNotes())
+            if (!note.isRest() &&
+                (note.getFadeInFrames() > 0 || note.getFadeOutFrames() > 0))
+              fadeRegions.push_back(
+                  {note.getStartFrame() * hopSize,
+                   note.getEndFrame() * hopSize, note.getFadeInFrames(),
+                   note.getFadeOutFrames(), note.getFadeInCurve(),
+                   note.getFadeOutCurve()});
+          const auto fadeGain = NoteFadeEnvelope::build(
+              fadeRegions, startSample, samplesToWrite,
+              audioData.waveform.getNumSamples(), hopSize);
+
           for (int i = 0; i < samplesToWrite; ++i) {
             targetSegment[static_cast<size_t>(i)] *=
                 sampleGain[static_cast<size_t>(i)];
+            if (!fadeGain.empty())
+              targetSegment[static_cast<size_t>(i)] *=
+                  fadeGain[static_cast<size_t>(i)];
           }
 
           // A neutral dirty note is an explicit reset: its body must be the

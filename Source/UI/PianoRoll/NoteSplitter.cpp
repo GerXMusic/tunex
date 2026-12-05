@@ -91,6 +91,12 @@ bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame,
     // Store original note data for undo
     Note originalNote = *note;
 
+    // 0.3.13: the outer fades survive a cut; the new inner edges do not.
+    const int parentFadeInFrames = note->getFadeInFrames();
+    const int parentFadeOutFrames = note->getFadeOutFrames();
+    const float parentFadeInCurve = note->getFadeInCurve();
+    const float parentFadeOutCurve = note->getFadeOutCurve();
+
     // D-303: el corte separa dos centros. El visible/editable de cada mitad
     // pasa a ser la media local de la curva blanca actual; el de audio (el que
     // construye la base del motor) se conserva en renderCenterOffset para que
@@ -321,6 +327,20 @@ bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame,
     note->setEndFrame(splitFrame);
     note->setSrcEndFrame(srcSplitFrame);
 
+    // 0.3.13: conservative fade policy. The left half keeps the fade-in at the
+    // outer left border (clamped to its own half), the right half keeps the
+    // fade-out at the outer right border. Both new inner edges start with no
+    // fade, which is what the gesture would produce if the note had been cut
+    // before the fades were edited.
+    note->setFadeInFrames(parentFadeInFrames);
+    note->setFadeInCurve(parentFadeInCurve);
+    note->setFadeOutFrames(0);
+    note->setFadeOutCurve(0.0f);
+    secondNote.setFadeInFrames(0);
+    secondNote.setFadeInCurve(0.0f);
+    secondNote.setFadeOutFrames(parentFadeOutFrames);
+    secondNote.setFadeOutCurve(parentFadeOutCurve);
+
     NoteAmplitude::update(*note, audioData);
     NoteAmplitude::update(secondNote, audioData);
 
@@ -386,6 +406,11 @@ bool NoteSplitter::splitNoteWithSpace(Note* note, int holeStartFrame,
         gap.setGap(true);
         gap.setDeleted(true);
         gap.setRest(true);
+        // 0.3.13: a tombstone has no gain envelope of its own.
+        gap.setFadeInFrames(0);
+        gap.setFadeOutFrames(0);
+        gap.setFadeInCurve(0.0f);
+        gap.setFadeOutCurve(0.0f);
         DocumentNoteSelection::setNoteSelected(*project, gap, false);
     };
     const auto prepare = [](Note &part) {
@@ -562,6 +587,13 @@ bool NoteSplitter::mergeNotes(Note *first, Note *second)
     Note mergedNote = firstNote;
     mergedNote.setEndFrame(secondNote.getEndFrame());
     mergedNote.setSrcEndFrame(secondNote.getSrcEndFrame());
+
+    // 0.3.13: keep the two OUTER fades and drop the interior ones (the first
+    // note's fade-out and the second note's fade-in disappear with the seam).
+    mergedNote.setFadeInFrames(firstNote.getFadeInFrames());
+    mergedNote.setFadeInCurve(firstNote.getFadeInCurve());
+    mergedNote.setFadeOutFrames(secondNote.getFadeOutFrames());
+    mergedNote.setFadeOutCurve(secondNote.getFadeOutCurve());
 
     NoteAmplitude::update(mergedNote, project->getAudioData());
 

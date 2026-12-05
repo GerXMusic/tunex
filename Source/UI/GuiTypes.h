@@ -46,12 +46,17 @@ enum class EditorTool
     PitchTilt = 9,
     CurveNodes = 10,
     Pencil = 11,
-    SeparationWithSpace = 12
+    SeparationWithSpace = 12,
+    // 0.3.13: gain fades. They live in the Amplitude group and are appended so
+    // the numeric value of every existing tool and the popup encoding
+    // (tool + 20) do not change.
+    FadeIn = 13,
+    FadeOut = 14
 };
 
 /** Popup choice encoding for tools: the floating card stores base + tool. */
 constexpr int kEditorToolChoiceBase = 20;
-constexpr int kEditorToolCount = 13; // EditorTool::Main .. SeparationWithSpace
+constexpr int kEditorToolCount = 15; // EditorTool::Main .. FadeOut
 
 /** True for every tool choice, not just the old 20..25 slice. */
 inline bool isEditorToolChoice(int choice)
@@ -80,7 +85,8 @@ inline const std::array<EditorToolGroup, 6> &editorToolGroups()
         {EditorTool::CurveNodes,
          {EditorTool::CurveNodes, EditorTool::Pencil, EditorTool::CurveNodes}, 2},
         {EditorTool::Formant, {EditorTool::Formant, EditorTool::Formant, EditorTool::Formant}, 0},
-        {EditorTool::Amplitude, {EditorTool::Amplitude, EditorTool::Amplitude, EditorTool::Amplitude}, 0},
+        {EditorTool::Amplitude,
+         {EditorTool::Amplitude, EditorTool::FadeIn, EditorTool::FadeOut}, 3},
         {EditorTool::Timing,
          {EditorTool::Timing, EditorTool::Separation, EditorTool::SeparationWithSpace}, 3},
     }};
@@ -99,6 +105,8 @@ inline EditorTool groupToolOf(EditorTool tool)
     case EditorTool::Pencil:             return EditorTool::CurveNodes;
     case EditorTool::Separation:
     case EditorTool::SeparationWithSpace: return EditorTool::Timing;
+    case EditorTool::FadeIn:
+    case EditorTool::FadeOut:            return EditorTool::Amplitude;
     default:                             return tool;
     }
 }
@@ -123,6 +131,8 @@ inline GuiIcon iconForTool(EditorTool tool)
     case EditorTool::PitchTilt:          return GuiIcon::PitchTiltTool;
     case EditorTool::Formant:            return GuiIcon::FormantTool;
     case EditorTool::Amplitude:          return GuiIcon::AmplitudeTool;
+    case EditorTool::FadeIn:             return GuiIcon::FadeInTool;
+    case EditorTool::FadeOut:            return GuiIcon::FadeOutTool;
     case EditorTool::Separation:         return GuiIcon::SeparationTool;
     case EditorTool::SeparationWithSpace: return GuiIcon::SeparationSpaceTool;
     case EditorTool::Timing:             return GuiIcon::TimingTool;
@@ -144,6 +154,8 @@ inline const char *toolLabelKey(EditorTool tool)
     case EditorTool::PitchTilt:          return "tool.pitch_tilt";
     case EditorTool::Formant:            return "tool.formant";
     case EditorTool::Amplitude:          return "tool.amplitude";
+    case EditorTool::FadeIn:             return "tool.fade_in";
+    case EditorTool::FadeOut:            return "tool.fade_out";
     case EditorTool::Separation:         return "tool.separation";
     case EditorTool::SeparationWithSpace: return "tool.separation_space";
     case EditorTool::Timing:             return "tool.timing";
@@ -177,7 +189,8 @@ inline bool editorToolForFunctionKey(int keyCode, EditorTool &tool)
 /** Tools that Basic hides (gui-decision.md §5). */
 inline bool isAdvancedOnlyTool(EditorTool tool)
 {
-    return tool == EditorTool::Formant || tool == EditorTool::Amplitude;
+    return tool == EditorTool::Formant || tool == EditorTool::Amplitude ||
+           tool == EditorTool::FadeIn || tool == EditorTool::FadeOut;
 }
 
 /** Whether the tool's gesture is connected yet.
@@ -205,6 +218,9 @@ inline bool isToolAvailable(EditorTool tool)
     case EditorTool::Amplitude:
     case EditorTool::PitchModulation:
     case EditorTool::PitchTilt:
+    // 0.3.13: Fade in / Fade out have their own lateral drag gesture.
+    case EditorTool::FadeIn:
+    case EditorTool::FadeOut:
         return true;
     default:
         return false;

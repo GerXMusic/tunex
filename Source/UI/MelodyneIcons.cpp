@@ -109,6 +109,8 @@ const SvgIconResource kSvgIconResources[] = {
     {GuiIcon::PitchModulationTool, "pitch_modulation_svg"},
     {GuiIcon::PitchTiltTool, "pitch_tilt_svg"},
     {GuiIcon::SeparationSpaceTool, "separation_space_svg"},
+    {GuiIcon::FadeInTool, "fade_in_tool_svg"},
+    {GuiIcon::FadeOutTool, "fade_out_tool_svg"},
     {GuiIcon::Menu, "menu_svg"},
     {GuiIcon::Close, "close_svg"},
     {GuiIcon::ChevronDown, "chevron_down_svg"},
@@ -475,6 +477,37 @@ void drawGuiIcon(juce::Graphics& g, GuiIcon icon, juce::Rectangle<float> bounds,
         g.drawLine({ at(0.60f, 0.18f), at(0.60f, 0.82f) }, strokeWidth);
         g.drawLine({ at(0.60f, 0.18f), at(0.74f, 0.18f) }, strokeWidth);
         g.drawLine({ at(0.60f, 0.82f), at(0.74f, 0.82f) }, strokeWidth);
+        break;
+    }
+    case GuiIcon::FadeInTool:
+    {
+        // 0.3.13: a ramp that rises (fade in). The baseline and the two end
+        // posts make the direction readable even at cursor size.
+        g.drawLine({ at(0.18f, 0.82f), at(0.82f, 0.82f) },
+                   strokeWidth * 0.9f);
+        g.drawLine({ at(0.18f, 0.82f), at(0.18f, 0.66f) }, strokeWidth);
+        g.drawLine({ at(0.82f, 0.82f), at(0.82f, 0.18f) }, strokeWidth);
+        juce::Path ramp;
+        ramp.startNewSubPath(at(0.18f, 0.76f));
+        ramp.lineTo(at(0.82f, 0.24f));
+        g.strokePath(ramp, juce::PathStrokeType(strokeWidth * 1.15f,
+                                                juce::PathStrokeType::curved,
+                                                juce::PathStrokeType::rounded));
+        break;
+    }
+    case GuiIcon::FadeOutTool:
+    {
+        // 0.3.13: the same ramp falling (fade out).
+        g.drawLine({ at(0.18f, 0.82f), at(0.82f, 0.82f) },
+                   strokeWidth * 0.9f);
+        g.drawLine({ at(0.18f, 0.82f), at(0.18f, 0.18f) }, strokeWidth);
+        g.drawLine({ at(0.82f, 0.82f), at(0.82f, 0.66f) }, strokeWidth);
+        juce::Path ramp;
+        ramp.startNewSubPath(at(0.18f, 0.24f));
+        ramp.lineTo(at(0.82f, 0.76f));
+        g.strokePath(ramp, juce::PathStrokeType(strokeWidth * 1.15f,
+                                                juce::PathStrokeType::curved,
+                                                juce::PathStrokeType::rounded));
         break;
     }
     case GuiIcon::Menu:

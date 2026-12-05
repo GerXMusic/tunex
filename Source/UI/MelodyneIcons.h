@@ -34,6 +34,8 @@ enum class GuiIcon
     PitchModulationTool,
     PitchTiltTool,
     SeparationSpaceTool,
+    FadeInTool,
+    FadeOutTool,
     Menu,
     Close,
     ChevronDown,

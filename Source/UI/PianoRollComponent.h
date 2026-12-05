@@ -141,6 +141,21 @@ public:
   void updateParamGestureAt(float worldY);
   void endParamGesture();
 
+  // 0.3.13: gain fades. The gesture starts on the lateral border of the note
+  // (8 px), drags inward to set the length and uses the vertical travel of the
+  // same drag to bend the ramp. The preview fields are what the canvas draws
+  // and the exact values committed on mouse-up.
+  enum class FadeGesture { None, In, Out };
+  bool isFadeGestureActive() const { return fadeGesture != FadeGesture::None; }
+  bool beginFadeGestureAt(float worldX, float worldY);
+  void updateFadeGestureAt(float worldX, float worldY);
+  void endFadeGesture();
+  FadeGesture getFadeGesture() const { return fadeGesture; }
+  int getFadeGesturePreviewFrames() const { return fadeGesturePreviewFrames; }
+  float getFadeGesturePreviewCurve() const { return fadeGesturePreviewCurve; }
+  juce::Rectangle<float> getFadeHandleBounds(const Note& note,
+                                             bool fadeIn) const;
+
   // 0.3.0 (V4): contextual Transition over the editable joins. The painter and
   // the hit test share joinConnectorBounds().
   struct TransitionJoin
@@ -654,6 +669,9 @@ private:
   void drawSelectionRect(juce::Graphics &g); // Box selection rectangle
   // 0.3.0 (V3): per-note drag rectangle in the Formant tool.
   void drawFormantBoxes(juce::Graphics &g);
+  // 0.3.13: gain envelope over each faded note (or the live gesture preview).
+  void drawFadeEnvelopes(juce::Graphics &g);
+  juce::Rectangle<float> noteBodyBoundsWorld(const Note &note) const;
   // 0.3.0 (V4): the transition connectors of the editable joins.
   void drawTransitionConnectors(juce::Graphics &g);
   int transitionRegionForNote(const Note &note) const;
@@ -1059,6 +1077,15 @@ private:
   float paramGestureStartY = 0.0f;
   float paramGestureBaseValue = 0.0f;
   bool paramGestureUsesPixelDrag = false;
+  // 0.3.13: gain fade gesture and its transient preview.
+  FadeGesture fadeGesture = FadeGesture::None;
+  Note *fadeGestureNote = nullptr;
+  float fadeGestureStartX = 0.0f;
+  float fadeGestureStartY = 0.0f;
+  int fadeGestureBaseFrames = 0;
+  float fadeGestureBaseCurve = 0.0f;
+  int fadeGesturePreviewFrames = 0;
+  float fadeGesturePreviewCurve = 0.0f;
   // 0.3.0 (V4): contextual transition join.
   int hoveredTransitionJoinIndex = -1;
   int transitionJoinIndex = -1;

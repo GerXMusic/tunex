@@ -25,6 +25,14 @@ ResetNoteEditsAction::ResetNoteEditsAction(Project& project, std::vector<Note*> 
                        : before.back();
     state.formantShift = formant ? 0.0f : before.back().formantShift;
     state.volumeDb = amplitude ? 0.0f : before.back().volumeDb;
+    // 0.3.13: restoring amplitude also removes both gain fades.
+    if (amplitude)
+    {
+      state.fadeInFrames = 0;
+      state.fadeOutFrames = 0;
+      state.fadeInCurve = 0.0f;
+      state.fadeOutCurve = 0.0f;
+    }
     after.push_back(std::move(state));
   }
 }

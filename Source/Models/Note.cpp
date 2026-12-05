@@ -73,6 +73,10 @@ bool Note::isNeutralForOriginalWaveform() const
            std::abs(pitchOffset) <= kPitchEpsilon &&
            std::abs(formantShift) <= kPitchEpsilon &&
            std::abs(volumeDb) <= kGainEpsilon &&
+           // 0.3.13: a fade is an amplitude edit, so a note that carries one
+           // must never be restored from the pristine source (that would drop
+           // the envelope).
+           getFadeInFrames() == 0 && getFadeOutFrames() == 0 &&
            std::abs(tilt) <= kPitchEpsilon &&
            std::abs(tiltFineLeft) <= kPitchEpsilon &&
            std::abs(tiltFineRight) <= kPitchEpsilon &&

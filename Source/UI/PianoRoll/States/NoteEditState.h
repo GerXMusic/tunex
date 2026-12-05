@@ -22,6 +22,11 @@ struct NoteEditState
   // "restablecer" lo dejara fuera, la base quedaria desplazada.
   float renderCenterOffset;
   float volumeDb;
+  // 0.3.13: gain fades are part of the saved amplitude state.
+  int fadeInFrames;
+  int fadeOutFrames;
+  float fadeInCurve;
+  float fadeOutCurve;
   float formantShift;
   float tilt;
   float tiltFineLeft;
@@ -54,6 +59,8 @@ struct NoteEditState
   {
     return {note.getMidiNote(), note.getPitchOffset(),
             note.getRenderCenterOffset(), note.getVolumeDb(),
+            note.getFadeInFrames(), note.getFadeOutFrames(),
+            note.getFadeInCurve(), note.getFadeOutCurve(),
             note.getFormantShift(),
             note.getTilt(), note.getTiltFineLeft(), note.getTiltFineRight(),
             note.getVibrato(), note.getPitchDrift(),
@@ -67,8 +74,9 @@ struct NoteEditState
 
   static NoteEditState defaultsFor(const Note& note)
   {
-    return {note.getOriginalMidiNote(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-            0.0f, 1.0f, 1.0f, 0, 0, 1.0f, 0.0f, {},
+    return {note.getOriginalMidiNote(), 0.0f, 0.0f, 0.0f,
+            0, 0, 0.0f, 0.0f,
+            0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0, 0, 1.0f, 0.0f, {},
             note.getOriginalDeltaPitch(), note.getOriginalMidiNote(), 0, 0.0f,
             NoteEngine::Inherit, false, NoteEngine::Inherit};
   }
@@ -79,6 +87,10 @@ struct NoteEditState
     note.setPitchOffset(pitchOffset);
     note.setRenderCenterOffset(renderCenterOffset);
     note.setVolumeDb(volumeDb);
+    note.setFadeInFrames(fadeInFrames);
+    note.setFadeOutFrames(fadeOutFrames);
+    note.setFadeInCurve(fadeInCurve);
+    note.setFadeOutCurve(fadeOutCurve);
     note.setFormantShift(formantShift);
     note.setTilt(tilt);
     note.setTiltFineLeft(tiltFineLeft);
@@ -138,7 +150,10 @@ inline bool hasPitchEdits(const Note& note)
 }
 
 inline bool hasFormantEdits(const Note& note) { return note.getFormantShift() != 0.0f; }
-inline bool hasAmplitudeEdits(const Note& note) { return note.getVolumeDb() != 0.0f; }
+inline bool hasAmplitudeEdits(const Note& note)
+{
+    return note.getVolumeDb() != 0.0f || note.hasFadeEdits();
+}
 inline bool hasTimingEdits(const Note& note)
 {
   return note.getStartFrame() != note.getSrcStartFrame() ||

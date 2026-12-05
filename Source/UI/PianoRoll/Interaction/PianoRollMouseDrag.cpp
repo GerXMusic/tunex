@@ -86,6 +86,15 @@ void PianoRollComponent::mouseDrag(const juce::MouseEvent &e)
     setScrollY(scrollY - delta.y);
     return;
   }
+  if (isFadeGestureActive())
+  {
+    const float adjustedX =
+        e.x - pianoKeysWidth + static_cast<float>(scrollX);
+    const float adjustedY =
+        e.y - headerHeight + static_cast<float>(scrollY);
+    updateFadeGestureAt(adjustedX, adjustedY);
+    return;
+  }
   if (isParamGestureActive())
   {
     const float worldY =
@@ -220,6 +229,11 @@ void PianoRollComponent::mouseUp(const juce::MouseEvent &e)
     return;
   }
 
+  if (isFadeGestureActive())
+  {
+    endFadeGesture();
+    return;
+  }
   if (isParamGestureActive())
   {
     endParamGesture();

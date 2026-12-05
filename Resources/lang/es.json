@@ -285,6 +285,8 @@
   "tool.pitch": "Herramienta de tono",
   "tool.formant": "Herramienta de formante",
   "tool.amplitude": "Herramienta de amplitud",
+  "tool.fade_in": "Herramienta de fade in",
+  "tool.fade_out": "Herramienta de fade out",
   "tool.separation": "Herramienta de separaci?n de notas",
   "tool.timing": "Herramienta de tiempo",
   "tool.pan": "Mano (desplazar la vista)",

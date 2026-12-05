@@ -314,6 +314,28 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
     }
   }
 
+  // 0.3.13: Fade in / Fade out start only on their lateral border. Any other
+  // press on the canvas is swallowed so it cannot become a pitch drag. This
+  // runs after region routing, so clicking another item still activates it.
+  if (isCanvasPoint(e) && e.mods.isLeftButtonDown() &&
+      (currentEditorTool == EditorTool::FadeIn ||
+       currentEditorTool == EditorTool::FadeOut))
+  {
+    if (beginFadeGestureAt(adjustedX, adjustedY))
+      return;
+    if (Note *note = findNoteAt(adjustedX, adjustedY))
+    {
+      auto selected = getSelectedNotes();
+      if (std::find(selected.begin(), selected.end(), note) == selected.end())
+      {
+        selectOnlyNote(project, note);
+        updatePitchToolHandlesFromSelection();
+        repaint();
+      }
+    }
+    return;
+  }
+
   if (editMode == EditMode::Select)
   {
     if (auto *note = findPreviewButtonNoteAt(adjustedX, adjustedY))

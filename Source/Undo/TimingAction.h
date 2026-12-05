@@ -77,6 +77,9 @@ inline void applyNoteTimingStates(Project& project,
                              state.endFrame});
         state.note->setStartFrame(state.startFrame);
         state.note->setEndFrame(state.endFrame);
+        // 0.3.13: a shorter note can no longer carry a fade longer than half
+        // of it; make the clamped length the stored one.
+        state.note->clampFadesToDuration();
         state.note->markDirty();
         state.note->markSynthDirty();
     }

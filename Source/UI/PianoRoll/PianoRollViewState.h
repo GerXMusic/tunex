@@ -31,6 +31,9 @@ inline EditMode editModeForTool(EditorTool tool)
   // handler distinguishes the gesture by the active tool.
   case EditorTool::SeparationWithSpace: return EditMode::Split;
   case EditorTool::Timing:     return EditMode::Timing;
+  // 0.3.13: fades are a Select-mode edit with their own lateral drag.
+  case EditorTool::FadeIn:
+  case EditorTool::FadeOut:    return EditMode::Select;
   default:                     return EditMode::Select;
   }
 }

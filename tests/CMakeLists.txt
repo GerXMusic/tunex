@@ -96,6 +96,10 @@ set(PITCHNET_TEST_SOURCES
     # banderas coincidiendo con el conjunto.
     DocumentSelectionSingleSourceTests.cpp
     NoteGainCurveTests.cpp
+    # 0.3.13: gain fades (model, gesture, audio).
+    FadeTests.cpp
+    FadeGestureTests.cpp
+    FadeAudioTests.cpp
     NonAraLifecycleTests.cpp
     OriginalWaveformRestoreTests.cpp
     PitchCurveRoundTripTests.cpp
@@ -516,6 +520,11 @@ add_executable(ParamToolsTests ParamToolsTests.cpp)
 target_link_libraries(ParamToolsTests PRIVATE pitchnet_ui)
 target_compile_features(ParamToolsTests PRIVATE cxx_std_17)
 add_test(NAME ParamToolsTests COMMAND ParamToolsTests)
+
+# 0.3.13: gain fades. The model/JSON/reset/split test and the gesture test
+# drive editor code; the audio test only needs the core render path.
+target_link_libraries(FadeTests PRIVATE pitchnet_ui)
+target_link_libraries(FadeGestureTests PRIVATE pitchnet_ui)
 
 # 0.3.0 (V4): conector Bezier de las uniones y Transicion contextual.
 add_executable(TransitionContextTests TransitionContextTests.cpp)

@@ -49,6 +49,8 @@ eso todos los nombres van con guion bajo. Ejemplo: `pitch_tool.svg` →
 | Modulación | `pitch_modulation.svg` |
 | Inclinación | `pitch_tilt.svg` |
 | Separación por espacio | `separation_space.svg` |
+| Fade in | `fade_in_tool.svg` |
+| Fade out | `fade_out_tool.svg` |
 | Menú (tres puntos) | `menu.svg` |
 | Cerrar | `close.svg` |
 | Flechas de submenú | `chevron_down.svg`, `chevron_left.svg`, `chevron_right.svg` |

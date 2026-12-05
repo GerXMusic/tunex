@@ -12,6 +12,7 @@
 #include "../../../Utils/Core/BasePitchCurve.h"
 #include "../../../Utils/Core/CurveResampler.h"
 #include "../../../Utils/Core/Constants.h"
+#include "../../../Utils/Core/NoteFadeEnvelope.h"
 #include "../../../Utils/Core/Localization.h"
 #include "../../../Utils/UI/TimecodeFont.h"
 #include "../../../Utils/UI/Theme.h"
@@ -179,6 +180,10 @@ void PianoRollComponent::paint(juce::Graphics &g)
       currentHandler_->draw(g);
     if (!bypassView)
       drawNotes(g, NoteRenderPass::Overlay);
+    // 0.3.13: gain envelopes over the notes that carry a fade, or over the
+    // note being dragged in the Fade in / Fade out tools.
+    if (!bypassView)
+      drawFadeEnvelopes(g);
     // 0.3.0 (V4): the transition connectors of the editable joins.
     if (!bypassView)
       drawTransitionConnectors(g);
@@ -509,6 +514,113 @@ void PianoRollComponent::drawFormantBoxes(juce::Graphics &g)
     // Centre grip: a short vertical mark at the grab point.
     g.drawLine(box.getCentreX(), box.getY() + 1.0f, box.getCentreX(),
                box.getBottom() - 1.0f, selected ? 1.4f : 1.0f);
+  }
+}
+
+void PianoRollComponent::drawFadeEnvelopes(juce::Graphics &g)
+{
+  if (project == nullptr)
+    return;
+
+  for (auto &note : project->getNotes())
+  {
+    if (note.isRest() || note.isDeleted())
+      continue;
+
+    const bool live = isFadeGestureActive() && fadeGestureNote == &note;
+    const bool liveIn = live && fadeGesture == FadeGesture::In;
+    const bool liveOut = live && fadeGesture == FadeGesture::Out;
+    const int inFrames =
+        liveIn ? fadeGesturePreviewFrames : note.getFadeInFrames();
+    const int outFrames =
+        liveOut ? fadeGesturePreviewFrames : note.getFadeOutFrames();
+    const float inCurve =
+        liveIn ? fadeGesturePreviewCurve : note.getFadeInCurve();
+    const float outCurve =
+        liveOut ? fadeGesturePreviewCurve : note.getFadeOutCurve();
+    if (inFrames <= 0 && outFrames <= 0)
+      continue;
+
+    const auto body = noteBodyBoundsWorld(note);
+    if (body.getWidth() <= 1.0f || body.getHeight() <= 1.0f)
+      continue;
+    const float top = body.getY() + 1.5f;
+    const float bottom = body.getBottom() - 1.5f;
+    if (bottom <= top)
+      continue;
+
+    const auto drawEdge = [&](bool fadeIn, int frames, float curve) {
+      if (frames <= 0)
+        return;
+      const float width = juce::jlimit(
+          1.0f, body.getWidth(),
+          framesToSeconds(frames) * pixelsPerSecond);
+      const float x0 = fadeIn ? body.getX() : body.getRight() - width;
+      const float x1 = fadeIn ? body.getX() + width : body.getRight();
+
+      juce::Path envelope;
+      constexpr int steps = 48;
+      for (int i = 0; i <= steps; ++i)
+      {
+        const float u = static_cast<float>(i) / static_cast<float>(steps);
+        const float t = fadeIn ? u : 1.0f - u;
+        const float gain = NoteFadeEnvelope::curveGain(t, curve);
+        const float x = x0 + (x1 - x0) * u;
+        const float y = bottom - gain * (bottom - top);
+        if (i == 0)
+          envelope.startNewSubPath(x, y);
+        else
+          envelope.lineTo(x, y);
+      }
+
+      // Dark halo first so the envelope reads over the bright body.
+      g.setColour(juce::Colours::black.withAlpha(0.75f));
+      g.strokePath(envelope, juce::PathStrokeType(3.2f,
+                                                  juce::PathStrokeType::curved,
+                                                  juce::PathStrokeType::rounded));
+      g.setColour(juce::Colours::white.withAlpha(0.95f));
+      g.strokePath(envelope, juce::PathStrokeType(1.5f,
+                                                  juce::PathStrokeType::curved,
+                                                  juce::PathStrokeType::rounded));
+
+      // Line at the inner end (where the fade reaches unity).
+      const float innerX = fadeIn ? x1 : x0;
+      g.setColour(juce::Colours::white.withAlpha(0.55f));
+      g.drawLine(innerX, top, innerX, bottom, 1.0f);
+
+      // Grip at the outer border (the gesture start).
+      const float gripX = fadeIn ? x0 : x1;
+      g.setColour(juce::Colours::black.withAlpha(0.80f));
+      g.fillEllipse(gripX - 4.0f, bottom - 4.0f, 8.0f, 8.0f);
+      g.setColour(juce::Colours::white);
+      g.fillEllipse(gripX - 2.2f, bottom - 2.2f, 4.4f, 4.4f);
+    };
+
+    drawEdge(true, inFrames, inCurve);
+    drawEdge(false, outFrames, outCurve);
+
+    if (live && body.getHeight() >= 10.0f)
+    {
+      const int frames = liveIn ? inFrames : outFrames;
+      const float curve = liveIn ? inCurve : outCurve;
+      juce::String text =
+          TR(liveIn ? "tool.fade_in" : "tool.fade_out") + ": " +
+          juce::String(juce::roundToInt(
+              framesToSeconds(frames) * 1000.0f)) +
+          " ms";
+      if (std::abs(curve) > 0.005f)
+        text += "  " + juce::String(curve, 2);
+      g.setFont(juce::FontOptions(10.5f));
+      const int textWidth = 118;
+      const float textX = liveIn ? body.getX() : body.getRight() - textWidth;
+      const juce::Rectangle<float> label(textX, body.getY() - 16.0f,
+                                         static_cast<float>(textWidth), 13.0f);
+      g.setColour(juce::Colours::black.withAlpha(0.72f));
+      g.fillRoundedRectangle(label, 2.0f);
+      g.setColour(juce::Colours::white);
+      g.drawText(text, label.reduced(3.0f, 0.0f),
+                 juce::Justification::centredLeft, true);
+    }
   }
 }
 

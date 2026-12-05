@@ -2,6 +2,7 @@
 
 #include "SynthesisEngineType.h"
 #include "../JuceHeader.h"
+#include <algorithm>
 #include <optional>
 #include <vector>
 
@@ -187,6 +188,50 @@ public:
     void setFormantShift(float st) { formantShift = juce::jlimit(-12.0f, 12.0f, st); }
     float getVolumeDb() const { return volumeDb; }
     void setVolumeDb(float db) { volumeDb = db; }
+
+    // 0.3.13: gain fades at the two lateral edges of the note, in analysis
+    // frames. They are an amplitude edit: 0 = off, the length is capped at
+    // half the note and the curve is a normalized -1..+1 bend (0 = linear,
+    // +1 = convex/"outward", -1 = concave/"inward"). The getters clamp to the
+    // current duration so timing, split and merge can never leave a fade
+    // longer than its note; clampFadesToDuration() is called by the timing
+    // action to make the clamped value the stored one.
+    int getMaxFadeFrames() const { return std::max(0, getDurationFrames() / 2); }
+    int getFadeInFrames() const
+    {
+        return juce::jlimit(0, getMaxFadeFrames(), fadeInFrames);
+    }
+    void setFadeInFrames(int frames)
+    {
+        fadeInFrames = juce::jlimit(0, getMaxFadeFrames(), frames);
+    }
+    int getFadeOutFrames() const
+    {
+        return juce::jlimit(0, getMaxFadeFrames(), fadeOutFrames);
+    }
+    void setFadeOutFrames(int frames)
+    {
+        fadeOutFrames = juce::jlimit(0, getMaxFadeFrames(), frames);
+    }
+    float getFadeInCurve() const { return fadeInCurve; }
+    void setFadeInCurve(float curve)
+    {
+        fadeInCurve = juce::jlimit(-1.0f, 1.0f, curve);
+    }
+    float getFadeOutCurve() const { return fadeOutCurve; }
+    void setFadeOutCurve(float curve)
+    {
+        fadeOutCurve = juce::jlimit(-1.0f, 1.0f, curve);
+    }
+    void clampFadesToDuration()
+    {
+        fadeInFrames = juce::jlimit(0, getMaxFadeFrames(), fadeInFrames);
+        fadeOutFrames = juce::jlimit(0, getMaxFadeFrames(), fadeOutFrames);
+    }
+    bool hasFadeEdits() const
+    {
+        return getFadeInFrames() > 0 || getFadeOutFrames() > 0;
+    }
 
     // M5 v1 / D-245: silenciar la nota sin tocar su ganancia guardada. El
     // render la trata como ganancia 0 (fade suave del mismo NoteGainCurve).
@@ -400,6 +445,11 @@ private:
     float formantShift = 0.0f; // Semitones, independent of F0
     float sourceAmplitude = 0.0f;
     float volumeDb = 0.0f; // Per-note gain in dB (0 = unity)
+    // 0.3.13: lateral gain fades (analysis frames) and their curvature.
+    int fadeInFrames = 0;
+    int fadeOutFrames = 0;
+    float fadeInCurve = 0.0f;
+    float fadeOutCurve = 0.0f;
     bool muted = false;    // M5 v1: nota silenciada (no toca volumeDb)
     bool deleted = false;  // M5 v2: lapida silenciosa (D-299)
     bool gap = false;      // 0.3.0 V6: lapida de Separacion con espacio

@@ -461,6 +461,8 @@ juce::MouseCursor PianoRollComponent::canvasCursorForCurrentTool() const
   case EditorTool::PitchModulation:
   case EditorTool::PitchTilt:
   case EditorTool::Amplitude:
+  case EditorTool::FadeIn:
+  case EditorTool::FadeOut:
     return outlinedMouseCursors[static_cast<size_t>(index)];
   case EditorTool::Zoom:
     return zoomMouseCursor; // the white lupa, same as the Ctrl cursor
@@ -501,6 +503,8 @@ void PianoRollComponent::updateMouseCursorForEditMode()
   }
   if (currentEditorTool == EditorTool::Formant ||
       currentEditorTool == EditorTool::Amplitude ||
+      currentEditorTool == EditorTool::FadeIn ||
+      currentEditorTool == EditorTool::FadeOut ||
       currentEditorTool == EditorTool::PitchModulation ||
       currentEditorTool == EditorTool::PitchTilt)
   {

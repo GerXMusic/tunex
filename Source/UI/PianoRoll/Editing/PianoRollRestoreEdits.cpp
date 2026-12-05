@@ -180,6 +180,27 @@ void PianoRollComponent::resetNoteEdits(Note &note, NoteRestoreMode mode)
   const auto targets = getResetTargetNotes(note);
   if (mode == NoteRestoreMode::Amplitude)
   {
+    // 0.3.13: a fade is amplitude too. With fades present the reset must
+    // re-synthesize the note (the envelope lives in the audio), so it goes
+    // through NoteEditState instead of the direct gain multiply.
+    const bool hasFades =
+        std::any_of(targets.begin(), targets.end(), [](const Note* target) {
+          return target != nullptr && target->hasFadeEdits();
+        });
+    const bool anyAmplitude =
+        std::any_of(targets.begin(), targets.end(), [](const Note* target) {
+          return target != nullptr &&
+                 (target->getVolumeDb() != 0.0f || target->hasFadeEdits());
+        });
+    if (!anyAmplitude)
+      return;
+    if (hasFades)
+    {
+      applyRestoreAction(std::make_unique<ResetNoteEditsAction>(
+          *project, targets, /*pitch=*/false, /*formant=*/false,
+          /*amplitude=*/true, "Restore Amplitude"));
+      return;
+    }
     std::vector<float> before, after(targets.size(), 0.0f);
     for (const auto* target : targets) before.push_back(target->getVolumeDb());
     if (before == after) return;
