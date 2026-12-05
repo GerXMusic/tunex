@@ -293,6 +293,11 @@ void HostTransportController::updateHostPlaybackState(bool hostIsPlaying)
     owner.latencyTrace.playCursorVisible = false;
   }
 
+  // 0.4.0 (V2): a host Play cancels the selection preview (it only sounds
+  // while the transport is stopped).
+  if (hostIsPlaying)
+    owner.cancelSelectionAudition();
+
   owner.isPlaying = hostIsPlaying;
   owner.toolbar.setPlaying(hostIsPlaying);
   owner.pianoRoll.setPlaybackActive(hostIsPlaying);

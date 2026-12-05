@@ -391,6 +391,9 @@ private:
   void dispatchPendingDragAudition();
   void auditionPianoKey(int midiNote);
   void finishPianoKeyAudition();
+  // 0.4.0 (V2): explicit single-note selection preview (opt-in setting).
+  void auditionSelectedNote(const Note &note);
+  void cancelSelectionAudition();
   void jumpTransport(bool forward);
   void resynthesizeIncremental(); // Incremental synthesis on edit
   // P1b (render al Play): an edit, an undo/redo, an engine change, an MCP
@@ -710,6 +713,11 @@ private:
   bool pianoKeyAuditionActive = false;
   bool pianoKeyAuditionWasPlaying = false;
   double pianoKeyAuditionReturnTime = 0.0;
+  // 0.4.0 (V2): selection preview state. The generation token invalidates an
+  // in-flight stop timer when a new click or a transport command takes over.
+  bool selectionAuditionEnabled = false;
+  bool selectionAuditionActive = false;
+  int selectionAuditionGeneration = 0;
 
   // Sync flag to prevent infinite loops
   bool isSyncingZoom = false;

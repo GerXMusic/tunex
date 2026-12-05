@@ -127,6 +127,28 @@ SettingsComponent::SettingsComponent(
   pitchDetectorComboBox.applyStyle();
   addAndMakeVisible(pitchDetectorComboBox);
 
+  // 0.4.0 (V2): short vocal preview when one note is selected. Independent of
+  // the live drag audition and off by default.
+  selectionAuditionLabel.setText(TR("settings.selection_audition"),
+                                 juce::dontSendNotification);
+  configureRowLabel(selectionAuditionLabel);
+  addAndMakeVisible(selectionAuditionLabel);
+
+  selectionAuditionToggle.setButtonText("");
+  selectionAuditionToggle.setClickingTogglesState(true);
+  selectionAuditionToggle.onClick = [this]()
+  {
+    selectionAuditionEnabled = selectionAuditionToggle.getToggleState();
+    if (settingsManager)
+    {
+      settingsManager->setSelectionAuditionEnabled(selectionAuditionEnabled);
+      settingsManager->saveConfig();
+    }
+    if (onSelectionAuditionChanged)
+      onSelectionAuditionChanged(selectionAuditionEnabled);
+  };
+  addAndMakeVisible(selectionAuditionToggle);
+
   gameChunksDebugLabel.setText(TR("settings.debug_game_chunks"),
                                juce::dontSendNotification);
   configureRowLabel(gameChunksDebugLabel);
@@ -510,6 +532,7 @@ void SettingsComponent::resized()
     }
 
     layoutRow(pitchDetectorLabel, pitchDetectorComboBox);
+    layoutRow(selectionAuditionLabel, selectionAuditionToggle);
     layoutRow(gameChunksDebugLabel, segmentsDebugToggle);
     layoutRow(gameValuesDebugLabel, gameValuesDebugToggle);
     layoutRow(noteFramesDebugLabel, noteFramesDebugToggle);
@@ -552,7 +575,8 @@ SettingsComponent::ContentSize SettingsComponent::getPreferredContentSize() cons
 {
   const bool audioTab = !pluginMode && deviceManager != nullptr &&
                         activeTab == SettingsTab::Audio;
-  return audioTab ? ContentSize{820, 740} : ContentSize{720, 560};
+  // 0.4.0 (V2): one extra General row (selection audition).
+  return audioTab ? ContentSize{820, 740} : ContentSize{720, 596};
 }
 
 int SettingsComponent::measureWrappedTextHeight(const juce::String &text,
@@ -1039,6 +1063,7 @@ void SettingsComponent::loadSettings()
     currentDevice = settingsManager->getDevice();
     gpuDeviceId = settingsManager->getGPUDeviceId();
     pitchDetectorType = settingsManager->getPitchDetectorType();
+    selectionAuditionEnabled = settingsManager->getSelectionAuditionEnabled();
     followSystemAudioOutput = settingsManager->getFollowSystemAudioOutput();
     preferredAudioOutputDevice = settingsManager->getPreferredAudioOutputDevice();
     showSegmentsDebug = settingsManager->getShowSegmentsDebug();
@@ -1079,6 +1104,8 @@ void SettingsComponent::loadSettings()
   else if (pitchDetectorType == PitchDetectorType::FCPE)
     pitchDetectorComboBox.setSelectedId(2, juce::dontSendNotification);
 
+  selectionAuditionToggle.setToggleState(selectionAuditionEnabled,
+                                         juce::dontSendNotification);
   segmentsDebugToggle.setToggleState(showSegmentsDebug,
                                      juce::dontSendNotification);
   gameValuesDebugToggle.setToggleState(showGameValuesDebug,
@@ -1119,6 +1146,7 @@ void SettingsComponent::saveSettings()
     settingsManager->setDevice(currentDevice);
     settingsManager->setGPUDeviceId(gpuDeviceId);
     settingsManager->setPitchDetectorType(pitchDetectorType);
+    settingsManager->setSelectionAuditionEnabled(selectionAuditionEnabled);
     settingsManager->setLanguage(langCode);
     settingsManager->setShowSegmentsDebug(showSegmentsDebug);
     settingsManager->setShowGameValuesDebug(showGameValuesDebug);
@@ -1497,6 +1525,8 @@ void SettingsComponent::refreshLocalisedText()
   gpuDeviceLabel.setText(TR("settings.gpu_device"), juce::dontSendNotification);
   pitchDetectorLabel.setText(TR("settings.pitch_detector"),
                              juce::dontSendNotification);
+  selectionAuditionLabel.setText(TR("settings.selection_audition"),
+                                 juce::dontSendNotification);
 
   gameChunksDebugLabel.setText(TR("settings.debug_game_chunks"),
                                juce::dontSendNotification);

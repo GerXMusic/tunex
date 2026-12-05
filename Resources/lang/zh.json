@@ -243,6 +243,7 @@
   "settings.mono": "单声道",
   "settings.output_channels": "声道:",
   "settings.pitch_detector": "音高检测器:",
+  "settings.selection_audition": "选择时人声试听:",
   "settings.sample_rate": "采样率:",
   "settings.stereo": "立体声",
   "settings.system_default": "系统默认",

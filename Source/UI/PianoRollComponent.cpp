@@ -892,6 +892,9 @@ void PianoRollComponent::scrollBarMoved(juce::ScrollBar *scrollBar,
 
 void PianoRollComponent::setProject(Project *proj)
 {
+  // 0.4.0 (V2): a preview of the previous take must not outlive its project.
+  if (project != proj && onProjectAuditionCancelRequested)
+    onProjectAuditionCancelRequested();
   if (pitchDrawingHandler_)
     pitchDrawingHandler_->cancel();
   liveTimelineEndSeconds = 0.0;

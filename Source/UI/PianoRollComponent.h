@@ -611,6 +611,13 @@ public:
   std::function<void()> onPitchEditCommitted;
   std::function<void(const Note &)> onNoteDragAudition;
   std::function<void()> onNoteDragAuditionFinished;
+  // 0.4.0 (V2): a click that leaves exactly one note selected.
+  std::function<void(const Note &)> onNoteSelectedAudition;
+  // The active project is about to change: silence any preview tied to it.
+  std::function<void()> onProjectAuditionCancelRequested;
+  // Set on a press that may become a plain selection click; consumed on mouse
+  // up only when it never became a drag.
+  Note *selectionAuditionCandidate = nullptr;
   std::function<void(int midiNote)> onPianoKeyAudition;
   std::function<void()> onPianoKeyAuditionFinished;
   std::function<void()> onCursorMoved;

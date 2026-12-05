@@ -240,6 +240,9 @@ void SettingsManager::loadConfig()
         if (configObj->hasProperty("liveAuditionEnabled"))
           liveAuditionEnabled =
               static_cast<bool>(configObj->getProperty("liveAuditionEnabled"));
+        if (configObj->hasProperty("selectionAuditionEnabled"))
+          selectionAuditionEnabled =
+              static_cast<bool>(configObj->getProperty("selectionAuditionEnabled"));
         if (configObj->hasProperty("advancedEditorMode"))
           advancedEditorMode =
               static_cast<bool>(configObj->getProperty("advancedEditorMode"));
@@ -295,6 +298,7 @@ void SettingsManager::saveConfig()
   config->setProperty("skippedUpdateVersion", skippedUpdateVersion);
   config->setProperty("uiBrightnessPercent", uiBrightnessPercent);
   config->setProperty("liveAuditionEnabled", liveAuditionEnabled);
+  config->setProperty("selectionAuditionEnabled", selectionAuditionEnabled);
   config->setProperty("advancedEditorMode", advancedEditorMode);
 
   if (exportSettings)

@@ -254,6 +254,7 @@
   "settings.mono": "Mono",
   "settings.output_channels": "Channels:",
   "settings.pitch_detector": "Pitch Detector:",
+  "settings.selection_audition": "Vocal audition on selection:",
   "settings.sample_rate": "Sample Rate:",
   "settings.stereo": "Stereo",
   "settings.system_default": "System Default",

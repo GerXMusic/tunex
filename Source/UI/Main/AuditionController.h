@@ -25,6 +25,11 @@ public:
   void cancelDraggedNoteAudition();
   void auditionPianoKey(int midiNote);
   void finishPianoKeyAudition();
+  // 0.4.0 (V2): an explicit single-note selection with the transport stopped
+  // plays one short vocal pass of that note's edited audio (source slice as the
+  // explicit fallback). Cancels any previous selection preview.
+  void auditionSelectedNote(const Note &note);
+  void cancelSelectionAudition();
 
 private:
   MainComponent &owner;

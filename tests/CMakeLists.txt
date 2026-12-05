@@ -103,6 +103,8 @@ set(PITCHNET_TEST_SOURCES
     NonAraLifecycleTests.cpp
     OriginalWaveformRestoreTests.cpp
     PitchCurveRoundTripTests.cpp
+    # 0.4.0 (V2): audicion vocal al seleccionar una nota.
+    SelectionAuditionTests.cpp
     PitchCurveHandleTests.cpp
     PitchCurveTransitionTests.cpp
     D205StraightenContinuityTests.cpp
@@ -427,6 +429,9 @@ add_executable(AuditionHandoffTests AuditionHandoffTests.cpp)
 target_link_libraries(AuditionHandoffTests PRIVATE pitchnet_ui)
 target_compile_features(AuditionHandoffTests PRIVATE cxx_std_17)
 add_test(NAME AuditionHandoffTests COMMAND AuditionHandoffTests)
+
+# 0.4.0 (V2): the selection preview through the real editor and piano roll.
+target_link_libraries(SelectionAuditionTests PRIVATE pitchnet_ui)
 
 # S4d (D-254): el cierre del render del plugin limpia por revision, no todo.
 add_executable(EditRenderCloseTests EditRenderCloseTests.cpp)

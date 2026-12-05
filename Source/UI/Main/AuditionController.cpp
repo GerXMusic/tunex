@@ -246,6 +246,136 @@ void AuditionController::cancelDraggedNoteAudition()
   owner.noteDragAuditionWasPlaying = false;
 }
 
+void AuditionController::auditionSelectedNote(const Note &note)
+{
+  // 0.4.0 (V2): explicit selection preview. It never edits, never requests a
+  // resynthesis and never starts the project transport: it only feeds a short
+  // buffer to the same AuditionOutput every other preview uses.
+  if (!owner.selectionAuditionEnabled)
+    return;
+  if (note.isRest() || note.isMuted() || note.isDeleted() || note.isGap())
+    return;
+  if (owner.isPlaying)
+    return;
+  if (!owner.isPluginMode())
+  {
+    if (auto *engine = owner.editorController ? owner.editorController->getAudioEngine()
+                                               : nullptr;
+        engine && engine->isPlaying())
+      return;
+  }
+
+  auto *project = owner.getProject();
+  if (project == nullptr)
+    return;
+  const auto &audioData = project->getAudioData();
+  const double sampleRate =
+      audioData.sampleRate > 0 ? static_cast<double>(audioData.sampleRate) : 44100.0;
+  constexpr double maxSeconds = 0.6;
+  constexpr int maxSamples = 1 << 22;
+
+  const juce::AudioBuffer<float> *source = nullptr;
+  int startFrame = 0;
+  int endFrame = 0;
+  if (note.hasRenderedEdit() && audioData.waveform.getNumSamples() > 0 &&
+      note.getRenderedEndFrame() > note.getRenderedStartFrame())
+  {
+    // Edited take: the composite already carries the current pitch edits.
+    source = &audioData.waveform;
+    startFrame = note.getRenderedStartFrame();
+    endFrame = note.getRenderedEndFrame();
+  }
+  else
+  {
+    // Explicit fallback: the note's source audio, pitched as recorded.
+    const auto &original = audioData.originalWaveform.getNumSamples() > 0
+                               ? audioData.originalWaveform
+                               : audioData.waveform;
+    if (original.getNumSamples() <= 0)
+      return;
+    source = &original;
+    startFrame = note.getSrcStartFrame() >= 0 ? note.getSrcStartFrame() : note.getStartFrame();
+    endFrame = note.getSrcEndFrame() > startFrame ? note.getSrcEndFrame() : note.getEndFrame();
+  }
+
+  const int startSample = juce::jlimit(0, source->getNumSamples(), startFrame * HOP_SIZE);
+  int endSample = juce::jlimit(startSample, source->getNumSamples(), endFrame * HOP_SIZE);
+  endSample = juce::jmin(endSample, startSample + static_cast<int>(maxSeconds * sampleRate));
+  endSample = juce::jmin(endSample, startSample + maxSamples);
+  if (endSample <= startSample)
+    return;
+
+  const int fragmentSamples = endSample - startSample;
+  // A short silent tail keeps the single pass audible once even though the
+  // shared audition output loops; the timer stops the output inside the tail.
+  const int tailSamples = juce::jmax(1, static_cast<int>(0.30 * sampleRate));
+  juce::AudioBuffer<float> fragment(1, fragmentSamples + tailSamples);
+  fragment.clear();
+  fragment.copyFrom(0, 0, *source, 0, startSample, fragmentSamples);
+
+  const int fadeSamples =
+      juce::jlimit(1, fragmentSamples / 2, static_cast<int>(0.005 * sampleRate));
+  for (int i = 0; i < fadeSamples; ++i)
+  {
+    const float gain =
+        0.5f - 0.5f * std::cos(juce::MathConstants<float>::pi *
+                              static_cast<float>(i) / static_cast<float>(fadeSamples));
+    fragment.setSample(0, i, fragment.getSample(0, i) * gain);
+    fragment.setSample(0, fragmentSamples - 1 - i,
+                       fragment.getSample(0, fragmentSamples - 1 - i) * gain);
+  }
+
+  constexpr auto sourceTag = AuditionOutput::Source::NoteSelection;
+  // A new click replaces the previous selection instead of layering over it.
+  owner.cancelSelectionAudition();
+  owner.auditionOutput.claim(sourceTag);
+  if (owner.isPluginMode())
+  {
+    owner.auditionOutput.startHostPreview(sourceTag, *project, 0, 1);
+    if (!owner.auditionOutput.playLoop(sourceTag, fragment, sampleRate,
+                                       /*wholeSegment*/ true))
+      return;
+  }
+  else if (auto *engine = owner.editorController ? owner.editorController->getAudioEngine()
+                                                  : nullptr)
+  {
+    if (!owner.auditionOutput.playLoop(sourceTag, fragment, sampleRate,
+                                       /*wholeSegment*/ true))
+      return;
+    juce::ignoreUnused(engine);
+  }
+  else
+  {
+    owner.auditionOutput.release(sourceTag);
+    return;
+  }
+
+  owner.selectionAuditionActive = true;
+  const int token = ++owner.selectionAuditionGeneration;
+  const int stopMs = static_cast<int>(1000.0 * static_cast<double>(fragmentSamples) /
+                                          sampleRate) +
+                     200;
+  juce::Component::SafePointer<MainComponent> safeOwner(&owner);
+  juce::Timer::callAfterDelay(stopMs, [safeOwner, token]()
+  {
+    if (safeOwner != nullptr && safeOwner->selectionAuditionGeneration == token)
+      safeOwner->cancelSelectionAudition();
+  });
+}
+
+void AuditionController::cancelSelectionAudition()
+{
+  if (!owner.selectionAuditionActive)
+  {
+    owner.auditionOutput.release(AuditionOutput::Source::NoteSelection);
+    return;
+  }
+  ++owner.selectionAuditionGeneration; // invalidates a pending stop timer
+  owner.selectionAuditionActive = false;
+  owner.auditionOutput.release(AuditionOutput::Source::NoteSelection);
+  owner.auditionOutput.stopLoop();
+}
+
 void AuditionController::auditionPianoKey(int midiNote)
 {
   constexpr double bufferDurationSeconds = 1.0;

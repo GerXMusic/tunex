@@ -104,6 +104,7 @@ void MainComponent::constructInitialUiState() {
   pianoRollView.setShowSegmentsDebug(
       settingsManager->getShowSegmentsDebug());
   dragAuditionEnabled = settingsManager->getLiveAuditionEnabled();
+  selectionAuditionEnabled = settingsManager->getSelectionAuditionEnabled();
   toolbar.setAuditionEnabled(dragAuditionEnabled);
   pianoRollView.onAutoZoomRequested = [this]()
   {

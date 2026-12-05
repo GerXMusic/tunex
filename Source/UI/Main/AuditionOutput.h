@@ -28,6 +28,7 @@ public:
         DraggedSegment,
         PianoKey,
         RegionPreview,
+        NoteSelection, // 0.4.0 (V2): short vocal pass on an explicit selection
         Count // not a source; keep it last
     };
 
@@ -87,7 +88,8 @@ public:
     void yieldToTransport()
     {
         const Source previous = current;
-        if (previous != Source::DraggedSegment && previous != Source::PianoKey)
+        if (previous != Source::DraggedSegment && previous != Source::PianoKey &&
+            previous != Source::NoteSelection)
             return;
         current = Source::None;
         notify(previous, true);
@@ -160,7 +162,8 @@ private:
     // the region preview plays the timeline through the host preview path.
     static bool playsLoop(Source source)
     {
-        return source == Source::DraggedSegment || source == Source::PianoKey;
+        return source == Source::DraggedSegment || source == Source::PianoKey ||
+               source == Source::NoteSelection;
     }
 
     bool pluginMode() const { return isPluginMode && isPluginMode(); }

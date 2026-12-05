@@ -243,6 +243,7 @@
   "settings.mono": "모노",
   "settings.output_channels": "채널:",
   "settings.pitch_detector": "피치 검출기:",
+  "settings.selection_audition": "선택 시 보컬 미리듣기:",
   "settings.sample_rate": "샘플 레이트:",
   "settings.stereo": "스테레오",
   "settings.system_default": "시스템 기본값",

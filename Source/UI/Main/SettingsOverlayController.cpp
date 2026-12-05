@@ -57,6 +57,10 @@ void SettingsOverlayController::showSettings()
     owner.settingsOverlay->getSettingsComponent()->onSettingsChanged = [&owner = owner]()
     {
       owner.settingsManager->applySettings();
+      // 0.4.0 (V2): selection preview is an editor preference; apply it live.
+      owner.selectionAuditionEnabled = owner.settingsManager->getSelectionAuditionEnabled();
+      if (!owner.selectionAuditionEnabled)
+        owner.cancelSelectionAudition();
       owner.reloadInferenceModels(true);
       // Execution provider or device may have changed; both decide what the
       // Rendering card's device row offers.
@@ -71,6 +75,13 @@ void SettingsOverlayController::showSettings()
     {
       if (owner.editorController)
         owner.editorController->setPitchDetectorType(type);
+    };
+    owner.settingsOverlay->getSettingsComponent()->onSelectionAuditionChanged =
+        [&owner = owner](bool enabled)
+    {
+      owner.selectionAuditionEnabled = enabled;
+      if (!enabled)
+        owner.cancelSelectionAudition();
     };
     owner.settingsOverlay->getSettingsComponent()->onShowSegmentsDebugChanged =
         [&owner = owner](bool show)

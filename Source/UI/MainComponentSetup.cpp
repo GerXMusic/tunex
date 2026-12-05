@@ -146,6 +146,15 @@ void MainComponent::constructSetupInferenceAndAudio() {
                                   if (safeThis)
                                     safeThis->finishPreviewRegion(false);
                                 });
+  // 0.4.0 (V2): the selection preview is silenced when the transport or
+  // another audition takes the output. A replacement is already handled by
+  // the controller (it stops the previous pass before claiming).
+  auditionOutput.setOnTakenOver(AuditionOutput::Source::NoteSelection,
+                                [safeThis](bool)
+                                {
+                                  if (safeThis)
+                                    safeThis->cancelSelectionAudition();
+                                });
   if (!isPluginMode())
   {
     ownedUndoManager = std::make_unique<PitchUndoManager>(100);

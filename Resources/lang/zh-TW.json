@@ -243,6 +243,7 @@
   "settings.mono": "單聲道",
   "settings.output_channels": "聲道:",
   "settings.pitch_detector": "音高偵測器:",
+  "settings.selection_audition": "選擇時人聲試聽:",
   "settings.sample_rate": "取樣率:",
   "settings.stereo": "立體聲",
   "settings.system_default": "系統預設",

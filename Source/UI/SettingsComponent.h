@@ -47,6 +47,8 @@ public:
   // Callbacks
   std::function<void()> onSettingsChanged;
   std::function<void(PitchDetectorType)> onPitchDetectorChanged;
+  // 0.4.0 (V2): selection preview switch, applied live by the editor.
+  std::function<void(bool)> onSelectionAuditionChanged;
   std::function<void(bool)> onShowSegmentsDebugChanged;
   std::function<void(bool)> onShowGameValuesDebugChanged;
   std::function<void(bool)> onShowNoteFramesDebugChanged;
@@ -173,6 +175,8 @@ private:
 
   juce::Label pitchDetectorLabel;
   StyledComboBox pitchDetectorComboBox;
+  juce::Label selectionAuditionLabel;
+  juce::ToggleButton selectionAuditionToggle;
   juce::Label gameChunksDebugLabel;
   juce::ToggleButton segmentsDebugToggle;
   juce::Label gameValuesDebugLabel;
@@ -213,6 +217,7 @@ private:
   juce::String lastConfirmedDevice = "CPU";
   int lastConfirmedGpuDeviceId = 0;
   PitchDetectorType pitchDetectorType = PitchDetectorType::FCPE;
+  bool selectionAuditionEnabled = false;
   bool showSegmentsDebug = false;
   bool showGameValuesDebug = false;
   bool showNoteFramesDebug = false;

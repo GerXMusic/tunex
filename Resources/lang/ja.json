@@ -248,6 +248,7 @@
   "settings.mono": "モノラル",
   "settings.output_channels": "チャンネル:",
   "settings.pitch_detector": "ピッチ検出器:",
+  "settings.selection_audition": "選択時のボーカル試聴:",
   "settings.sample_rate": "サンプルレート:",
   "settings.stereo": "ステレオ",
   "settings.system_default": "システムのデフォルト",

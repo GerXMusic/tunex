@@ -417,6 +417,10 @@ void MainComponent::constructWireCallbacks() {
   { auditionDraggedNote(note); };
   pianoRoll.onNoteDragAuditionFinished = [this]()
   { finishDraggedNoteAudition(); };
+  pianoRoll.onNoteSelectedAudition = [this](const Note &note)
+  { auditionSelectedNote(note); };
+  pianoRoll.onProjectAuditionCancelRequested = [this]()
+  { cancelSelectionAudition(); };
   pianoRoll.onPianoKeyAudition = [this](int midiNote)
   { auditionPianoKey(midiNote); };
   pianoRoll.onPianoKeyAuditionFinished = [this]()

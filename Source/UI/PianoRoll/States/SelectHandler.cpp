@@ -72,6 +72,13 @@ bool SelectHandler::mouseDown(const juce::MouseEvent &e, float worldX,
   // Check if clicking on a note
   Note *note = owner_.findNoteAt(worldX, worldY);
 
+  // 0.4.0 (V2): a plain left click with the Main tool may become a selection
+  // preview. Drags, multi-selections and modifier clicks discard it.
+  if (note != nullptr && e.mods.isLeftButtonDown() && !e.mods.isShiftDown() &&
+      !selectionModifier && !e.mods.isAltDown() && !e.mods.isPopupMenu() &&
+      owner_.currentEditorTool == EditorTool::Main)
+    owner_.selectionAuditionCandidate = note;
+
   // D-285: sobre un corte ya hecho la franja superior no corta otra vez. El
   // doble clic ahi une (PianoRollComponent::mouseDoubleClick); el primer clic
   // del doble clic no debe dejar un corte nuevo ni un micro-segmento.
@@ -778,6 +785,17 @@ bool SelectHandler::mouseUp(const juce::MouseEvent &e, float worldX,
   dragPreviewWeights.clear();
   dragBasePitchSnapshot.clear();
   dragF0Snapshot.clear();
+
+  // 0.4.0 (V2): only a click that never became a drag, with exactly one note
+  // selected and the Main tool active, asks for the short vocal pass.
+  Note *auditionNote = owner_.selectionAuditionCandidate;
+  owner_.selectionAuditionCandidate = nullptr;
+  if (auditionNote != nullptr && !dragThresholdPassed &&
+      !e.mods.isShiftDown() && !e.mods.isCommandDown() && !e.mods.isCtrlDown() &&
+      owner_.currentEditorTool == EditorTool::Main &&
+      project->getSelectedNotes().size() == 1 && auditionNote->isSelected() &&
+      owner_.onNoteSelectedAudition)
+    owner_.onNoteSelectedAudition(*auditionNote);
   return true;
 }
 
@@ -1161,6 +1179,7 @@ bool SelectHandler::isActive() const
 
 void SelectHandler::cancel()
 {
+  owner_.selectionAuditionCandidate = nullptr;
   if (isDragging && draggedNote)
   {
     restoreDragBasePreview();

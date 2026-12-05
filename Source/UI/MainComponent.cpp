@@ -340,6 +340,7 @@ MainComponent::~MainComponent()
   // host preview path must be released while its callbacks are still valid.
   cancelDraggedNoteAudition();
   finishPianoKeyAudition();
+  cancelSelectionAudition();
   noteDragAuditionActive = false;
   resampledLoopAudition.reset();
 #if JUCE_MAC
@@ -1453,6 +1454,16 @@ void MainComponent::auditionPianoKey(int midiNote)
 void MainComponent::finishPianoKeyAudition()
 {
   AuditionController(*this).finishPianoKeyAudition();
+}
+
+void MainComponent::auditionSelectedNote(const Note &note)
+{
+  AuditionController(*this).auditionSelectedNote(note);
+}
+
+void MainComponent::cancelSelectionAudition()
+{
+  AuditionController(*this).cancelSelectionAudition();
 }
 
 void MainComponent::jumpTransport(bool forward)

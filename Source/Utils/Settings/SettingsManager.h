@@ -90,6 +90,10 @@ public:
   }
   bool getLiveAuditionEnabled() const { return liveAuditionEnabled; }
   void setLiveAuditionEnabled(bool enabled) { liveAuditionEnabled = enabled; }
+  // 0.4.0 (V2): short vocal preview when one note is explicitly selected.
+  // Independent of the drag/key auditions and off by default.
+  bool getSelectionAuditionEnabled() const { return selectionAuditionEnabled; }
+  void setSelectionAuditionEnabled(bool enabled) { selectionAuditionEnabled = enabled; }
   // Basic / Advanced editor mode (gui-decision.md §1). Persisted as "advanced".
   bool getAdvancedEditorMode() const { return advancedEditorMode; }
   void setAdvancedEditorMode(bool advanced) { advancedEditorMode = advanced; }
@@ -176,6 +180,7 @@ private:
   juce::String skippedUpdateVersion;
   double uiBrightnessPercent = 100.0;
   bool liveAuditionEnabled = false;
+  bool selectionAuditionEnabled = false;
   bool advancedEditorMode = false;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SettingsManager)

@@ -68,6 +68,9 @@ namespace
 void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
 {
   swallowGestureUntilMouseUp = false;
+  // 0.4.0 (V2): every new press starts without a selection-preview candidate;
+  // the selection handler sets one only for an explicit single-note click.
+  selectionAuditionCandidate = nullptr;
   mouseDownTrackTargets.reset(); // fetched at most once for this click
   // D-285/2: un gesto nuevo empieza con el primer clic. La marca de «acabo de
   // cortar» solo vive hasta el mouseDoubleClick del mismo doble clic.

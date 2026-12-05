@@ -59,6 +59,9 @@ public:
   std::function<void()> &onPitchEditCommitted;
   std::function<void(const Note &)> &onNoteDragAudition;
   std::function<void()> &onNoteDragAuditionFinished;
+  // 0.4.0 (V2): explicit single-note selection preview.
+  Note *&selectionAuditionCandidate;
+  std::function<void(const Note &)> &onNoteSelectedAudition;
   std::function<void(const LoopRange &)> &onLoopRangeChanged;
   std::function<void(int, int)> &onReinterpolateUV;
 
