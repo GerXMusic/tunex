@@ -220,6 +220,8 @@
   "scale.phrygian": "Frigio",
   "scale.phrygian_dominant": "Frigio dominante",
   "scale.root": "Tónica",
+  "scale.estimated": "Tónica estimada",
+  "scale.no_estimate": "Sin estimación",
   "scale.whole_tone": "Tonos enteros",
   "settings.audio": "Salida de audio",
   "settings.audio_driver": "Controlador de audio:",

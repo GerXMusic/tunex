@@ -269,6 +269,8 @@ juce::var ProjectSerializer::toJson(const Project& project,
     obj->setProperty("scaleRootNote", project.getRegionKeyRoot());
     obj->setProperty("detectedKeyRoot", project.getDetectedScaleRootNote());
     obj->setProperty("detectedKeyMode", static_cast<int>(project.getDetectedScaleMode()));
+    // 0.4.0 (V4): additive flag. An old project has no key and loads invalid.
+    obj->setProperty("detectedKeyValid", project.hasDetectedKey());
     obj->setProperty("useProjectKey", project.getUseProjectKey());
     obj->setProperty("projectKeyRoot", project.getProjectKeyRoot());
     obj->setProperty("projectKeyMode", static_cast<int>(project.getProjectKeyMode()));
@@ -504,6 +506,8 @@ bool ProjectSerializer::fromJson(Project& project, const juce::var& json) {
     project.setDetectedKey(static_cast<int>(json.getProperty("detectedKeyRoot", project.getRegionKeyRoot())),
         detectedMode >= static_cast<int>(ScaleMode::Major) && detectedMode <= static_cast<int>(ScaleMode::WholeTone)
             ? static_cast<ScaleMode>(detectedMode) : ScaleMode::Major);
+    if (!static_cast<bool>(json.getProperty("detectedKeyValid", false)))
+        project.setDetectedKeyInvalid();
     project.setUseProjectKey(static_cast<bool>(json.getProperty("useProjectKey", true)));
     project.setPitchReferenceHz(static_cast<int>(json.getProperty("pitchReferenceHz", 440)));
     project.setSnapToSemitones(static_cast<bool>(

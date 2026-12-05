@@ -107,6 +107,8 @@ set(PITCHNET_TEST_SOURCES
     SelectionAuditionTests.cpp
     # 0.4.0 (V3): teclado afinado con la referencia activa.
     PianoKeyboardAuditionTests.cpp
+    # 0.4.0 (V4): tonica estimada con regla de evidencia.
+    TonicEstimationTests.cpp
     PitchCurveHandleTests.cpp
     PitchCurveTransitionTests.cpp
     D205StraightenContinuityTests.cpp
@@ -436,6 +438,8 @@ add_test(NAME AuditionHandoffTests COMMAND AuditionHandoffTests)
 target_link_libraries(SelectionAuditionTests PRIVATE pitchnet_ui)
 # 0.4.0 (V3): piano key reference and row mapping.
 target_link_libraries(PianoKeyboardAuditionTests PRIVATE pitchnet_ui)
+# 0.4.0 (V4): the display helper lives in the piano roll.
+target_link_libraries(TonicEstimationTests PRIVATE pitchnet_ui)
 
 # S4d (D-254): el cierre del render del plugin limpia por revision, no todo.
 add_executable(EditRenderCloseTests EditRenderCloseTests.cpp)

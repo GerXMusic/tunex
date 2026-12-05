@@ -131,6 +131,10 @@ public:
   }
   EditorTool getCurrentEditorTool() const { return currentEditorTool; }
 
+  // 0.4.0 (V4): localised "estimated key" / "no estimate" text. Projects
+  // without a verified detection never show the default Do mayor as a result.
+  static juce::String estimatedKeyLabel(const Project *project);
+
   // 0.3.0 (V3): vertical drag of the active tool (Formant, Amplitude, Pitch
   // modulation, Tilt) edits through the inspector pipeline, so the gesture and
   // the slider share the very same value and one undo step.
@@ -670,6 +674,7 @@ private:
                 bool drawGridLines = true);
   void drawTimeline(juce::Graphics &g);
   void drawLoopTimeline(juce::Graphics &g);
+  void drawEstimatedKeyBadge(juce::Graphics &g);
   void drawNotes(juce::Graphics &g, NoteRenderPass pass);
   // D-309: visual engine blocks (D-258 phrases), rebuilt only when the cheap
   // fingerprint changes. Called from paint and from the public queries.

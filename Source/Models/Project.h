@@ -378,11 +378,22 @@ public:
     void setPreferredScaleMode(ScaleMode mode);
     int getScaleRootNote() const { return useProjectKey ? getProjectKeyRoot() : scaleRootNote; }
     void setScaleRootNote(int noteInOctave);
+    // 0.4.0 (V4): a detection exists only when the evidence rule passed. The
+    // default (Do mayor) is NOT a detection, so a project that never qualified
+    // shows "no estimate" instead of inventing a key.
     void setDetectedKey(int root, ScaleMode mode) {
         detectedKeyRoot = juce::jlimit(0, 11, root);
         detectedKeyMode = mode;
+        detectedKeyValid = true;
         modified = true;
     }
+    void setDetectedKeyInvalid() {
+        if (!detectedKeyValid)
+            return;
+        detectedKeyValid = false;
+        modified = true;
+    }
+    bool hasDetectedKey() const { return detectedKeyValid; }
     int getDetectedScaleRootNote() const { return detectedKeyRoot; }
     ScaleMode getDetectedScaleMode() const { return detectedKeyMode; }
     int getRegionKeyRoot() const { return scaleRootNote; }
@@ -457,6 +468,7 @@ private:
     bool useProjectKey = true;
     int detectedKeyRoot = 0;
     ScaleMode detectedKeyMode = ScaleMode::Major;
+    bool detectedKeyValid = false;
     ScaleMode preferredScaleMode = ScaleMode::Major;
     int scaleRootNote = 0; // 0 = C, 1 = C#, ..., 11 = B
     std::shared_ptr<MacroParameters> macroParameters;

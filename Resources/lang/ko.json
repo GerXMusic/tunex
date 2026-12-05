@@ -216,6 +216,8 @@
   "scale.phrygian": "프리지안",
   "scale.phrygian_dominant": "프리지안 도미넌트",
   "scale.root": "루트",
+  "scale.estimated": "추정 키",
+  "scale.no_estimate": "추정 없음",
   "scale.whole_tone": "온음음계",
   "settings.audio": "오디오 출력",
   "settings.audio_driver": "오디오 드라이버:",

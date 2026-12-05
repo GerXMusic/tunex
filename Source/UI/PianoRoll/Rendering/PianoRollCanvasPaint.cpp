@@ -66,6 +66,38 @@ namespace
 }
 
 
+juce::String PianoRollComponent::estimatedKeyLabel(const Project *project)
+{
+  if (project == nullptr || !project->hasDetectedKey())
+    return TR("scale.no_estimate");
+  static const char *roots[] = {"C",  "C#", "D",  "D#", "E",  "F",
+                                "F#", "G",  "G#", "A",  "A#", "B"};
+  const int root = juce::jlimit(0, 11, project->getDetectedScaleRootNote());
+  const juce::String mode = project->getDetectedScaleMode() == ScaleMode::Minor
+                                ? TR("scale.minor")
+                                : TR("scale.major");
+  return TR("scale.estimated") + ": " + juce::String(roots[root]) + " " + mode;
+}
+
+void PianoRollComponent::drawEstimatedKeyBadge(juce::Graphics &g)
+{
+  const auto text = estimatedKeyLabel(project);
+  const auto font = AppFont::getFont(11.5f);
+  const int textWidth =
+      juce::GlyphArrangement::getStringWidthInt(font, text) + 14;
+  juce::Rectangle<int> badge(pianoKeysWidth + 8, headerHeight + 6,
+                             juce::jmin(textWidth, getWidth() - pianoKeysWidth - 24),
+                             18);
+  if (badge.getWidth() <= 14)
+    return;
+  g.setColour(juce::Colour(0xDD1B1B1B));
+  g.fillRoundedRectangle(badge.toFloat(), 5.0f);
+  g.setColour(APP_COLOR_TEXT_PRIMARY.withAlpha(0.85f));
+  g.setFont(font);
+  g.drawText(text, badge.reduced(7, 0), juce::Justification::centredLeft,
+             true);
+}
+
 void PianoRollComponent::paint(juce::Graphics &g)
 {
   // D-180: measurement only.
@@ -211,6 +243,9 @@ void PianoRollComponent::paint(juce::Graphics &g)
   // Draw timeline (above grid, scrolls horizontally)
   drawTimeline(g);
   drawLoopTimeline(g);
+  // 0.4.0 (V4): estimated key. It is a suggestion from the analysis, drawn on
+  // the canvas and never mixed with the manual key controls.
+  drawEstimatedKeyBadge(g);
 
   // Timing boundaries use the full canvas height. Hide the stationary
   // playhead in Timing mode so it cannot be mistaken for an editable edge.

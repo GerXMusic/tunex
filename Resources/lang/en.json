@@ -227,6 +227,8 @@
   "scale.phrygian": "Phrygian",
   "scale.phrygian_dominant": "Phrygian Dominant",
   "scale.root": "Root",
+  "scale.estimated": "Estimated key",
+  "scale.no_estimate": "No estimate",
   "scale.whole_tone": "Whole Tone",
   "settings.audio": "Audio Output",
   "settings.audio_driver": "Audio Driver:",

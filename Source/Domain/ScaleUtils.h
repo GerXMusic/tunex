@@ -93,28 +93,48 @@ inline bool isPitchClassInScale(ScaleMode mode, int pitchClass, int rootNote)
     return (intervalMask & intervalBit(relativeSemitone)) != 0;
 }
 
+// 0.4.0 (V4): evidence rule fixed in D-444 before measuring.
+//   - Only analysed notes count: rests, gaps, deleted notes and invalid MIDI
+//     are excluded.
+//   - At least 4 notes and 3 different pitch classes.
+//   - The winning major root must fit at least 75 % of the notes and beat the
+//     second major root strictly; a tie is ambiguous (no estimate).
+//   - The relative minor wins only when its tonic is counted strictly more
+//     often than the major tonic; a tie stays major.
 inline bool detectMajorOrRelativeMinor(const Project& project,
                                        int& detectedRootNote,
                                        ScaleMode& detectedMode)
 {
     std::array<int, 12> pitchClassCounts {};
+    std::array<bool, 12> pitchClassSeen {};
     int noteCount = 0;
+    int distinctPitchClasses = 0;
 
     for (const auto& note : project.getNotes()) {
-        if (note.isRest())
+        if (note.isRest() || note.isDeleted() || note.isGap())
             continue;
 
-        const int roundedMidi = static_cast<int>(std::round(note.getMidiNote()));
+        const float midi = note.getMidiNote();
+        if (!std::isfinite(midi) || midi < 0.0f || midi > 127.0f)
+            continue;
+
+        const int roundedMidi = static_cast<int>(std::round(midi));
         const int pitchClass = (roundedMidi % 12 + 12) % 12;
         ++pitchClassCounts[static_cast<size_t>(pitchClass)];
         ++noteCount;
+        if (!pitchClassSeen[static_cast<size_t>(pitchClass)]) {
+            pitchClassSeen[static_cast<size_t>(pitchClass)] = true;
+            ++distinctPitchClasses;
+        }
     }
 
-    if (noteCount == 0)
+    constexpr int kMinimumNotes = 4;
+    constexpr int kMinimumPitchClasses = 3;
+    constexpr double kMinimumFitShare = 0.75;
+    if (noteCount < kMinimumNotes || distinctPitchClasses < kMinimumPitchClasses)
         return false;
 
-    int bestMajorRoot = 0;
-    int bestFitCount = -1;
+    std::array<int, 12> majorFitCounts {};
     for (int candidateRoot = 0; candidateRoot < 12; ++candidateRoot) {
         int fitCount = 0;
         for (int pitchClass = 0; pitchClass < 12; ++pitchClass) {
@@ -122,12 +142,40 @@ inline bool detectMajorOrRelativeMinor(const Project& project,
                                     candidateRoot))
                 fitCount += pitchClassCounts[static_cast<size_t>(pitchClass)];
         }
+        majorFitCounts[static_cast<size_t>(candidateRoot)] = fitCount;
+    }
 
-        if (fitCount > bestFitCount) {
-            bestFitCount = fitCount;
+    int bestFitCount = -1;
+    for (int candidateRoot = 0; candidateRoot < 12; ++candidateRoot)
+        bestFitCount =
+            juce::jmax(bestFitCount,
+                       majorFitCounts[static_cast<size_t>(candidateRoot)]);
+
+    if (static_cast<double>(bestFitCount) <
+        kMinimumFitShare * static_cast<double>(noteCount))
+        return false;
+
+    // Equal-fit roots are broken by their tonic count, which is real evidence
+    // (e.g. C major and G major both contain A-C-E; only one has the tonic).
+    // If that also ties, the histogram is ambiguous and there is no estimate.
+    int bestMajorRoot = -1;
+    int bestMajorRootCount = -1;
+    bool ambiguous = false;
+    for (int candidateRoot = 0; candidateRoot < 12; ++candidateRoot) {
+        if (majorFitCounts[static_cast<size_t>(candidateRoot)] != bestFitCount)
+            continue;
+        const int rootCount =
+            pitchClassCounts[static_cast<size_t>(candidateRoot)];
+        if (rootCount > bestMajorRootCount) {
             bestMajorRoot = candidateRoot;
+            bestMajorRootCount = rootCount;
+            ambiguous = false;
+        } else if (rootCount == bestMajorRootCount) {
+            ambiguous = true;
         }
     }
+    if (bestMajorRoot < 0 || ambiguous)
+        return false;
 
     const int relativeMinorRoot = (bestMajorRoot + 9) % 12;
     const int majorRootCount =
@@ -151,7 +199,12 @@ inline void detectAndApplyScale(Project& project)
     int rootNote = 0;
     ScaleMode mode = ScaleMode::Major;
     if (!detectMajorOrRelativeMinor(project, rootNote, mode))
+    {
+        // No evidence is a result too: never leave a previous suggestion
+        // standing after a re-analysis of an empty or ambiguous take.
+        project.setDetectedKeyInvalid();
         return;
+    }
 
     project.setDetectedKey(rootNote, mode);
 

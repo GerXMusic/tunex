@@ -216,6 +216,8 @@
   "scale.phrygian": "弗里幾亞",
   "scale.phrygian_dominant": "弗里幾亞屬音",
   "scale.root": "主音",
+  "scale.estimated": "估算調性",
+  "scale.no_estimate": "無估算",
   "scale.whole_tone": "全音階",
   "settings.audio": "音訊輸出",
   "settings.audio_driver": "音訊驅動:",

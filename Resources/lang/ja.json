@@ -221,6 +221,8 @@
   "scale.phrygian": "フリジアン",
   "scale.phrygian_dominant": "フリジアンドミナント",
   "scale.root": "ルート",
+  "scale.estimated": "推定キー",
+  "scale.no_estimate": "推定なし",
   "scale.whole_tone": "ホールトーン",
   "settings.audio": "オーディオ出力",
   "settings.audio_driver": "ドライバー:",
