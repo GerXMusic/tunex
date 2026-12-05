@@ -18,8 +18,8 @@
 //      shortening the fade narrows that rectangle so the border stays usable.
 //   5. Dragging the node vertically changes only that fade's curvature; moving
 //      it horizontally changes that fade's length at the same 1 ms/px as the
-//      border, and reaching the border snaps to zero. The other side is
-//      untouched and one gesture is one FadeAction (one undo step).
+//      border, with no edge snap. The other side is untouched and one gesture
+//      is one FadeAction (one undo step).
 
 #include "../Source/Models/Project.h"
 #include "../Source/UI/PianoRollComponent.h"
@@ -400,7 +400,8 @@ void nodeDragBendsAndReturns() {
   f.roll.updateFadeGestureAt(centre.x - 20.0f, centre.y);
   CHECK(f.roll.getFadeGesturePreviewFrames() ==
         100 - framesForPixels(20.0f));
-  f.roll.updateFadeGestureAt(f.noteX(), f.bodyCentreY());
+  // Return all the way with the same sensitivity, not with a jump.
+  f.roll.updateFadeGestureAt(f.noteX() - 2000.0f, f.bodyCentreY());
   CHECK(f.roll.getFadeGesturePreviewFrames() == 0);
   f.roll.endFadeGesture();
   CHECK(f.note().getFadeInFrames() == 0);
@@ -428,7 +429,7 @@ void nodeDragBendsAndReturns() {
   f.roll.updateFadeGestureAt(outHit.x + 20.0f, outHit.y);
   CHECK(f.roll.getFadeGesturePreviewFrames() ==
         70 - framesForPixels(20.0f));
-  f.roll.updateFadeGestureAt(f.noteRightX(), f.bodyCentreY());
+  f.roll.updateFadeGestureAt(f.noteRightX() + 2000.0f, f.bodyCentreY());
   CHECK(f.roll.getFadeGesturePreviewFrames() == 0);
   f.roll.endFadeGesture();
   CHECK(f.note().getFadeOutFrames() == 0);
