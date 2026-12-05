@@ -635,7 +635,7 @@ void viewToolsDoNotEdit() {
 void saveCursorImage(const juce::Image &image, const juce::String &name) {
   auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
                  .getChildFile("opencode")
-                 .getChildFile("v039");
+                 .getChildFile("v0310");
   dir.createDirectory();
   // 4x so the 32 px figures are readable in the review.
   const auto big = image.rescaled(128, 128, juce::Graphics::highResamplingQuality);

@@ -412,10 +412,12 @@ void drawGuiIcon(juce::Graphics& g, GuiIcon icon, juce::Rectangle<float> bounds,
 namespace
 {
 void strokeOutlined(juce::Graphics& g, const juce::Path& path, float size,
-                    float whiteWidth)
+                    float whiteWidth, float darkWidth = -1.0f)
 {
+    if (darkWidth <= 0.0f)
+        darkWidth = size * 0.10f;
     g.setColour(juce::Colour(0xE6000000));
-    g.strokePath(path, juce::PathStrokeType(size * 0.10f,
+    g.strokePath(path, juce::PathStrokeType(darkWidth,
                                             juce::PathStrokeType::curved,
                                             juce::PathStrokeType::rounded));
     g.setColour(juce::Colours::white);
@@ -469,22 +471,24 @@ juce::Image makeStretchCursorImage(int size)
 
     const float s = static_cast<float>(size);
     const float y = s * 0.5f;
-    const float lx = s * 0.16f;
-    const float rx = s * 0.84f;
+    // 0.3.10: a little smaller and denser than 0.3.9.
+    const float lx = s * 0.22f;
+    const float rx = s * 0.78f;
     juce::Path glyph;
     const auto line = [&glyph](float x1, float y1, float x2, float y2) {
         glyph.startNewSubPath(x1, y1);
         glyph.lineTo(x2, y2);
     };
     // Two note borders and the horizontal double arrow between them.
-    line(lx, s * 0.22f, lx, s * 0.78f);
-    line(rx, s * 0.22f, rx, s * 0.78f);
+    line(lx, s * 0.28f, lx, s * 0.72f);
+    line(rx, s * 0.28f, rx, s * 0.72f);
     line(lx, y, rx, y);
-    line(lx, y, lx + s * 0.13f, y - s * 0.10f);
-    line(lx, y, lx + s * 0.13f, y + s * 0.10f);
-    line(rx, y, rx - s * 0.13f, y - s * 0.10f);
-    line(rx, y, rx - s * 0.13f, y + s * 0.10f);
-    strokeOutlined(g, glyph, s, juce::jmax(1.3f, s * 0.045f));
+    line(lx, y, lx + s * 0.10f, y - s * 0.085f);
+    line(lx, y, lx + s * 0.10f, y + s * 0.085f);
+    line(rx, y, rx - s * 0.10f, y - s * 0.085f);
+    line(rx, y, rx - s * 0.10f, y + s * 0.085f);
+    strokeOutlined(g, glyph, s, juce::jmax(1.7f, s * 0.065f),
+                   juce::jmax(3.0f, s * 0.14f));
     return image;
 }
 

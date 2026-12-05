@@ -50,13 +50,28 @@
 
 namespace
 {
+  // 0.3.10: the split cursor ships black. The user asked for the contextual
+  // cut cursor to be white; keep its alpha (antialiasing) and replace the RGB.
+  juce::Image recolourOpaqueWhite(juce::Image image)
+  {
+    for (int y = 0; y < image.getHeight(); ++y)
+      for (int x = 0; x < image.getWidth(); ++x)
+      {
+        const auto pixel = image.getPixelAt(x, y);
+        image.setPixelAt(
+            x, y, juce::Colours::white.withAlpha(pixel.getAlpha()));
+      }
+    return image;
+  }
+
   juce::Image createSplitCursorImage()
   {
     auto image = juce::ImageFileFormat::loadFrom(
         BinaryData::splitcursor_png,
         static_cast<size_t>(BinaryData::splitcursor_pngSize));
-    return image.rescaled(image.getWidth() / 2, image.getHeight() / 2,
-                          juce::Graphics::highResamplingQuality);
+    image = image.rescaled(image.getWidth() / 2, image.getHeight() / 2,
+                           juce::Graphics::highResamplingQuality);
+    return recolourOpaqueWhite(image);
   }
 
   juce::Image createMergeCursorImage()
