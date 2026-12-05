@@ -3,6 +3,7 @@
 #include "SynthesisEngineType.h"
 #include "../JuceHeader.h"
 #include <algorithm>
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -256,6 +257,32 @@ public:
     float getSourceAmplitude() const { return sourceAmplitude; }
     void setSourceAmplitude(float rms) { sourceAmplitude = rms; }
 
+    // 0.4.0 (V5): manual pencil F0. One value per analysis frame, relative to
+    // the note's RENDER centre (`getRenderMidiNote()`), plus a coverage byte
+    // per frame. The pencil is a layer on top of the underlying contour
+    // (analysis/nodes/modulation/tilt/transition); it never replaces it.
+    const std::vector<float>& getPencilPitch() const { return pencilPitch; }
+    const std::vector<std::uint8_t>& getPencilMask() const { return pencilMask; }
+    void setPencil(std::vector<float> pitch, std::vector<std::uint8_t> mask)
+    {
+        pencilPitch = std::move(pitch);
+        pencilMask = std::move(mask);
+        if (pencilPitch.size() != pencilMask.size())
+            pencilMask.resize(pencilPitch.size(), 0);
+    }
+    void clearPencil()
+    {
+        pencilPitch.clear();
+        pencilMask.clear();
+    }
+    bool hasPencilFrames() const
+    {
+        for (auto covered : pencilMask)
+            if (covered != 0)
+                return true;
+        return false;
+    }
+
     // Delta pitch (per-frame deviation from base pitch in semitones)
     const std::vector<float>& getDeltaPitch() const { return deltaPitch; }
     void setDeltaPitch(std::vector<float> delta) { deltaPitch = std::move(delta); }
@@ -457,6 +484,10 @@ private:
     std::vector<float> deltaPitch;  // Per-frame deviation from midiNote in semitones
     std::vector<float> originalDeltaPitch;  // Pristine curve from analysis (never modified)
     std::vector<float> bakedDeltaPitch; // Optional committed editable contour
+    // 0.4.0 (V5): manual pencil layer. Length follows the note duration; timing
+    // changes resample it and split/merge slice or concatenate it.
+    std::vector<float> pencilPitch;          // semitones relative to render centre
+    std::vector<std::uint8_t> pencilMask;    // 0 = underlying contour
 
     // Pitch tool transformation parameters (non-destructive, stored as parameters)
     // D-308: see the accessors. General tilt plus one fine layer per half.

@@ -70,6 +70,7 @@ bool Note::isNeutralForOriginalWaveform() const
            // pitchOffset se comprueba aparte justo debajo.
            std::abs(getRenderMidiNote() - originalMidiNote) <= kPitchEpsilon &&
            !hasBakedDeltaPitch() &&
+           !hasPencilFrames() &&
            std::abs(pitchOffset) <= kPitchEpsilon &&
            std::abs(formantShift) <= kPitchEpsilon &&
            std::abs(volumeDb) <= kGainEpsilon &&

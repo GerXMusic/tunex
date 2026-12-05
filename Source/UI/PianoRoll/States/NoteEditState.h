@@ -39,6 +39,9 @@ struct NoteEditState
   float deltaOffset;
   std::vector<float> bakedDeltaPitch;
   std::vector<float> deltaPitch;
+  // 0.4.0 (V5): the manual pencil layer is part of the saved pitch state.
+  std::vector<float> pencilPitch;
+  std::vector<std::uint8_t> pencilMask;
   float correctionSource; // Correct Pitch reference (the sung pitch)
   // D-268: la transicion al siguiente (D-225) tambien es una edicion guardada:
   // si no se limpia, la nota nunca es neutral y "restablecer" no devuelve la
@@ -67,6 +70,7 @@ struct NoteEditState
             note.getSmoothLeftFrames(), note.getSmoothRightFrames(),
             note.getDeltaScale(), note.getDeltaOffset(),
             note.getBakedDeltaPitch(), note.getDeltaPitch(),
+            note.getPencilPitch(), note.getPencilMask(),
             note.getLastNonMacroMidiNote(), note.getTransitionOutMs(),
             note.getTransitionMix(), note.getEngine(), note.isMuted(),
             note.getBlockEngineOverride()};
@@ -77,7 +81,8 @@ struct NoteEditState
     return {note.getOriginalMidiNote(), 0.0f, 0.0f, 0.0f,
             0, 0, 0.0f, 0.0f,
             0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0, 0, 1.0f, 0.0f, {},
-            note.getOriginalDeltaPitch(), note.getOriginalMidiNote(), 0, 0.0f,
+            note.getOriginalDeltaPitch(), {}, {},
+            note.getOriginalMidiNote(), 0, 0.0f,
             NoteEngine::Inherit, false, NoteEngine::Inherit};
   }
 
@@ -103,6 +108,7 @@ struct NoteEditState
     note.setDeltaOffset(deltaOffset);
     note.setBakedDeltaPitch(bakedDeltaPitch);
     note.setDeltaPitch(deltaPitch);
+    note.setPencil(pencilPitch, pencilMask);
     note.setTransitionOutMs(transitionOutMs);
     note.setTransitionMix(transitionMix);
     note.setEngine(engine);
@@ -146,6 +152,8 @@ inline bool hasPitchEdits(const Note& note)
          current.deltaScale != defaults.deltaScale ||
          current.deltaOffset != defaults.deltaOffset ||
          current.bakedDeltaPitch != defaults.bakedDeltaPitch ||
+         current.pencilMask != defaults.pencilMask ||
+         current.pencilPitch != defaults.pencilPitch ||
          hasUnrenderedDeltaEdit(note, current, defaults);
 }
 

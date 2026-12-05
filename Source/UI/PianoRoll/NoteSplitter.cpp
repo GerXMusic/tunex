@@ -265,6 +265,47 @@ bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame,
         secondNote.setDeltaPitch(std::move(rightDelta));
     }
 
+    // 0.4.0 (V5): the manual pencil layer is sliced at the same cut. Both
+    // halves keep the parent's render centre (above), so the relative heights
+    // and the local time of the trace stay exactly where they were.
+    if (note->hasPencilFrames()) {
+        std::vector<float> pencilPitch = note->getPencilPitch();
+        std::vector<std::uint8_t> pencilMask = note->getPencilMask();
+        if (static_cast<int>(pencilPitch.size()) != parentFrames)
+            pencilPitch = CurveResampler::resampleLinear(pencilPitch, parentFrames);
+        if (static_cast<int>(pencilMask.size()) != parentFrames) {
+            const int sourceFrames = static_cast<int>(pencilMask.size());
+            std::vector<std::uint8_t> resampled(
+                static_cast<size_t>(parentFrames), 0);
+            for (int i = 0; i < parentFrames; ++i) {
+                const double position =
+                    parentFrames > 1
+                        ? static_cast<double>(i) *
+                              static_cast<double>(sourceFrames - 1) /
+                              static_cast<double>(parentFrames - 1)
+                        : 0.0;
+                const int index = std::clamp(
+                    static_cast<int>(std::lround(position)), 0,
+                    std::max(0, sourceFrames - 1));
+                if (index < sourceFrames)
+                    resampled[static_cast<size_t>(i)] =
+                        pencilMask[static_cast<size_t>(index)];
+            }
+            pencilMask = std::move(resampled);
+        }
+        const int splitOffset = std::clamp(splitFrame - startFrame, 0, parentFrames);
+        std::vector<float> leftPitch(pencilPitch.begin(),
+                                     pencilPitch.begin() + splitOffset);
+        std::vector<float> rightPitch(pencilPitch.begin() + splitOffset,
+                                      pencilPitch.end());
+        std::vector<std::uint8_t> leftMask(pencilMask.begin(),
+                                           pencilMask.begin() + splitOffset);
+        std::vector<std::uint8_t> rightMask(pencilMask.begin() + splitOffset,
+                                            pencilMask.end());
+        note->setPencil(std::move(leftPitch), std::move(leftMask));
+        secondNote.setPencil(std::move(rightPitch), std::move(rightMask));
+    }
+
     // D-308: the tilt contour is already committed in the baked delta above;
     // both halves stay neutral so no ramp is rebuilt from the new durations.
     if (!leftBaked.empty() || !rightBaked.empty())
@@ -666,6 +707,61 @@ bool NoteSplitter::mergeNotes(Note *first, Note *second)
                 firstActive, firstAudio, secondActive, secondAudio));
         }
     }
+    // 0.4.0 (V5): merge the manual pencil layer. Offsets are relative to the
+    // render centre, so each half is rebased to the merged centre and the two
+    // masks are concatenated. No artificial step is added: the edge ramp of
+    // the composition smooths a painted run against its underlying contour.
+    if (firstNote.hasPencilFrames() || secondNote.hasPencilFrames())
+    {
+        auto resamplePitch = [](const std::vector<float>& source, int frames)
+        {
+            if (frames <= 0)
+                return std::vector<float>();
+            if (static_cast<int>(source.size()) == frames)
+                return source;
+            if (source.empty())
+                return std::vector<float>(static_cast<size_t>(frames), 0.0f);
+            return CurveResampler::resampleLinear(source, frames);
+        };
+        auto resampleMask = [](const std::vector<std::uint8_t>& source, int frames)
+        {
+            std::vector<std::uint8_t> mask(static_cast<size_t>(std::max(0, frames)), 0);
+            if (source.empty() || frames <= 0)
+                return mask;
+            const int sourceFrames = static_cast<int>(source.size());
+            for (int i = 0; i < frames; ++i)
+            {
+                const double position =
+                    frames > 1 ? static_cast<double>(i) *
+                                     static_cast<double>(sourceFrames - 1) /
+                                     static_cast<double>(frames - 1)
+                               : 0.0;
+                const int index = std::clamp(
+                    static_cast<int>(std::lround(position)), 0, sourceFrames - 1);
+                mask[static_cast<size_t>(i)] = source[static_cast<size_t>(index)];
+            }
+            return mask;
+        };
+
+        const int firstFrames = std::max(0, firstNote.getDurationFrames());
+        const int secondFrames = std::max(0, secondNote.getDurationFrames());
+        auto firstPitch = resamplePitch(firstNote.getPencilPitch(), firstFrames);
+        auto secondPitch = resamplePitch(secondNote.getPencilPitch(), secondFrames);
+        auto firstMask = resampleMask(firstNote.getPencilMask(), firstFrames);
+        auto secondMask = resampleMask(secondNote.getPencilMask(), secondFrames);
+        const float mergedRenderCentre =
+            sameCenter ? firstAudio : mergedPitchCenter;
+        const float firstRenderCentre = firstNote.getRenderAdjustedMidiNote();
+        const float secondRenderCentre = secondNote.getRenderAdjustedMidiNote();
+        for (auto& value : firstPitch)
+            value += firstRenderCentre - mergedRenderCentre;
+        for (auto& value : secondPitch)
+            value += secondRenderCentre - mergedRenderCentre;
+        firstPitch.insert(firstPitch.end(), secondPitch.begin(), secondPitch.end());
+        firstMask.insert(firstMask.end(), secondMask.begin(), secondMask.end());
+        mergedNote.setPencil(std::move(firstPitch), std::move(firstMask));
+    }
+
     if (sameCenter) {
         // D-303: la referencia de correccion se conserva ponderando por
         // duracion, porque cada mitad pudo recentrarse en su media local.

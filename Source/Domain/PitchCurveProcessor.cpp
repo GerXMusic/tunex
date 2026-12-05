@@ -32,6 +32,102 @@ namespace
         return note.getActiveDeltaPitch();
     }
 
+    // 0.4.0 (V5): the pencil is a layer ON TOP of the transformed underlying
+    // contour. Inside a covered run the target F0 is renderCentre + pencil,
+    // which is written back as a delta against the composed base. The first
+    // and last three frames of every run ramp softly from/to the underlying
+    // curve; outside the runs nothing is touched, so the F0 stays bit
+    // identical to a pass without pencil. Frames marked unvoiced keep the
+    // underlying value: the pencil never invents voice.
+    constexpr int kPencilEdgeRampFrames = 3;
+
+    void applyPencilLayer(const Note& note, const AudioData& audioData,
+                          int startFrame, std::vector<float>& delta)
+    {
+        if (!note.hasPencilFrames() || delta.empty())
+            return;
+
+        const int frames = static_cast<int>(delta.size());
+        const auto& sourcePitch = note.getPencilPitch();
+        const auto& sourceMask = note.getPencilMask();
+        if (sourcePitch.empty() || sourceMask.empty())
+            return;
+
+        std::vector<float> pitch;
+        if (static_cast<int>(sourcePitch.size()) == frames)
+            pitch = sourcePitch;
+        else
+            pitch = CurveResampler::resampleLinear(sourcePitch, frames);
+
+        std::vector<std::uint8_t> mask(static_cast<size_t>(frames), 0);
+        if (static_cast<int>(sourceMask.size()) == frames)
+            mask = sourceMask;
+        else
+        {
+            const int sourceFrames = static_cast<int>(sourceMask.size());
+            for (int i = 0; i < frames; ++i)
+            {
+                const double position =
+                    frames > 1 ? static_cast<double>(i) *
+                                     static_cast<double>(sourceFrames - 1) /
+                                     static_cast<double>(frames - 1)
+                               : 0.0;
+                const int index = juce::jlimit(
+                    0, sourceFrames - 1, static_cast<int>(std::lround(position)));
+                mask[static_cast<size_t>(i)] = sourceMask[static_cast<size_t>(index)];
+            }
+        }
+
+        const float renderCentre = note.getRenderMidiNote();
+        const auto& basePitch = audioData.basePitch;
+        const auto& voiced = audioData.voicedMask;
+
+        auto pencilDeltaAt = [&](int local)
+        {
+            const int global = startFrame + local;
+            if (global < 0 || global >= static_cast<int>(basePitch.size()))
+                return delta[static_cast<size_t>(local)];
+            if (!voiced.empty() && global < static_cast<int>(voiced.size()) &&
+                !voiced[static_cast<size_t>(global)])
+                return delta[static_cast<size_t>(local)];
+            return renderCentre + pitch[static_cast<size_t>(local)] -
+                   basePitch[static_cast<size_t>(global)];
+        };
+
+        int local = 0;
+        while (local < frames)
+        {
+            if (mask[static_cast<size_t>(local)] == 0)
+            {
+                ++local;
+                continue;
+            }
+            int runStart = local;
+            while (local < frames && mask[static_cast<size_t>(local)] != 0)
+                ++local;
+            const int runEnd = local; // exclusive
+            const int runLength = runEnd - runStart;
+            const int ramp = juce::jlimit(1, juce::jmax(1, runLength / 2),
+                                          kPencilEdgeRampFrames);
+            for (int i = runStart; i < runEnd; ++i)
+            {
+                const int fromLeft = i - runStart;
+                const int fromRight = runEnd - 1 - i;
+                const int edge = juce::jmin(fromLeft, fromRight);
+                float factor = 1.0f;
+                if (edge < ramp)
+                    factor = 0.5f - 0.5f * std::cos(
+                                                juce::MathConstants<float>::pi *
+                                                static_cast<float>(edge + 1) /
+                                                static_cast<float>(ramp + 1));
+                const float underlying = delta[static_cast<size_t>(i)];
+                const float pencil = pencilDeltaAt(i);
+                delta[static_cast<size_t>(i)] =
+                    underlying + (pencil - underlying) * factor;
+            }
+        }
+    }
+
     PitchToolOperations::AdjacentNoteContext buildAdjacentContext(
         const std::vector<Note>& allNotes, const Note& targetNote)
     {
@@ -744,6 +840,35 @@ namespace PitchCurveProcessor
             note.setOriginalDeltaPitch(std::move(origDelta));
         }
 
+        // 0.4.0 (V5): a project loaded without its dense curves can still own
+        // a manual trace. Compose it over the freshly rebuilt delta with the
+        // same layer used by every other reconstruction path.
+        for (auto& note : project.getNotes())
+        {
+            if (note.isRest() || !note.hasPencilFrames())
+                continue;
+            const int startFrame = note.getStartFrame();
+            const int numFrames = note.getEndFrame() - startFrame;
+            if (numFrames <= 0)
+                continue;
+            std::vector<float> local(static_cast<size_t>(numFrames), 0.0f);
+            for (int i = 0; i < numFrames; ++i)
+            {
+                const int globalIdx = startFrame + i;
+                if (globalIdx >= 0 && globalIdx < totalFrames)
+                    local[static_cast<size_t>(i)] =
+                        audioData.deltaPitch[static_cast<size_t>(globalIdx)];
+            }
+            applyPencilLayer(note, audioData, startFrame, local);
+            for (int i = 0; i < numFrames; ++i)
+            {
+                const int globalIdx = startFrame + i;
+                if (globalIdx >= 0 && globalIdx < totalFrames)
+                    audioData.deltaPitch[static_cast<size_t>(globalIdx)] =
+                        local[static_cast<size_t>(i)];
+            }
+        }
+
         // D-205 is not applied here: this is the detection/initial-load path
         // and the unedited analysis curve stays bit-identical. The join
         // smoother runs when an edit rebuilds the target (rebuildBaseFromNotes
@@ -833,6 +958,9 @@ namespace PitchCurveProcessor
                     for (auto& v : transformedDelta)
                         v = v * dScale + dOffset;
                 }
+
+                // 0.4.0 (V5): pencil on top of the underlying contour.
+                applyPencilLayer(note, audioData, startFrame, transformedDelta);
 
                 for (int i = 0;
                      i < numFrames && i < static_cast<int>(transformedDelta.size());

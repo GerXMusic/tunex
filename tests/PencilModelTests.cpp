@@ -1,0 +1,268 @@
+// TuneX - Copyright (C) 2026 Keinoaza
+// Part of TuneX, a modified version of PitchNet. Licensed under the GNU
+// Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
+//
+// 0.4.0 (V5) - manual pencil model and composition.
+//
+// Criterion fixed in D-444 before measuring: inside the painted run the target
+// F0 is renderCentre + pencil; the first/last 3 frames ramp to the underlying
+// contour; outside the run and its joins the F0 is identical to a pass without
+// pencil. Removing pencil reveals the current controls; transpose, timing,
+// split/merge, undo, reset and save/reopen keep the trace and its layer.
+
+#include "../Source/Domain/PitchCurveProcessor.h"
+#include "../Source/Models/Project.h"
+#include "../Source/Models/ProjectSerializer.h"
+#include "../Source/UI/PianoRoll/States/NoteEditState.h"
+#include "../Source/UI/PianoRoll/NoteSplitter.h"
+#include "../Source/Undo/PencilAction.h"
+#include "TestAssert.h"
+
+#include <cmath>
+#include <iostream>
+#include <vector>
+
+namespace
+{
+constexpr int kFrames = 400;
+
+Project makeProject()
+{
+    Project project;
+    auto &audio = project.getAudioData();
+    audio.sampleRate = SAMPLE_RATE;
+    audio.f0.assign(kFrames, midiToFreq(60.0f));
+    audio.basePitch.assign(kFrames, 60.0f);
+    audio.baseF0.assign(kFrames, midiToFreq(60.0f));
+    audio.deltaPitch.assign(kFrames, 0.0f);
+    audio.voicedMask.assign(kFrames, true);
+    // getNumFrames() is the mel frame count; the reconstruction paths use it.
+    audio.melSpectrogram.assign(kFrames, std::vector<float>(NUM_MELS, 0.0f));
+    Note note(40, 140, 60.0f);
+    note.setSrcStartFrame(40);
+    note.setSrcEndFrame(140);
+    note.setOriginalMidiNote(60.0f);
+    note.setDeltaPitch(std::vector<float>(100, 0.0f));
+    note.setOriginalDeltaPitch(std::vector<float>(100, 0.0f));
+    project.addNote(std::move(note));
+    PitchCurveProcessor::rebuildBaseFromNotes(project);
+    return project;
+}
+
+std::vector<float> targets(const Project &project)
+{
+    std::vector<float> result;
+    const auto &audio = project.getAudioData();
+    for (size_t i = 0; i < audio.basePitch.size(); ++i)
+        result.push_back(audio.basePitch[i] + audio.deltaPitch[i]);
+    return result;
+}
+
+void paint(Note &note, int first, int last, float offset)
+{
+    const int frames = note.getDurationFrames();
+    std::vector<float> pitch(static_cast<size_t>(std::max(0, frames)), 0.0f);
+    std::vector<std::uint8_t> mask(static_cast<size_t>(std::max(0, frames)), 0);
+    for (int i = first; i < last && i < frames; ++i)
+    {
+        pitch[static_cast<size_t>(i)] = offset;
+        mask[static_cast<size_t>(i)] = 1;
+    }
+    note.setPencil(std::move(pitch), std::move(mask));
+}
+} // namespace
+
+int main()
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    using pianoRollEditState::NoteEditState;
+
+    // ---- Pencil wins inside; edges ramp; outside is bit-identical ----
+    {
+        std::cout << "composition\n";
+        Project control = makeProject();
+        Project painted = makeProject();
+        Note &note = painted.getNotes().front();
+        paint(note, 30, 70, 2.0f);
+        PitchCurveProcessor::rebuildBaseFromNotes(painted);
+        PitchCurveProcessor::rebuildBaseFromNotes(control);
+        const auto t = targets(painted);
+        const auto c = targets(control);
+        // Frames 40..109 are the note body (local 0..69).
+        CHECK(std::abs(t[40 + 50] - 62.0f) < 1.0e-4f);
+        CHECK(std::abs(t[40 + 34] - 62.0f) < 1.0e-3f); // full after the ramp
+        CHECK(t[40 + 30] > c[40 + 30] && t[40 + 30] < 61.0f); // ramped
+        for (int i = 0; i < kFrames; ++i)
+        {
+            if (i >= 40 + 30 && i < 40 + 70)
+                continue;
+            CHECK(t[i] == c[i]); // bit identical outside the covered run
+        }
+    }
+
+    // ---- Underlying contour: nodes/tilt/vibrato stay, erasing reveals them ----
+    {
+        std::cout << "underlying contour\n";
+        Project control = makeProject();
+        Note &cn = control.getNotes().front();
+        cn.setBakedDeltaPitch(std::vector<float>(100, 0.75f));
+        cn.setTilt(0.4f);
+        cn.setVibrato(0.8f);
+        cn.setRenderCenterOffset(0.25f);
+        PitchCurveProcessor::rebuildBaseFromNotes(control);
+
+        Project painted = makeProject();
+        Note &note = painted.getNotes().front();
+        note.setBakedDeltaPitch(std::vector<float>(100, 0.75f));
+        note.setTilt(0.4f);
+        note.setVibrato(0.8f);
+        note.setRenderCenterOffset(0.25f);
+        paint(note, 30, 70, 2.0f);
+        PitchCurveProcessor::rebuildBaseFromNotes(painted);
+        CHECK(std::abs(targets(painted)[40 + 50] -
+                       (60.25f + 2.0f)) < 1.0e-4f);
+
+        // Erasing the pencil does not reset the other controls.
+        note.clearPencil();
+        CHECK(note.getTilt() == 0.4f && note.getVibrato() == 0.8f &&
+              note.getRenderCenterOffset() == 0.25f);
+        PitchCurveProcessor::rebuildBaseFromNotes(painted);
+        const auto a = targets(painted);
+        const auto b = targets(control);
+        for (int i = 0; i < kFrames; ++i)
+            CHECK(a[i] == b[i]);
+    }
+
+    // ---- Transpose follows the render centre; timing resamples ----
+    {
+        std::cout << "transpose and timing\n";
+        Project project = makeProject();
+        Note &note = project.getNotes().front();
+        paint(note, 30, 70, 2.0f);
+        PitchCurveProcessor::rebuildBaseFromNotes(project);
+        CHECK(std::abs(targets(project)[40 + 50] - 62.0f) < 1.0e-3f);
+
+        note.setMidiNote(72.0f);
+        PitchCurveProcessor::rebuildBaseFromNotes(project);
+        CHECK(std::abs(targets(project)[40 + 50] - 74.0f) < 1.0e-3f);
+
+        // Stretch: the stored 100-frame trace covers the new 150-frame note;
+        // its interior still lands on renderCentre + offset.
+        note.setEndFrame(190);
+        PitchCurveProcessor::rebuildBaseFromNotes(project);
+        CHECK(std::abs(targets(project)[40 + 75] - 74.0f) < 1.0e-2f);
+    }
+
+    // ---- Split and merge preserve the trace ----
+    {
+        std::cout << "split and merge\n";
+        Project project = makeProject();
+        NoteSplitter splitter;
+        splitter.setProject(&project);
+        Note &parent = project.getNotes().front();
+        paint(parent, 20, 80, 1.5f);
+        PitchCurveProcessor::rebuildBaseFromNotes(project);
+        const auto before = targets(project);
+
+        CHECK(splitter.splitNoteAtFrame(&parent, 90, /*addUndoAction=*/false));
+        CHECK(project.getNotes().size() == 2);
+        Note *first = project.getNoteAtFrame(50);
+        Note *second = project.getNoteAtFrame(100);
+        CHECK(first != nullptr && second != nullptr);
+        CHECK(first->getPencilPitch().size() ==
+              static_cast<size_t>(first->getDurationFrames()));
+        CHECK(second->getPencilPitch().size() ==
+              static_cast<size_t>(second->getDurationFrames()));
+        CHECK(first->hasPencilFrames() && second->hasPencilFrames());
+        PitchCurveProcessor::rebuildBaseFromNotes(project);
+        // Away from the new cut the target is the parent's.
+        CHECK(std::abs(targets(project)[60] - before[60]) < 1.0e-3f);
+        CHECK(std::abs(targets(project)[120] - before[120]) < 1.0e-3f);
+
+        Note *left = project.getNoteAtFrame(50);
+        Note *right = project.getNoteAtFrame(100);
+        CHECK(splitter.mergeNotes(left, right));
+        CHECK(project.getNotes().size() == 1);
+        PitchCurveProcessor::rebuildBaseFromNotes(project);
+        const auto after = targets(project);
+        for (int i = 0; i < kFrames; ++i)
+            CHECK(std::abs(after[i] - before[i]) < 1.0e-3f);
+    }
+
+    // ---- Undo/redo is exact ----
+    {
+        std::cout << "undo and redo\n";
+        Project project = makeProject();
+        Note &note = project.getNotes().front();
+        const auto beforePitch = note.getPencilPitch();
+        const auto beforeMask = note.getPencilMask();
+        paint(note, 30, 70, 2.0f);
+        PencilAction::Entry entry;
+        entry.note = &note;
+        entry.beforePitch = beforePitch;
+        entry.beforeMask = beforeMask;
+        entry.afterPitch = note.getPencilPitch();
+        entry.afterMask = note.getPencilMask();
+        PencilAction action(project, {entry});
+        action.redo();
+        CHECK(std::abs(targets(project)[40 + 50] - 62.0f) < 1.0e-3f);
+        action.undo();
+        CHECK(note.getPencilPitch().empty());
+        CHECK(std::abs(targets(project)[40 + 50] - 60.0f) < 1.0e-3f);
+        action.redo();
+        CHECK(std::abs(targets(project)[40 + 50] - 62.0f) < 1.0e-3f);
+    }
+
+    // ---- Reset: pitch reset clears pencil; hasPitchEdits sees it ----
+    {
+        std::cout << "reset\n";
+        Project project = makeProject();
+        Note &note = project.getNotes().front();
+        paint(note, 30, 70, 2.0f);
+        CHECK(pianoRollEditState::hasPitchEdits(note));
+        NoteEditState::defaultsFor(note).applyTo(note);
+        CHECK(!note.hasPencilFrames());
+        CHECK(!pianoRollEditState::hasPitchEdits(note));
+    }
+
+    // ---- JSON and binary archive ----
+    {
+        std::cout << "persistence\n";
+        Project project = makeProject();
+        paint(project.getNotes().front(), 20, 80, -1.25f);
+        PitchCurveProcessor::rebuildBaseFromNotes(project);
+
+        const auto json = ProjectSerializer::toJson(project, false, true);
+        Project loadedJson;
+        CHECK(ProjectSerializer::fromJson(loadedJson, json));
+        CHECK(loadedJson.getNotes().front().hasPencilFrames());
+        CHECK(std::abs(loadedJson.getNotes().front().getPencilPitch()[50] + 1.25f) <
+              1.0e-3f);
+
+        auto old = json;
+        if (auto *notes = old.getProperty("notes", juce::var()).getArray())
+        {
+            for (auto &noteVar : *notes)
+                if (auto *noteObj = noteVar.getDynamicObject())
+                {
+                    noteObj->removeProperty("pencilPitch");
+                    noteObj->removeProperty("pencilMask");
+                }
+        }
+        Project legacy;
+        CHECK(ProjectSerializer::fromJson(legacy, old));
+        CHECK(!legacy.getNotes().front().hasPencilFrames());
+
+        juce::MemoryBlock archive;
+        CHECK(ProjectSerializer::toBinaryArchive(project, archive));
+        Project loadedArchive;
+        CHECK(ProjectSerializer::fromBinaryArchive(
+            loadedArchive, archive.getData(), archive.getSize()));
+        CHECK(loadedArchive.getNotes().front().hasPencilFrames());
+        CHECK(std::abs(loadedArchive.getNotes().front().getPencilPitch()[50] +
+                       1.25f) < 1.0e-3f);
+    }
+
+    std::cout << "PencilModelTests: ok\n";
+    return 0;
+}

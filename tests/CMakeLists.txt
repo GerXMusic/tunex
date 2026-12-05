@@ -109,6 +109,8 @@ set(PITCHNET_TEST_SOURCES
     PianoKeyboardAuditionTests.cpp
     # 0.4.0 (V4): tonica estimada con regla de evidencia.
     TonicEstimationTests.cpp
+    # 0.4.0 (V5): modelo y composicion del lapiz manual.
+    PencilModelTests.cpp
     PitchCurveHandleTests.cpp
     PitchCurveTransitionTests.cpp
     D205StraightenContinuityTests.cpp
@@ -440,6 +442,8 @@ target_link_libraries(SelectionAuditionTests PRIVATE pitchnet_ui)
 target_link_libraries(PianoKeyboardAuditionTests PRIVATE pitchnet_ui)
 # 0.4.0 (V4): the display helper lives in the piano roll.
 target_link_libraries(TonicEstimationTests PRIVATE pitchnet_ui)
+# 0.4.0 (V5): split/merge and the reset state live in the UI layer.
+target_link_libraries(PencilModelTests PRIVATE pitchnet_ui)
 
 # S4d (D-254): el cierre del render del plugin limpia por revision, no todo.
 add_executable(EditRenderCloseTests EditRenderCloseTests.cpp)

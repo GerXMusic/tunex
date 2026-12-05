@@ -14,7 +14,7 @@
 namespace
 {
 constexpr std::uint32_t kProjectArchiveMagic = 0x504E4152u; // PNAR
-constexpr int kProjectArchiveVersion = 10;
+constexpr int kProjectArchiveVersion = 11;
 constexpr int kProjectArchiveHasOriginalWaveform = 1 << 0;
 constexpr int kProjectArchiveHasMelSpectrogram = 1 << 1;
 constexpr int kProjectArchiveHasRenderedWaveform = 1 << 2;
@@ -756,7 +756,14 @@ bool ProjectSerializer::toBinaryArchive(const Project& project,
         if (!writeFloatVector(out, note.getOriginalDeltaPitch()) ||
             !writeFloatVector(out, note.getDeltaPitch()) ||
             !writeFloatVector(out, note.getBakedDeltaPitch()) ||
-            !writeFloatVector(out, note.getF0Values()))
+            !writeFloatVector(out, note.getF0Values()) ||
+            !writeFloatVector(out, note.getPencilPitch()))
+            return false;
+        std::vector<bool> pencilMask;
+        pencilMask.reserve(note.getPencilMask().size());
+        for (auto covered : note.getPencilMask())
+            pencilMask.push_back(covered != 0);
+        if (!writeBoolVector(out, pencilMask))
             return false;
     }
 
@@ -882,6 +889,14 @@ bool ProjectSerializer::fromBinaryArchive(Project& project, const void* data,
         if (!readFloatVector(in, f0Values))
             return false;
 
+        std::vector<float> pencilPitch;
+        std::vector<bool> pencilMask;
+        if (archiveVersion >= 11) {
+            if (!readFloatVector(in, pencilPitch) ||
+                !readBoolVector(in, pencilMask))
+                return false;
+        }
+
         // Version 1 stored two redundant per-note waveform caches. Consume
         // them for backward compatibility; version 2 derives both views from
         // the project-level waveform buffers.
@@ -923,6 +938,13 @@ bool ProjectSerializer::fromBinaryArchive(Project& project, const void* data,
             note.setBakedDeltaPitch(std::move(bakedDelta));
         if (!f0Values.empty())
             note.setF0Values(std::move(f0Values));
+        if (archiveVersion >= 11) {
+            std::vector<std::uint8_t> mask;
+            mask.reserve(pencilMask.size());
+            for (bool covered : pencilMask)
+                mask.push_back(covered ? 1 : 0);
+            note.setPencil(std::move(pencilPitch), std::move(mask));
+        }
         if (hadLegacySynthWaveform) {
             note.setRenderedEdit(true);
             note.setSynthDirty(false);
@@ -1043,6 +1065,18 @@ juce::var ProjectSerializer::noteToJson(const Note& note,
         obj->setProperty("originalDeltaPitch", floatArrayToString(note.getOriginalDeltaPitch(), 4));
     if (includePitchData && note.hasBakedDeltaPitch())
         obj->setProperty("bakedDeltaPitch", floatArrayToString(note.getBakedDeltaPitch(), 4));
+    // 0.4.0 (V5): manual pencil layer. Additive keys, only when painted, so
+    // every older project round-trips unchanged and FORMAT_VERSION stays 5.
+    if (includePitchData && note.hasPencilFrames())
+    {
+        obj->setProperty("pencilPitch",
+                         floatArrayToString(note.getPencilPitch(), 4));
+        std::vector<bool> mask;
+        mask.reserve(note.getPencilMask().size());
+        for (auto covered : note.getPencilMask())
+            mask.push_back(covered != 0);
+        obj->setProperty("pencilMask", boolArrayToString(mask));
+    }
 
     if (includeAnalysisCache) {
         if (note.hasDeltaPitch())
@@ -1178,6 +1212,24 @@ bool ProjectSerializer::noteFromJson(Note& note, const juce::var& json,
     auto bakedDeltaStr = json.getProperty("bakedDeltaPitch", juce::var());
     if (!bakedDeltaStr.isVoid() && bakedDeltaStr.toString().isNotEmpty())
         note.setBakedDeltaPitch(stringToFloatArray(bakedDeltaStr.toString()));
+
+    // 0.4.0 (V5): manual pencil layer. Absent in every older project -> empty.
+    auto pencilPitchStr = json.getProperty("pencilPitch", juce::var());
+    auto pencilMaskStr = json.getProperty("pencilMask", juce::var());
+    if (!pencilPitchStr.isVoid() && pencilPitchStr.toString().isNotEmpty() &&
+        !pencilMaskStr.isVoid())
+    {
+        auto pitch = stringToFloatArray(pencilPitchStr.toString());
+        auto maskBools = stringToBoolArray(pencilMaskStr.toString());
+        if (!pitch.empty() && pitch.size() == maskBools.size())
+        {
+            std::vector<std::uint8_t> mask;
+            mask.reserve(maskBools.size());
+            for (bool covered : maskBools)
+                mask.push_back(covered ? 1 : 0);
+            note.setPencil(std::move(pitch), std::move(mask));
+        }
+    }
 
     auto deltaStr = json.getProperty("deltaPitch", juce::var());
     if (!deltaStr.isVoid() && deltaStr.toString().isNotEmpty())
