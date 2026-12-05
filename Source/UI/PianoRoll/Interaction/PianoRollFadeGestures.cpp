@@ -8,9 +8,9 @@
 // of the drag:
 //   - lateral border (16 logical px, capped at half the note): length, 1 ms per
 //     pixel inward, with the vertical travel bending the ramp;
-//   - curve node of an existing fade: vertical travel bends the curve, while
-//     horizontal travel moves the node and therefore the length, so dragging
-//     the node back to the note border returns the fade to zero.
+//   - curve node of an existing fade: vertical travel bends the curve and
+//     horizontal travel changes the length at the same 1 ms/px as the border;
+//     reaching the note border snaps the fade to zero.
 // Life size and hit size share the same geometry helpers, so the cursor, the
 // painter and the click can never disagree. The body never starts a fade: with
 // this tool a body press is swallowed so it cannot fall through to the pitch
@@ -32,6 +32,9 @@ constexpr float kFadeHandleWidth = 16.0f;
 // (40% of the fade, capped) stays reserved for the length gesture, so an
 // existing fade can always be dragged back to zero.
 constexpr float kFadeBorderReserve = 8.0f;
+// Moving the node to the note border snaps the fade to zero, so returning it
+// stays easy without making the horizontal gesture faster than the border.
+constexpr float kFadeNodeEdgeSnap = 6.0f;
 constexpr float kFadeCurveHalfRange = 80.0f;
 constexpr float kFramesPerMs =
     static_cast<float>(SAMPLE_RATE) / (1000.0f * static_cast<float>(HOP_SIZE));
@@ -278,24 +281,33 @@ void PianoRollComponent::updateFadeGestureAt(float worldX, float worldY)
     int frames = fadeGestureBaseFrames;
     if (nodeGesture)
     {
-        // Horizontal travel of the node keeps the node under the pointer: the
-        // midpoint moves half of the length change, so length = 2 * distance
-        // from the note edge. Dragging the node back to the edge returns the
-        // fade to zero. A small dead zone keeps a purely vertical bend from
-        // changing the length.
-        if (std::abs(worldX - fadeGestureStartX) > 2.0f &&
-            pixelsPerSecond > 0.0f)
+        // The horizontal travel uses exactly the same 1 ms/px as the border,
+        // so returning a fade does not run ahead of the rest of the gesture.
+        // A small dead zone keeps a purely vertical bend from changing the
+        // length, and reaching the note border snaps the fade to zero.
+        if (std::abs(worldX - fadeGestureStartX) > 2.0f)
         {
             const auto body = noteBodyBoundsWorld(*fadeGestureNote);
-            const float pixels = fadeIn ? (worldX - body.getX())
-                                        : (body.getRight() - worldX);
-            const float seconds =
-                2.0f * juce::jmax(0.0f, pixels) / pixelsPerSecond;
-            frames = juce::roundToInt(seconds *
-                                      static_cast<float>(SAMPLE_RATE) /
-                                      static_cast<float>(HOP_SIZE));
-            frames =
-                juce::jlimit(0, fadeGestureNote->getMaxFadeFrames(), frames);
+            const bool atOuterEdge =
+                fadeIn ? worldX <= body.getX() + kFadeNodeEdgeSnap
+                       : worldX >= body.getRight() - kFadeNodeEdgeSnap;
+            if (atOuterEdge)
+            {
+                frames = 0;
+            }
+            else
+            {
+                const float inwardPixels =
+                    (worldX - fadeGestureStartX) * (fadeIn ? 1.0f : -1.0f);
+                const float rawFrames =
+                    static_cast<float>(fadeGestureBaseFrames) +
+                    inwardPixels * kFramesPerMs;
+                frames = 0;
+                if (rawFrames > 0.0f)
+                    frames = juce::jmax(1, juce::roundToInt(rawFrames));
+                frames = juce::jlimit(0, fadeGestureNote->getMaxFadeFrames(),
+                                      frames);
+            }
         }
     }
     else

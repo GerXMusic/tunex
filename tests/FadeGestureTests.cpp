@@ -17,9 +17,9 @@
 //      priority inside its hit rectangle, which is larger than the drawing;
 //      shortening the fade narrows that rectangle so the border stays usable.
 //   5. Dragging the node vertically changes only that fade's curvature; moving
-//      it horizontally changes that fade's length (the node stays under the
-//      pointer, so dragging it to the border returns the fade to zero). The
-//      other side is untouched and one gesture is one FadeAction (one undo).
+//      it horizontally changes that fade's length at the same 1 ms/px as the
+//      border, and reaching the border snaps to zero. The other side is
+//      untouched and one gesture is one FadeAction (one undo step).
 
 #include "../Source/Models/Project.h"
 #include "../Source/UI/PianoRollComponent.h"
@@ -395,8 +395,11 @@ void nodeDragBendsAndReturns() {
   f.roll.updateFadeGestureAt(centre.x, centre.y);
   CHECK(f.roll.getFadeGesturePreviewFrames() == 100);
   CHECK(near(f.roll.getFadeGesturePreviewCurve(), 0.0f));
-  // Horizontal travel moves the node and returns the fade to zero when the
-  // pointer reaches the note border.
+  // Horizontal travel uses the same 1 ms/px as the border (not the visual
+  // distance), then snaps to zero on reaching the note border.
+  f.roll.updateFadeGestureAt(centre.x - 20.0f, centre.y);
+  CHECK(f.roll.getFadeGesturePreviewFrames() ==
+        100 - framesForPixels(20.0f));
   f.roll.updateFadeGestureAt(f.noteX(), f.bodyCentreY());
   CHECK(f.roll.getFadeGesturePreviewFrames() == 0);
   f.roll.endFadeGesture();
@@ -422,6 +425,9 @@ void nodeDragBendsAndReturns() {
   f.roll.updateFadeGestureAt(outHit.x, outHit.y + 40.0f);
   CHECK(f.roll.getFadeGesturePreviewFrames() == 70);
   CHECK(near(f.roll.getFadeGesturePreviewCurve(), -0.7f));
+  f.roll.updateFadeGestureAt(outHit.x + 20.0f, outHit.y);
+  CHECK(f.roll.getFadeGesturePreviewFrames() ==
+        70 - framesForPixels(20.0f));
   f.roll.updateFadeGestureAt(f.noteRightX(), f.bodyCentreY());
   CHECK(f.roll.getFadeGesturePreviewFrames() == 0);
   f.roll.endFadeGesture();

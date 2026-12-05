@@ -144,9 +144,10 @@ public:
   // 0.3.12: gain fades. One Fade tool owns both sides. A press on a lateral
   // border (16 logical px, capped at half the note) starts the length gesture;
   // a press on the visible node of an existing fade uses vertical travel for
-  // the curve and horizontal travel for the length, so dragging the node back
-  // to the border returns the fade to zero. The same hit test drives the
-  // pointer cursor and the click, and the note/side are locked at mouse-down.
+  // the curve and horizontal travel for the length at the same 1 ms/px as the
+  // border; reaching the border snaps the fade to zero. The same hit test
+  // drives the pointer cursor and the click, and the note/side are locked at
+  // mouse-down.
   // The preview fields are what the canvas draws and the values committed on
   // mouse-up.
   enum class FadeGesture { None, In, Out, NodeIn, NodeOut };
