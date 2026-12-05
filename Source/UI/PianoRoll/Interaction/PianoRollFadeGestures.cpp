@@ -26,6 +26,10 @@
 namespace
 {
 constexpr float kFadeHandleWidth = 16.0f;
+// The node never swallows the outer part of the border: a strip of 4..8 px
+// (40% of the fade, capped) stays reserved for the length gesture, so an
+// existing fade can always be dragged back to zero.
+constexpr float kFadeBorderReserve = 8.0f;
 constexpr float kFadeCurveHalfRange = 80.0f;
 constexpr float kFramesPerMs =
     static_cast<float>(SAMPLE_RATE) / (1000.0f * static_cast<float>(HOP_SIZE));
@@ -127,7 +131,8 @@ juce::Rectangle<float> PianoRollComponent::getFadeNodeHitBoundsFor(
     const auto body = noteBodyBoundsWorld(note);
     const auto span = fadeSpanFor(body, pixelsPerSecond, frames, fadeIn);
     // On short fades the hit box narrows with the ramp instead of swallowing
-    // the whole lateral border: at least the outer pixel stays reachable.
+    // the whole lateral border. The outer strip stays reserved for the length
+    // gesture, so dragging an existing fade back to zero always has a target.
     const float maxHalfWidth =
         juce::jmax(2.0f, span.width() * 0.5f - 1.0f);
     const float halfWidth = juce::jmin(visual.getWidth() * 0.5f + 3.0f,
@@ -135,8 +140,23 @@ juce::Rectangle<float> PianoRollComponent::getFadeNodeHitBoundsFor(
     const float halfHeight =
         juce::jmax(visual.getHeight() * 0.5f + 3.0f, 7.0f);
     const auto centre = visual.getCentre();
-    return {centre.x - halfWidth, centre.y - halfHeight, halfWidth * 2.0f,
-            halfHeight * 2.0f};
+    const float borderReserve =
+        juce::jlimit(4.0f, kFadeBorderReserve, span.width() * 0.4f);
+    float left = centre.x - halfWidth;
+    float right = centre.x + halfWidth;
+    if (fadeIn)
+    {
+        left = juce::jmax(left, span.x0 + borderReserve);
+        right = juce::jmin(right, span.x1);
+    }
+    else
+    {
+        left = juce::jmax(left, span.x0);
+        right = juce::jmin(right, span.x1 - borderReserve);
+    }
+    if (right <= left)
+        return {};
+    return {left, centre.y - halfHeight, right - left, halfHeight * 2.0f};
 }
 
 juce::Rectangle<float> PianoRollComponent::getFadeNodeHitBounds(

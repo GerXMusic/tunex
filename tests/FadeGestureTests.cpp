@@ -278,7 +278,7 @@ void bodyDoesNotStartTheFade() {
 void shortNotesKeepBordersAndNodeApart() {
   Fixture f;
   f.note().setSelected(true);
-  f.note().setEndFrame(f.note().getStartFrame() + 10); // 5 frames per fade max
+  f.note().setEndFrame(f.note().getStartFrame() + 12); // 6 frames per fade max
   f.roll.setPixelsPerSecond(60.0f);
   f.roll.resized();
   f.roll.setCurrentEditorTool(EditorTool::Fade);
@@ -290,7 +290,7 @@ void shortNotesKeepBordersAndNodeApart() {
   CHECK(near(out.getWidth(), f.noteWidth() * 0.5f, 0.01f));
   CHECK(in.getRight() <= out.getX() + 0.01f);
 
-  f.note().setFadeInFrames(5);
+  f.note().setFadeInFrames(6);
   f.note().setFadeInCurve(0.0f);
   f.note().setFadeOutFrames(0);
 
@@ -311,6 +311,59 @@ void shortNotesKeepBordersAndNodeApart() {
             .isValid());
 
   std::printf("corta: agarres a la mitad, nodo prioritario y borde accesible\n");
+}
+
+void existingFadeCanBeReturnedToZero() {
+  Fixture f;
+  f.note().setSelected(true);
+  f.note().setFadeInFrames(20);
+  f.note().setFadeInCurve(0.0f);
+  f.note().setFadeOutFrames(20);
+  f.note().setFadeOutCurve(0.0f);
+  f.roll.setCurrentEditorTool(EditorTool::Fade);
+
+  // The node still owns its centre...
+  const auto node = f.roll.getFadeNodeHitBounds(f.note(), true);
+  CHECK(!node.isEmpty());
+  const auto nodeCentre = node.getCentre();
+  const auto nodeHit = f.roll.findFadeHitAt(nodeCentre.x, nodeCentre.y);
+  CHECK(nodeHit.isValid());
+  CHECK(nodeHit.onNode);
+
+  // ...but the outer strip is length, not curve, even with the node nearby.
+  const auto inBorder =
+      f.roll.findFadeHitAt(f.noteX() + 2.0f, f.bodyCentreY());
+  CHECK(inBorder.isValid());
+  CHECK(inBorder.fadeIn);
+  CHECK(!inBorder.onNode);
+  CHECK(f.roll.beginFadeGestureAt(f.noteX() + 2.0f, f.bodyCentreY()));
+  f.roll.updateFadeGestureAt(f.noteX() - 400.0f, f.bodyCentreY());
+  CHECK(f.roll.getFadeGesturePreviewFrames() == 0);
+  f.roll.endFadeGesture();
+  CHECK(f.note().getFadeInFrames() == 0);
+  CHECK(f.note().getFadeOutFrames() == 20);
+
+  const auto outBorder =
+      f.roll.findFadeHitAt(f.noteRightX() - 2.0f, f.bodyCentreY());
+  CHECK(outBorder.isValid());
+  CHECK(!outBorder.fadeIn);
+  CHECK(!outBorder.onNode);
+  CHECK(f.roll.beginFadeGestureAt(f.noteRightX() - 2.0f, f.bodyCentreY()));
+  f.roll.updateFadeGestureAt(f.noteRightX() + 400.0f, f.bodyCentreY());
+  CHECK(f.roll.getFadeGesturePreviewFrames() == 0);
+  f.roll.endFadeGesture();
+  CHECK(f.note().getFadeOutFrames() == 0);
+
+  // Undo restores both fades without having moved the curves.
+  CHECK(f.history.canUndo());
+  f.history.undo();
+  CHECK(f.note().getFadeOutFrames() == 20);
+  f.history.undo();
+  CHECK(f.note().getFadeInFrames() == 20);
+  CHECK(near(f.note().getFadeInCurve(), 0.0f));
+  CHECK(near(f.note().getFadeOutCurve(), 0.0f));
+
+  std::printf("devolver: el borde exterior sigue disponible junto al nodo\n");
 }
 
 void nodeDragChangesOnlyCurve() {
@@ -410,6 +463,7 @@ int main() {
   capAtHalfAndMinimumOneFrame();
   bodyDoesNotStartTheFade();
   shortNotesKeepBordersAndNodeApart();
+  existingFadeCanBeReturnedToZero();
   nodeDragChangesOnlyCurve();
   mousePathAndPreviewMatchResult();
   std::printf("FadeGestureTests passed\n");
