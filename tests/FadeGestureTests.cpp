@@ -16,9 +16,10 @@
 //   4. Every existing fade shows one node at the midpoint of its curve. It has
 //      priority inside its hit rectangle, which is larger than the drawing;
 //      shortening the fade narrows that rectangle so the border stays usable.
-//   5. Dragging the node vertically changes only that fade's curvature, with
-//      immediate preview, no length change and no effect on the other side.
-//      One gesture is one FadeAction (one undo step).
+//   5. Dragging the node vertically changes only that fade's curvature; moving
+//      it horizontally changes that fade's length (the node stays under the
+//      pointer, so dragging it to the border returns the fade to zero). The
+//      other side is untouched and one gesture is one FadeAction (one undo).
 
 #include "../Source/Models/Project.h"
 #include "../Source/UI/PianoRollComponent.h"
@@ -366,7 +367,7 @@ void existingFadeCanBeReturnedToZero() {
   std::printf("devolver: el borde exterior sigue disponible junto al nodo\n");
 }
 
-void nodeDragChangesOnlyCurve() {
+void nodeDragBendsAndReturns() {
   Fixture f;
   f.note().setSelected(true);
   f.note().setFadeInFrames(100);
@@ -385,19 +386,22 @@ void nodeDragChangesOnlyCurve() {
   const auto centre = hit.getCentre();
   CHECK(f.roll.beginFadeGestureAt(centre.x, centre.y));
   CHECK(f.roll.getFadeGesture() ==
-        PianoRollComponent::FadeGesture::CurveIn);
+        PianoRollComponent::FadeGesture::NodeIn);
   CHECK(f.roll.getFadeGesturePreviewFrames() == 100);
-  // Horizontal travel cannot change either value.
-  f.roll.updateFadeGestureAt(centre.x + 120.0f, centre.y);
-  CHECK(f.roll.getFadeGesturePreviewFrames() == 100);
-  CHECK(near(f.roll.getFadeGesturePreviewCurve(), 0.0f));
-  // Vertical travel bends only this ramp.
+  // Vertical travel bends only this ramp and keeps the length.
   f.roll.updateFadeGestureAt(centre.x, centre.y - 40.0f);
   CHECK(f.roll.getFadeGesturePreviewFrames() == 100);
   CHECK(near(f.roll.getFadeGesturePreviewCurve(), 0.5f));
+  f.roll.updateFadeGestureAt(centre.x, centre.y);
+  CHECK(f.roll.getFadeGesturePreviewFrames() == 100);
+  CHECK(near(f.roll.getFadeGesturePreviewCurve(), 0.0f));
+  // Horizontal travel moves the node and returns the fade to zero when the
+  // pointer reaches the note border.
+  f.roll.updateFadeGestureAt(f.noteX(), f.bodyCentreY());
+  CHECK(f.roll.getFadeGesturePreviewFrames() == 0);
   f.roll.endFadeGesture();
-  CHECK(f.note().getFadeInFrames() == 100);
-  CHECK(near(f.note().getFadeInCurve(), 0.5f));
+  CHECK(f.note().getFadeInFrames() == 0);
+  CHECK(near(f.note().getFadeInCurve(), 0.0f));
   CHECK(f.note().getFadeOutFrames() == 70);
   CHECK(near(f.note().getFadeOutCurve(), -0.2f));
   CHECK(f.history.canUndo());
@@ -406,22 +410,25 @@ void nodeDragChangesOnlyCurve() {
   CHECK(near(f.note().getFadeInCurve(), 0.0f));
   CHECK(!f.history.canUndo()); // exactly one undo step for the gesture
   CHECK(f.history.redo());
-  CHECK(near(f.note().getFadeInCurve(), 0.5f));
+  CHECK(f.note().getFadeInFrames() == 0);
 
-  // The other side has its own node and only bends itself.
+  // The other side has its own node: vertical bends it, horizontal returns it
+  // to the right border.
+  f.history.undo();
   const auto outHit = f.roll.getFadeNodeHitBounds(f.note(), false).getCentre();
   CHECK(f.roll.beginFadeGestureAt(outHit.x, outHit.y));
   CHECK(f.roll.getFadeGesture() ==
-        PianoRollComponent::FadeGesture::CurveOut);
+        PianoRollComponent::FadeGesture::NodeOut);
   f.roll.updateFadeGestureAt(outHit.x, outHit.y + 40.0f);
   CHECK(f.roll.getFadeGesturePreviewFrames() == 70);
   CHECK(near(f.roll.getFadeGesturePreviewCurve(), -0.7f));
+  f.roll.updateFadeGestureAt(f.noteRightX(), f.bodyCentreY());
+  CHECK(f.roll.getFadeGesturePreviewFrames() == 0);
   f.roll.endFadeGesture();
-  CHECK(f.note().getFadeOutFrames() == 70);
-  CHECK(near(f.note().getFadeOutCurve(), -0.7f));
-  CHECK(near(f.note().getFadeInCurve(), 0.5f));
+  CHECK(f.note().getFadeOutFrames() == 0);
+  CHECK(near(f.note().getFadeInCurve(), 0.0f));
 
-  std::printf("nodo: solo curvatura, preview inmediata y un undo\n");
+  std::printf("nodo: vertical curvatura, horizontal duracion y un undo\n");
 }
 
 void mousePathAndPreviewMatchResult() {
@@ -464,7 +471,7 @@ int main() {
   bodyDoesNotStartTheFade();
   shortNotesKeepBordersAndNodeApart();
   existingFadeCanBeReturnedToZero();
-  nodeDragChangesOnlyCurve();
+  nodeDragBendsAndReturns();
   mousePathAndPreviewMatchResult();
   std::printf("FadeGestureTests passed\n");
   return 0;

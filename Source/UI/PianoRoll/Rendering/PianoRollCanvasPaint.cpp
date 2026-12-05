@@ -530,10 +530,10 @@ void PianoRollComponent::drawFadeEnvelopes(juce::Graphics &g)
     const bool live = isFadeGestureActive() && fadeGestureNote == &note;
     const bool liveIn =
         live && (fadeGesture == FadeGesture::In ||
-                 fadeGesture == FadeGesture::CurveIn);
+                 fadeGesture == FadeGesture::NodeIn);
     const bool liveOut =
         live && (fadeGesture == FadeGesture::Out ||
-                 fadeGesture == FadeGesture::CurveOut);
+                 fadeGesture == FadeGesture::NodeOut);
     const int inFrames =
         liveIn ? fadeGesturePreviewFrames : note.getFadeInFrames();
     const int outFrames =

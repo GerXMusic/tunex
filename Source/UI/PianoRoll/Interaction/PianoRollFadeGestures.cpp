@@ -8,7 +8,9 @@
 // of the drag:
 //   - lateral border (16 logical px, capped at half the note): length, 1 ms per
 //     pixel inward, with the vertical travel bending the ramp;
-//   - curve node of an existing fade: curvature only, no length change.
+//   - curve node of an existing fade: vertical travel bends the curve, while
+//     horizontal travel moves the node and therefore the length, so dragging
+//     the node back to the note border returns the fade to zero.
 // Life size and hit size share the same geometry helpers, so the cursor, the
 // painter and the click can never disagree. The body never starts a fade: with
 // this tool a body press is swallowed so it cannot fall through to the pitch
@@ -244,8 +246,8 @@ bool PianoRollComponent::beginFadeGestureAt(float worldX, float worldY)
     }
 
     // Lock the note and the side for the whole drag.
-    fadeGesture = hit.onNode ? (fadeIn ? FadeGesture::CurveIn
-                                       : FadeGesture::CurveOut)
+    fadeGesture = hit.onNode ? (fadeIn ? FadeGesture::NodeIn
+                                       : FadeGesture::NodeOut)
                              : (fadeIn ? FadeGesture::In : FadeGesture::Out);
     fadeGestureNote = note;
     fadeGestureStartX = worldX;
@@ -267,14 +269,36 @@ void PianoRollComponent::updateFadeGestureAt(float worldX, float worldY)
     if (fadeGesture == FadeGesture::None || fadeGestureNote == nullptr)
         return;
 
-    const bool curveOnly =
-        fadeGesture == FadeGesture::CurveIn ||
-        fadeGesture == FadeGesture::CurveOut;
+    const bool nodeGesture =
+        fadeGesture == FadeGesture::NodeIn ||
+        fadeGesture == FadeGesture::NodeOut;
     const bool fadeIn =
-        fadeGesture == FadeGesture::In || fadeGesture == FadeGesture::CurveIn;
+        fadeGesture == FadeGesture::In || fadeGesture == FadeGesture::NodeIn;
 
     int frames = fadeGestureBaseFrames;
-    if (!curveOnly)
+    if (nodeGesture)
+    {
+        // Horizontal travel of the node keeps the node under the pointer: the
+        // midpoint moves half of the length change, so length = 2 * distance
+        // from the note edge. Dragging the node back to the edge returns the
+        // fade to zero. A small dead zone keeps a purely vertical bend from
+        // changing the length.
+        if (std::abs(worldX - fadeGestureStartX) > 2.0f &&
+            pixelsPerSecond > 0.0f)
+        {
+            const auto body = noteBodyBoundsWorld(*fadeGestureNote);
+            const float pixels = fadeIn ? (worldX - body.getX())
+                                        : (body.getRight() - worldX);
+            const float seconds =
+                2.0f * juce::jmax(0.0f, pixels) / pixelsPerSecond;
+            frames = juce::roundToInt(seconds *
+                                      static_cast<float>(SAMPLE_RATE) /
+                                      static_cast<float>(HOP_SIZE));
+            frames =
+                juce::jlimit(0, fadeGestureNote->getMaxFadeFrames(), frames);
+        }
+    }
+    else
     {
         const float inwardPixels =
             (worldX - fadeGestureStartX) * (fadeIn ? 1.0f : -1.0f);
@@ -317,7 +341,7 @@ void PianoRollComponent::endFadeGesture()
     }
 
     const bool fadeIn =
-        which == FadeGesture::In || which == FadeGesture::CurveIn;
+        which == FadeGesture::In || which == FadeGesture::NodeIn;
 
     FadeAction::Values before = FadeAction::Values::capture(*note);
     FadeAction::Values after = before;
