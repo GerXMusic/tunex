@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 namespace
 {
@@ -400,10 +401,21 @@ void PianoRollComponent::finishPencilGesture()
     if (entries.empty())
         return;
 
+    int dirtyStart = std::numeric_limits<int>::max();
+    int dirtyEnd = std::numeric_limits<int>::min();
+    for (const auto &entry : entries)
+    {
+        if (entry.note == nullptr)
+            continue;
+        dirtyStart = std::min(dirtyStart, entry.note->getStartFrame());
+        dirtyEnd = std::max(dirtyEnd, entry.note->getEndFrame());
+    }
     if (undoManager != nullptr)
         undoManager->addAction(
             std::make_unique<PencilAction>(*project, std::move(entries)));
     project->setModified(true);
+    if (dirtyStart <= dirtyEnd)
+        project->markNoteEditDirtyRange(dirtyStart, dirtyEnd);
     invalidateBasePitchCache();
     if (onPitchEdited)
         onPitchEdited();
