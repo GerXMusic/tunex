@@ -420,7 +420,10 @@ void MainComponent::constructWireCallbacks() {
   pianoRoll.onNoteSelectedAudition = [this](const Note &note)
   { auditionSelectedNote(note); };
   pianoRoll.onProjectAuditionCancelRequested = [this]()
-  { cancelSelectionAudition(); };
+  {
+    cancelSelectionAudition();
+    finishPianoKeyAudition();
+  };
   pianoRoll.onPianoKeyAudition = [this](int midiNote)
   { auditionPianoKey(midiNote); };
   pianoRoll.onPianoKeyAuditionFinished = [this]()

@@ -895,6 +895,14 @@ void PianoRollComponent::setProject(Project *proj)
   // 0.4.0 (V2): a preview of the previous take must not outlive its project.
   if (project != proj && onProjectAuditionCancelRequested)
     onProjectAuditionCancelRequested();
+  // A held piano key belongs to the take being left: release it, never let it
+  // sound over the new project.
+  if (project != proj && pianoKeyAuditionMouseDown)
+  {
+    pianoKeyAuditionMouseDown = false;
+    if (onPianoKeyAuditionFinished)
+      onPianoKeyAuditionFinished();
+  }
   if (pitchDrawingHandler_)
     pitchDrawingHandler_->cancel();
   liveTimelineEndSeconds = 0.0;

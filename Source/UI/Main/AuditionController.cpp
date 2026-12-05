@@ -390,7 +390,15 @@ void AuditionController::auditionPianoKey(int midiNote)
   const int samples =
       juce::jmax(2, juce::roundToInt(bufferDurationSeconds * sampleRate));
   juce::AudioBuffer<float> tone(1, samples);
-  const double frequency = 440.0 * std::pow(2.0, (midiNote - 69) / 12.0);
+  // 0.4.0 (V3): the key follows the active tuning reference (A4 = 440 Hz by
+  // default), not a fixed 440. The same clamp as ScaleUtils keeps a corrupt
+  // stored value inside the supported range.
+  const int referenceHz = owner.getProject()
+                              ? juce::jlimit(420, 450,
+                                             owner.getProject()->getPitchReferenceHz())
+                              : 440;
+  const double frequency =
+      static_cast<double>(referenceHz) * std::pow(2.0, (midiNote - 69) / 12.0);
 
   for (int sample = 0; sample < samples; ++sample)
   {
