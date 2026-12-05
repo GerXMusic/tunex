@@ -5,13 +5,18 @@ cache de plugins. Asi la instancia de prueba arranca registrada (nunca en
 evaluacion) y se comporta como el REAPER del usuario, pero:
 
   - escribe solo dentro del perfil (el resource path es la carpeta del .ini);
-  - enlaza (junction) las subcarpetas de recursos del usuario: Effects (JSFX),
-    ColorThemes, Data, presets, FXChains, KeyMaps, OSC, sentidos de nombre MIDI,
-    MouseMaps, LangPack, ReaImGui y plantillas; sin ellas el proyecto pierde sus
-    JS y el tema;
-  - no copia Scripts\ ni reaper-extstate.ini ni UserPlugins\ (el puente MCP, el
-    estado de ReaLauncher, ReaPack y los drivers csurf son del usuario y
-    chocarian con la instancia abierta);
+  - enlaza (junction) las subcarpetas de recursos del usuario: Scripts
+    (__startup.lua y el puente MCP), Effects (JSFX), ColorThemes, Data,
+    presets, FXChains, KeyMaps, OSC, sentidos de nombre MIDI, MouseMaps,
+    LangPack, ReaImGui y plantillas; sin ellas el proyecto pierde sus JS, el
+    tema y el canal del agente;
+  - NO enlaza UserPlugins (ReaPack, SWS, drivers csurf) ni reaper-extstate.ini:
+    ReaPack sin su estado abre «Manage repositories» encima del proyecto y no
+    hace falta para nada (REAPER ejecuta Scripts\__startup.lua nativamente);
+  - NO enlaza mcp_bridge: cada instancia escucha en su propio
+    <resource>\mcp_bridge y publica su identidad en el registro compartido
+    (%APPDATA%\REAPER\mcp_bridge\registry). Enlazarlo hacia el del usuario
+    hace que dos REAPER compitan por los mismos .req/.resp (D-445);
   - quita las superficies de control (csurf_*) para no pelear por el puerto;
   - aplica los overrides de la prueba (rutas VST3, audio dummy).
 
@@ -108,7 +113,7 @@ function New-ReaperTestProfile {
     # JSFX, temas, iconos, presets y plantillas viven en subcarpetas del resource
     # path. Sin ellas el proyecto pierde sus JS (p. ej. JS: DC Filter) y el tema.
     # Se enlazan (junction) para no copiar cientos de MB por prueba.
-    $linked = @('Effects', 'ColorThemes', 'Data', 'presets', 'FXChains', 'KeyMaps',
+    $linked = @('Scripts', 'Effects', 'ColorThemes', 'Data', 'presets', 'FXChains', 'KeyMaps',
         'OSC', 'MIDINoteNames', 'MouseMaps', 'LangPack', 'ReaImGui',
         'ProjectTemplates', 'TrackTemplates', 'AutomationItems', 'Cursors')
     foreach ($name in $linked) {
