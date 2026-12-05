@@ -2,7 +2,7 @@
 // Part of TuneX, a modified version of PitchNet. Licensed under the GNU
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 //
-// 0.3.13 - gain fades measured in audio.
+// 0.3.12 - gain fades measured in audio.
 //
 // Criterion written before measuring:
 //   1. Fade in starts at 0 at the note border and reaches 1 at its inner end;

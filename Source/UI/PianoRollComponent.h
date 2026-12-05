@@ -141,11 +141,13 @@ public:
   void updateParamGestureAt(float worldY);
   void endParamGesture();
 
-  // 0.3.13: gain fades. The gesture starts on the lateral border of the note
-  // (8 px), drags inward to set the length and uses the vertical travel of the
-  // same drag to bend the ramp. The preview fields are what the canvas draws
-  // and the exact values committed on mouse-up.
-  enum class FadeGesture { None, In, Out };
+  // 0.3.12: gain fades. One Fade tool owns both sides. A press on a lateral
+  // border (16 logical px, capped at half the note) starts the length gesture;
+  // a press on the visible node of an existing fade bends only its curve. The
+  // same hit test drives the pointer cursor and the click, and the note/side
+  // are locked at mouse-down. The preview fields are what the canvas draws and
+  // the exact values committed on mouse-up.
+  enum class FadeGesture { None, In, Out, CurveIn, CurveOut };
   bool isFadeGestureActive() const { return fadeGesture != FadeGesture::None; }
   bool beginFadeGestureAt(float worldX, float worldY);
   void updateFadeGestureAt(float worldX, float worldY);
@@ -153,8 +155,28 @@ public:
   FadeGesture getFadeGesture() const { return fadeGesture; }
   int getFadeGesturePreviewFrames() const { return fadeGesturePreviewFrames; }
   float getFadeGesturePreviewCurve() const { return fadeGesturePreviewCurve; }
+  struct FadeHit
+  {
+    Note *note = nullptr;
+    bool fadeIn = false;
+    bool onNode = false;
+    bool isValid() const { return note != nullptr; }
+  };
+  FadeHit findFadeHitAt(float worldX, float worldY);
   juce::Rectangle<float> getFadeHandleBounds(const Note& note,
                                              bool fadeIn) const;
+  // The visible node of an existing fade, at the midpoint of its curve. The
+  // hit rectangle is larger than the drawing (and narrower on short fades so
+  // the lateral border stays reachable).
+  juce::Rectangle<float> getFadeNodeBounds(const Note& note,
+                                           bool fadeIn) const;
+  juce::Rectangle<float> getFadeNodeHitBounds(const Note& note,
+                                              bool fadeIn) const;
+  juce::Rectangle<float> getFadeNodeBoundsFor(const Note& note, bool fadeIn,
+                                              int frames, float curve) const;
+  juce::Rectangle<float> getFadeNodeHitBoundsFor(const Note& note,
+                                                 bool fadeIn, int frames,
+                                                 float curve) const;
 
   // 0.3.0 (V4): contextual Transition over the editable joins. The painter and
   // the hit test share joinConnectorBounds().
@@ -187,6 +209,8 @@ public:
   // 0.3.9: the canvas cursor follows the active tool's toolbar icon. These are
   // public because the interaction handlers ask for them too.
   juce::MouseCursor canvasCursorForCurrentTool() const;
+  // 0.3.12: Fade in over the left border/node, Fade out over the right one.
+  juce::MouseCursor canvasCursorForFadeAt(float worldX, float worldY);
   const juce::MouseCursor &stretchCursor() const { return stretchMouseCursor; }
   // 0.3.9: the pointer (Main) tool grabs a note border to stretch, like Time.
   bool beginPointerTimingStretchAt(float worldX, float worldY);
@@ -669,7 +693,7 @@ private:
   void drawSelectionRect(juce::Graphics &g); // Box selection rectangle
   // 0.3.0 (V3): per-note drag rectangle in the Formant tool.
   void drawFormantBoxes(juce::Graphics &g);
-  // 0.3.13: gain envelope over each faded note (or the live gesture preview).
+  // 0.3.12: gain envelope over each faded note (or the live gesture preview).
   void drawFadeEnvelopes(juce::Graphics &g);
   juce::Rectangle<float> noteBodyBoundsWorld(const Note &note) const;
   // 0.3.0 (V4): the transition connectors of the editable joins.
@@ -987,6 +1011,9 @@ private:
   std::array<juce::MouseCursor, kEditorToolCount> outlinedMouseCursors;
   juce::MouseCursor stretchMouseCursor;
   juce::MouseCursor transitionMouseCursor;
+  // 0.3.12: the single Fade tool shows the side under the pointer.
+  juce::MouseCursor fadeInMouseCursor;
+  juce::MouseCursor fadeOutMouseCursor;
 
   // View settings
   bool &showDeltaPitch = viewState.showDeltaPitch;
@@ -1077,7 +1104,7 @@ private:
   float paramGestureStartY = 0.0f;
   float paramGestureBaseValue = 0.0f;
   bool paramGestureUsesPixelDrag = false;
-  // 0.3.13: gain fade gesture and its transient preview.
+  // 0.3.12: gain fade gesture and its transient preview.
   FadeGesture fadeGesture = FadeGesture::None;
   Note *fadeGestureNote = nullptr;
   float fadeGestureStartX = 0.0f;

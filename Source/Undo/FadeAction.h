@@ -1,6 +1,6 @@
 #pragma once
 
-// 0.3.13: one undo step for a gain-fade gesture.
+// 0.3.12: one undo step for a gain-fade gesture.
 //
 // The fade lives in the note model and in the rendered envelope, so unlike a
 // volume edit it cannot be folded into the composite with a gain ratio. The

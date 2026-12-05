@@ -971,7 +971,7 @@ juce::var ProjectSerializer::noteToJson(const Note& note,
     if (std::abs(note.getRenderCenterOffset()) > 1.0e-6f)
         obj->setProperty("renderCenterOffset", note.getRenderCenterOffset());
     obj->setProperty("volumeDb", note.getVolumeDb());
-    // 0.3.13: additive keys, only when set, so every older project round-trips
+    // 0.3.12: additive keys, only when set, so every older project round-trips
     // to the same JSON. FORMAT_VERSION does not change.
     if (note.getFadeInFrames() > 0)
         obj->setProperty("fadeInFrames", note.getFadeInFrames());
@@ -1085,7 +1085,7 @@ bool ProjectSerializer::noteFromJson(Note& note, const juce::var& json,
     note.setRenderCenterOffset(
         static_cast<float>(json.getProperty("renderCenterOffset", 0.0)));
     note.setVolumeDb(static_cast<float>(json.getProperty("volumeDb", 0.0)));
-    // 0.3.13: optional fade keys; absent in every project written before.
+    // 0.3.12: optional fade keys; absent in every project written before.
     note.setFadeInFrames(static_cast<int>(json.getProperty("fadeInFrames", 0)));
     note.setFadeOutFrames(static_cast<int>(json.getProperty("fadeOutFrames", 0)));
     note.setFadeInCurve(static_cast<float>(json.getProperty("fadeInCurve", 0.0)));

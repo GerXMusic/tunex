@@ -2,18 +2,23 @@
 // Part of TuneX, a modified version of PitchNet. Licensed under the GNU
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 //
-// 0.3.13 - Fade in / Fade out gestures.
+// 0.3.12 - the single Fade tool (both sides, border handles and curve nodes).
 //
 // Criterion written before measuring:
-//   1. The gesture starts on its lateral border (8 px) and drags inward. The
-//      length is 1 ms/px, at least 1 frame and at most half the note, and does
-//      not depend on the horizontal zoom.
-//   2. The vertical travel of the same drag bends the ramp: 0 at the centre,
-//      +1 at 80 px up, -1 at 80 px down.
-//   3. The body (and anything outside the 8 px border) never starts a fade.
-//   4. While dragging, the preview fields and the painted envelope are exactly
-//      what mouse-up commits. One gesture is one undo step.
-//   5. Fade in and Fade out are independent; editing one keeps the other.
+//   1. One tool starts either side: left border = Fade in, right border =
+//      Fade out. The same hit test drives the cursor and the click, and the
+//      note and side are locked when the drag starts.
+//   2. Each lateral handle is 16 logical px, capped at half the note width so
+//      they never overlap and never reach a neighbouring note. The inward drag
+//      is 1 ms/px at any horizontal zoom; a sub-frame drag commits 1 frame.
+//   3. The body (outside the borders and outside a fade node) never starts a
+//      fade and never moves the pitch.
+//   4. Every existing fade shows one node at the midpoint of its curve. It has
+//      priority inside its hit rectangle, which is larger than the drawing;
+//      shortening the fade narrows that rectangle so the border stays usable.
+//   5. Dragging the node vertically changes only that fade's curvature, with
+//      immediate preview, no length change and no effect on the other side.
+//      One gesture is one FadeAction (one undo step).
 
 #include "../Source/Models/Project.h"
 #include "../Source/UI/PianoRollComponent.h"
@@ -114,6 +119,7 @@ struct Fixture {
            roll.getPixelsPerSemitone();
   }
   float bodyCentreY() { return noteY() + roll.getPixelsPerSemitone() * 0.5f; }
+  float noteWidth() { return noteRightX() - noteX(); }
 };
 
 int framesForPixels(float pixels) {
@@ -122,13 +128,17 @@ int framesForPixels(float pixels) {
   return juce::roundToInt(pixels * framesPerMs);
 }
 
-void fadeInAndOutDrag() {
+void bothSidesWithTheSameTool() {
   Fixture f;
   f.note().setSelected(true);
+  f.roll.setCurrentEditorTool(EditorTool::Fade);
   const int expected = framesForPixels(100.0f);
 
-  // Fade in: left border, drag right (inward) and up (convex).
-  f.roll.setCurrentEditorTool(EditorTool::FadeIn);
+  // The same tool resolves the left border to Fade in.
+  const auto leftHit = f.roll.findFadeHitAt(f.noteX() + 1.0f, f.bodyCentreY());
+  CHECK(leftHit.isValid());
+  CHECK(leftHit.fadeIn);
+  CHECK(!leftHit.onNode);
   CHECK(f.roll.beginFadeGestureAt(f.noteX() + 1.0f, f.bodyCentreY()));
   CHECK(f.roll.getFadeGesture() == PianoRollComponent::FadeGesture::In);
   f.roll.updateFadeGestureAt(f.noteX() + 101.0f, f.bodyCentreY() - 40.0f);
@@ -143,11 +153,16 @@ void fadeInAndOutDrag() {
   f.history.redo();
   CHECK(f.note().getFadeInFrames() == expected);
 
-  // Fade out: right border, drag left (inward) and down (concave).
-  f.roll.setCurrentEditorTool(EditorTool::FadeOut);
+  // The right border resolves to Fade out without changing the tool.
+  const auto rightHit =
+      f.roll.findFadeHitAt(f.noteRightX() - 1.0f, f.bodyCentreY());
+  CHECK(rightHit.isValid());
+  CHECK(!rightHit.fadeIn);
+  CHECK(!rightHit.onNode);
   CHECK(f.roll.beginFadeGestureAt(f.noteRightX() - 1.0f, f.bodyCentreY()));
   CHECK(f.roll.getFadeGesture() == PianoRollComponent::FadeGesture::Out);
-  f.roll.updateFadeGestureAt(f.noteRightX() - 101.0f, f.bodyCentreY() + 40.0f);
+  f.roll.updateFadeGestureAt(f.noteRightX() - 101.0f,
+                             f.bodyCentreY() + 40.0f);
   CHECK(f.roll.getFadeGesturePreviewFrames() == expected);
   CHECK(near(f.roll.getFadeGesturePreviewCurve(), -0.5f));
   f.roll.endFadeGesture();
@@ -157,32 +172,61 @@ void fadeInAndOutDrag() {
   CHECK(f.note().getFadeInFrames() == expected);
   CHECK(near(f.note().getFadeInCurve(), 0.5f));
 
-  std::printf("gesto: borde izquierdo/derecho, longitud y curvatura, un undo\n");
+  std::printf("gesto: una herramienta, borde izquierdo/derecho, un undo\n");
 }
 
-void zoomDoesNotChangeMilliseconds() {
+void handlesAtTwoZoomLevels() {
   Fixture f;
   f.note().setSelected(true);
+  f.roll.setCurrentEditorTool(EditorTool::Fade);
   const int expected = framesForPixels(100.0f);
-  for (float pps : {40.0f, 120.0f}) {
+
+  // Two zoom levels above the auto-fit minimum of this fixture. The handle and
+  // the sensitivity must not depend on the horizontal zoom.
+  for (float pps : {250.0f, 400.0f}) {
     f.roll.setPixelsPerSecond(pps);
     f.roll.resized();
+    CHECK(near(f.roll.getPixelsPerSecond(), pps, 0.01f));
     f.note().setFadeInFrames(0);
     f.note().setFadeInCurve(0.0f);
-    f.roll.setCurrentEditorTool(EditorTool::FadeIn);
+    f.note().setFadeOutFrames(0);
+    f.note().setFadeOutCurve(0.0f);
+
+    // The handle is 16 logical px at both zooms, independent of the note
+    // width (the fixture note is much wider than 32 px here).
+    const auto in = f.roll.getFadeHandleBounds(f.note(), true);
+    const auto out = f.roll.getFadeHandleBounds(f.note(), false);
+    CHECK(near(in.getWidth(), 16.0f));
+    CHECK(near(out.getWidth(), 16.0f));
+    CHECK(near(in.getX(), f.noteX()));
+    CHECK(near(out.getRight(), f.noteRightX()));
+    CHECK(in.getRight() <= out.getX());
+
+    // The click and the cursor share this hit test: both borders resolve,
+    // the centre of the body does not.
+    CHECK(f.roll.findFadeHitAt(f.noteX() + 1.0f, f.bodyCentreY()).isValid());
+    CHECK(
+        f.roll.findFadeHitAt(f.noteRightX() - 1.0f, f.bodyCentreY()).isValid());
+    CHECK(!f.roll
+               .findFadeHitAt((f.noteX() + f.noteRightX()) * 0.5f,
+                              f.bodyCentreY())
+               .isValid());
+
+    // 1 ms per pixel at both zooms.
     CHECK(f.roll.beginFadeGestureAt(f.noteX() + 1.0f, f.bodyCentreY()));
     f.roll.updateFadeGestureAt(f.noteX() + 101.0f, f.bodyCentreY());
     CHECK(f.roll.getFadeGesturePreviewFrames() == expected);
     f.roll.endFadeGesture();
     CHECK(f.note().getFadeInFrames() == expected);
   }
-  std::printf("zoom: 1 ms/px, misma longitud a 40 y 120 px/s\n");
+
+  std::printf("agarres: 16 px y 1 ms/px en dos niveles de zoom\n");
 }
 
 void capAtHalfAndMinimumOneFrame() {
   Fixture f;
   f.note().setSelected(true);
-  f.roll.setCurrentEditorTool(EditorTool::FadeIn);
+  f.roll.setCurrentEditorTool(EditorTool::Fade);
 
   // Half of 300 frames = 150.
   CHECK(f.roll.beginFadeGestureAt(f.noteX() + 1.0f, f.bodyCentreY()));
@@ -205,15 +249,15 @@ void capAtHalfAndMinimumOneFrame() {
 void bodyDoesNotStartTheFade() {
   Fixture f;
   f.note().setSelected(true);
-  f.roll.setCurrentEditorTool(EditorTool::FadeIn);
+  f.roll.setCurrentEditorTool(EditorTool::Fade);
   const float centreX = (f.noteX() + f.noteRightX()) * 0.5f;
   CHECK(!f.roll.beginFadeGestureAt(centreX, f.bodyCentreY()));
   CHECK(!f.roll.isFadeGestureActive());
   CHECK(f.note().getFadeInFrames() == 0);
   CHECK(!f.history.canUndo());
 
-  // A press just outside the 8 px border is not a fade either.
-  CHECK(!f.roll.beginFadeGestureAt(f.noteX() + 10.0f, f.bodyCentreY()));
+  // A press outside the 16 px border is not a fade either.
+  CHECK(!f.roll.beginFadeGestureAt(f.noteX() + 20.0f, f.bodyCentreY()));
   CHECK(!f.roll.isFadeGestureActive());
 
   // Through the real mouse path the body press is swallowed and does not move
@@ -231,10 +275,106 @@ void bodyDoesNotStartTheFade() {
   std::printf("cuerpo: no inicia fade ni mueve la afinacion\n");
 }
 
+void shortNotesKeepBordersAndNodeApart() {
+  Fixture f;
+  f.note().setSelected(true);
+  f.note().setEndFrame(f.note().getStartFrame() + 10); // 5 frames per fade max
+  f.roll.setPixelsPerSecond(60.0f);
+  f.roll.resized();
+  f.roll.setCurrentEditorTool(EditorTool::Fade);
+
+  // The two handles split the short body and never overlap.
+  const auto in = f.roll.getFadeHandleBounds(f.note(), true);
+  const auto out = f.roll.getFadeHandleBounds(f.note(), false);
+  CHECK(near(in.getWidth(), f.noteWidth() * 0.5f, 0.01f));
+  CHECK(near(out.getWidth(), f.noteWidth() * 0.5f, 0.01f));
+  CHECK(in.getRight() <= out.getX() + 0.01f);
+
+  f.note().setFadeInFrames(5);
+  f.note().setFadeInCurve(0.0f);
+  f.note().setFadeOutFrames(0);
+
+  // The node is reachable in the middle of the short ramp...
+  const auto node = f.roll.getFadeNodeHitBounds(f.note(), true);
+  CHECK(!node.isEmpty());
+  const auto nodeCentre = node.getCentre();
+  const auto nodeHit = f.roll.findFadeHitAt(nodeCentre.x, nodeCentre.y);
+  CHECK(nodeHit.isValid());
+  CHECK(nodeHit.fadeIn);
+  CHECK(nodeHit.onNode);
+  // ...and the outer border still starts the length gesture.
+  const auto borderHit = f.roll.findFadeHitAt(f.noteX() + 0.5f, f.bodyCentreY());
+  CHECK(borderHit.isValid());
+  CHECK(borderHit.fadeIn);
+  CHECK(!borderHit.onNode);
+  CHECK(f.roll.findFadeHitAt(f.noteRightX() - 0.5f, f.bodyCentreY())
+            .isValid());
+
+  std::printf("corta: agarres a la mitad, nodo prioritario y borde accesible\n");
+}
+
+void nodeDragChangesOnlyCurve() {
+  Fixture f;
+  f.note().setSelected(true);
+  f.note().setFadeInFrames(100);
+  f.note().setFadeInCurve(0.0f);
+  f.note().setFadeOutFrames(70);
+  f.note().setFadeOutCurve(-0.2f);
+  f.roll.setCurrentEditorTool(EditorTool::Fade);
+
+  // The hit rectangle is larger than the drawn node.
+  const auto visual = f.roll.getFadeNodeBounds(f.note(), true);
+  const auto hit = f.roll.getFadeNodeHitBounds(f.note(), true);
+  CHECK(!visual.isEmpty());
+  CHECK(hit.getWidth() > visual.getWidth());
+  CHECK(hit.getHeight() > visual.getHeight());
+
+  const auto centre = hit.getCentre();
+  CHECK(f.roll.beginFadeGestureAt(centre.x, centre.y));
+  CHECK(f.roll.getFadeGesture() ==
+        PianoRollComponent::FadeGesture::CurveIn);
+  CHECK(f.roll.getFadeGesturePreviewFrames() == 100);
+  // Horizontal travel cannot change either value.
+  f.roll.updateFadeGestureAt(centre.x + 120.0f, centre.y);
+  CHECK(f.roll.getFadeGesturePreviewFrames() == 100);
+  CHECK(near(f.roll.getFadeGesturePreviewCurve(), 0.0f));
+  // Vertical travel bends only this ramp.
+  f.roll.updateFadeGestureAt(centre.x, centre.y - 40.0f);
+  CHECK(f.roll.getFadeGesturePreviewFrames() == 100);
+  CHECK(near(f.roll.getFadeGesturePreviewCurve(), 0.5f));
+  f.roll.endFadeGesture();
+  CHECK(f.note().getFadeInFrames() == 100);
+  CHECK(near(f.note().getFadeInCurve(), 0.5f));
+  CHECK(f.note().getFadeOutFrames() == 70);
+  CHECK(near(f.note().getFadeOutCurve(), -0.2f));
+  CHECK(f.history.canUndo());
+  f.history.undo();
+  CHECK(f.note().getFadeInFrames() == 100);
+  CHECK(near(f.note().getFadeInCurve(), 0.0f));
+  CHECK(!f.history.canUndo()); // exactly one undo step for the gesture
+  CHECK(f.history.redo());
+  CHECK(near(f.note().getFadeInCurve(), 0.5f));
+
+  // The other side has its own node and only bends itself.
+  const auto outHit = f.roll.getFadeNodeHitBounds(f.note(), false).getCentre();
+  CHECK(f.roll.beginFadeGestureAt(outHit.x, outHit.y));
+  CHECK(f.roll.getFadeGesture() ==
+        PianoRollComponent::FadeGesture::CurveOut);
+  f.roll.updateFadeGestureAt(outHit.x, outHit.y + 40.0f);
+  CHECK(f.roll.getFadeGesturePreviewFrames() == 70);
+  CHECK(near(f.roll.getFadeGesturePreviewCurve(), -0.7f));
+  f.roll.endFadeGesture();
+  CHECK(f.note().getFadeOutFrames() == 70);
+  CHECK(near(f.note().getFadeOutCurve(), -0.7f));
+  CHECK(near(f.note().getFadeInCurve(), 0.5f));
+
+  std::printf("nodo: solo curvatura, preview inmediata y un undo\n");
+}
+
 void mousePathAndPreviewMatchResult() {
   Fixture f;
   f.note().setSelected(true);
-  f.roll.setCurrentEditorTool(EditorTool::FadeIn);
+  f.roll.setCurrentEditorTool(EditorTool::Fade);
   f.roll.setScrollY(f.noteY() - 100.0f);
   f.roll.resized();
 
@@ -260,29 +400,18 @@ void mousePathAndPreviewMatchResult() {
   std::printf("raton: preview = resultado y un solo undo\n");
 }
 
-void handlesAreEightPixelsAndDoNotOverlapTheBody() {
-  Fixture f;
-  const auto in = f.roll.getFadeHandleBounds(f.note(), true);
-  const auto out = f.roll.getFadeHandleBounds(f.note(), false);
-  CHECK(near(in.getWidth(), 8.0f));
-  CHECK(near(out.getWidth(), 8.0f));
-  CHECK(near(in.getX(), f.noteX()));
-  CHECK(near(out.getRight(), f.noteRightX()));
-  CHECK(in.getRight() <= out.getX());
-  std::printf("agarres: 8 px en cada borde lateral\n");
-}
-
 } // namespace
 
 int main() {
   juce::ScopedJuceInitialiser_GUI gui;
-  std::printf("FadeGestureTests: gesto de fades en el piano roll\n");
-  fadeInAndOutDrag();
-  zoomDoesNotChangeMilliseconds();
+  std::printf("FadeGestureTests: una herramienta, bordes y nodos\n");
+  bothSidesWithTheSameTool();
+  handlesAtTwoZoomLevels();
   capAtHalfAndMinimumOneFrame();
   bodyDoesNotStartTheFade();
+  shortNotesKeepBordersAndNodeApart();
+  nodeDragChangesOnlyCurve();
   mousePathAndPreviewMatchResult();
-  handlesAreEightPixelsAndDoNotOverlapTheBody();
   std::printf("FadeGestureTests passed\n");
   return 0;
 }

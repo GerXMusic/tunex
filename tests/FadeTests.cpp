@@ -2,7 +2,7 @@
 // Part of TuneX, a modified version of PitchNet. Licensed under the GNU
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 //
-// 0.3.13 - gain fades: model, JSON, reset, split/merge and undo.
+// 0.3.12 - gain fades: model, JSON, reset, split/merge and undo.
 //
 // Criterion written before measuring:
 //   1. The four fade fields clamp: length to 0..half of the note, curve to

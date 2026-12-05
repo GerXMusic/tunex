@@ -189,7 +189,7 @@ public:
     float getVolumeDb() const { return volumeDb; }
     void setVolumeDb(float db) { volumeDb = db; }
 
-    // 0.3.13: gain fades at the two lateral edges of the note, in analysis
+    // 0.3.12: gain fades at the two lateral edges of the note, in analysis
     // frames. They are an amplitude edit: 0 = off, the length is capped at
     // half the note and the curve is a normalized -1..+1 bend (0 = linear,
     // +1 = convex/"outward", -1 = concave/"inward"). The getters clamp to the
@@ -445,7 +445,7 @@ private:
     float formantShift = 0.0f; // Semitones, independent of F0
     float sourceAmplitude = 0.0f;
     float volumeDb = 0.0f; // Per-note gain in dB (0 = unity)
-    // 0.3.13: lateral gain fades (analysis frames) and their curvature.
+    // 0.3.12: lateral gain fades (analysis frames) and their curvature.
     int fadeInFrames = 0;
     int fadeOutFrames = 0;
     float fadeInCurve = 0.0f;

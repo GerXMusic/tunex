@@ -332,6 +332,7 @@
   "tool.pitch": "Pitch Tool",
   "tool.formant": "Formant Tool",
   "tool.amplitude": "Amplitude Tool",
+  "tool.fade": "Fade Tool",
   "tool.fade_in": "Fade In Tool",
   "tool.fade_out": "Fade Out Tool",
   "tool.separation": "Note Separation Tool",

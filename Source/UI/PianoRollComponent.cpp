@@ -163,6 +163,12 @@ PianoRollComponent::PianoRollComponent()
   stretchMouseCursor = juce::MouseCursor(makeStretchCursorImage(), 16, 16);
   transitionMouseCursor =
       juce::MouseCursor(makeTransitionCursorImage(), 16, 16);
+  // 0.3.12: the Fade tool keeps both ramps for the pointer while the catalog
+  // lists a single entry.
+  fadeInMouseCursor =
+      juce::MouseCursor(makeOutlinedToolCursorImage(GuiIcon::FadeInTool), 16, 16);
+  fadeOutMouseCursor =
+      juce::MouseCursor(makeOutlinedToolCursorImage(GuiIcon::FadeOutTool), 16, 16);
 
   // Initialize modular components
   coordMapper = std::make_unique<CoordinateMapper>();

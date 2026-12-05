@@ -2,27 +2,62 @@
 // Part of TuneX, a modified version of PitchNet. Licensed under the GNU
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 
-// 0.3.13: Fade in / Fade out gestures.
+// 0.3.12: one Fade tool for both sides of a note.
 //
-// The gesture starts on the lateral border of a note (8 px), drags inward for
-// the length (1 ms per pixel) and uses the vertical travel of the same drag
-// for the curvature (-1..+1 over +-80 px). The body does not start a fade:
-// with these tools a press on the body is swallowed so it cannot fall through
-// to the pitch drag. One gesture is one FadeAction (one undo step).
+// The press decides what is being edited and the choice is locked for the rest
+// of the drag:
+//   - lateral border (16 logical px, capped at half the note): length, 1 ms per
+//     pixel inward, with the vertical travel bending the ramp;
+//   - curve node of an existing fade: curvature only, no length change.
+// Life size and hit size share the same geometry helpers, so the cursor, the
+// painter and the click can never disagree. The body never starts a fade: with
+// this tool a body press is swallowed so it cannot fall through to the pitch
+// drag. One gesture is one FadeAction (one undo step).
 
 #include "../../PianoRollComponent.h"
 #include "../../../Undo/FadeAction.h"
 #include "../../../Utils/Core/Constants.h"
+#include "../../../Utils/Core/NoteFadeEnvelope.h"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace
 {
-constexpr float kFadeHandleWidth = 8.0f;
+constexpr float kFadeHandleWidth = 16.0f;
 constexpr float kFadeCurveHalfRange = 80.0f;
 constexpr float kFramesPerMs =
     static_cast<float>(SAMPLE_RATE) / (1000.0f * static_cast<float>(HOP_SIZE));
+
+struct FadeSpan
+{
+    float x0 = 0.0f;
+    float x1 = 0.0f;
+    float top = 0.0f;
+    float bottom = 0.0f;
+    float width() const { return x1 - x0; }
+};
+
+FadeSpan fadeSpanFor(const juce::Rectangle<float> &body, float pixelsPerSecond,
+                     int frames, bool fadeIn)
+{
+    FadeSpan span;
+    span.top = body.getY() + 1.5f;
+    span.bottom = body.getBottom() - 1.5f;
+
+    const float width = juce::jlimit(
+        1.0f, body.getWidth(),
+        framesToSeconds(frames) * pixelsPerSecond);
+    span.x0 = fadeIn ? body.getX() : body.getRight() - width;
+    span.x1 = fadeIn ? body.getX() + width : body.getRight();
+    return span;
+}
+
+float fadeNodeVisualWidth(float fadeWidth)
+{
+    return juce::jlimit(3.0f, 8.0f, fadeWidth * 0.6f);
+}
 } // namespace
 
 juce::Rectangle<float>
@@ -41,27 +76,144 @@ juce::Rectangle<float>
 PianoRollComponent::getFadeHandleBounds(const Note &note, bool fadeIn) const
 {
     const auto body = noteBodyBoundsWorld(note);
-    const float width = juce::jmin(kFadeHandleWidth, body.getWidth());
+    // Half the note at most, so the two lateral handles never overlap and
+    // never reach a neighbouring note.
+    const float width =
+        juce::jmin(kFadeHandleWidth, body.getWidth() * 0.5f);
     if (fadeIn)
         return {body.getX(), body.getY(), width, body.getHeight()};
     return {body.getRight() - width, body.getY(), width, body.getHeight()};
 }
 
-bool PianoRollComponent::beginFadeGestureAt(float worldX, float worldY)
+juce::Rectangle<float> PianoRollComponent::getFadeNodeBoundsFor(
+    const Note &note, bool fadeIn, int frames, float curve) const
 {
-    if (project == nullptr)
-        return false;
-    const bool fadeIn = currentEditorTool == EditorTool::FadeIn;
-    if (!fadeIn && currentEditorTool != EditorTool::FadeOut)
-        return false;
+    if (frames <= 0)
+        return {};
+
+    const auto body = noteBodyBoundsWorld(note);
+    if (body.getWidth() <= 0.0f || body.getHeight() <= 0.0f)
+        return {};
+
+    const auto span = fadeSpanFor(body, pixelsPerSecond, frames, fadeIn);
+    if (span.bottom <= span.top || span.width() <= 0.0f)
+        return {};
+
+    // Midpoint of the drawn curve: u = 0.5 and therefore t = 0.5 for both
+    // sides, so the node sits at the same relative height on either ramp.
+    const float gain = NoteFadeEnvelope::curveGain(0.5f, curve);
+    const float centreX = (span.x0 + span.x1) * 0.5f;
+    const float centreY = span.bottom - gain * (span.bottom - span.top);
+    const float width = fadeNodeVisualWidth(span.width());
+    const float height = juce::jlimit(4.0f, 8.0f, body.getHeight() * 0.8f);
+    return {centreX - width * 0.5f, centreY - height * 0.5f, width, height};
+}
+
+juce::Rectangle<float> PianoRollComponent::getFadeNodeBounds(
+    const Note &note, bool fadeIn) const
+{
+    return getFadeNodeBoundsFor(
+        note, fadeIn, fadeIn ? note.getFadeInFrames() : note.getFadeOutFrames(),
+        fadeIn ? note.getFadeInCurve() : note.getFadeOutCurve());
+}
+
+juce::Rectangle<float> PianoRollComponent::getFadeNodeHitBoundsFor(
+    const Note &note, bool fadeIn, int frames, float curve) const
+{
+    const auto visual = getFadeNodeBoundsFor(note, fadeIn, frames, curve);
+    if (visual.isEmpty())
+        return {};
+
+    const auto body = noteBodyBoundsWorld(note);
+    const auto span = fadeSpanFor(body, pixelsPerSecond, frames, fadeIn);
+    // On short fades the hit box narrows with the ramp instead of swallowing
+    // the whole lateral border: at least the outer pixel stays reachable.
+    const float maxHalfWidth =
+        juce::jmax(2.0f, span.width() * 0.5f - 1.0f);
+    const float halfWidth = juce::jmin(visual.getWidth() * 0.5f + 3.0f,
+                                       maxHalfWidth);
+    const float halfHeight =
+        juce::jmax(visual.getHeight() * 0.5f + 3.0f, 7.0f);
+    const auto centre = visual.getCentre();
+    return {centre.x - halfWidth, centre.y - halfHeight, halfWidth * 2.0f,
+            halfHeight * 2.0f};
+}
+
+juce::Rectangle<float> PianoRollComponent::getFadeNodeHitBounds(
+    const Note &note, bool fadeIn) const
+{
+    return getFadeNodeHitBoundsFor(
+        note, fadeIn, fadeIn ? note.getFadeInFrames() : note.getFadeOutFrames(),
+        fadeIn ? note.getFadeInCurve() : note.getFadeOutCurve());
+}
+
+PianoRollComponent::FadeHit
+PianoRollComponent::findFadeHitAt(float worldX, float worldY)
+{
+    FadeHit hit;
+    if (project == nullptr || currentEditorTool != EditorTool::Fade)
+        return hit;
 
     Note *note = findNoteAt(worldX, worldY);
     if (note == nullptr || note->isRest() || note->isDeleted())
+        return hit;
+
+    // The node of each existing fade wins over the border underneath it. If
+    // both nodes overlap on a very short note, the nearest centre wins so each
+    // one stays draggable.
+    float bestNodeDistance = std::numeric_limits<float>::max();
+    for (bool fadeIn : {true, false})
+    {
+        const int frames = fadeIn ? note->getFadeInFrames()
+                                  : note->getFadeOutFrames();
+        if (frames <= 0)
+            continue;
+        const float curve = fadeIn ? note->getFadeInCurve()
+                                   : note->getFadeOutCurve();
+        const auto nodeHit =
+            getFadeNodeHitBoundsFor(*note, fadeIn, frames, curve);
+        if (!nodeHit.contains(worldX, worldY))
+            continue;
+        const float distance = nodeHit.getCentre().getDistanceSquaredFrom(
+            juce::Point<float>(worldX, worldY));
+        if (distance < bestNodeDistance)
+        {
+            bestNodeDistance = distance;
+            hit.note = note;
+            hit.fadeIn = fadeIn;
+            hit.onNode = true;
+        }
+    }
+    if (hit.note != nullptr)
+        return hit;
+
+    for (bool fadeIn : {true, false})
+    {
+        if (getFadeHandleBounds(*note, fadeIn)
+                .expanded(0.5f)
+                .contains(worldX, worldY))
+        {
+            hit.note = note;
+            hit.fadeIn = fadeIn;
+            hit.onNode = false;
+            return hit;
+        }
+    }
+
+    return hit;
+}
+
+bool PianoRollComponent::beginFadeGestureAt(float worldX, float worldY)
+{
+    if (project == nullptr || currentEditorTool != EditorTool::Fade)
         return false;
 
-    const auto handle = getFadeHandleBounds(*note, fadeIn);
-    if (!handle.expanded(0.5f).contains(worldX, worldY))
+    const FadeHit hit = findFadeHitAt(worldX, worldY);
+    if (!hit.isValid())
         return false;
+
+    Note *note = hit.note;
+    const bool fadeIn = hit.fadeIn;
 
     // The clicked note becomes the selection, like every other tool.
     auto selected = getSelectedNotes();
@@ -71,7 +223,10 @@ bool PianoRollComponent::beginFadeGestureAt(float worldX, float worldY)
         updatePitchToolHandlesFromSelection();
     }
 
-    fadeGesture = fadeIn ? FadeGesture::In : FadeGesture::Out;
+    // Lock the note and the side for the whole drag.
+    fadeGesture = hit.onNode ? (fadeIn ? FadeGesture::CurveIn
+                                       : FadeGesture::CurveOut)
+                             : (fadeIn ? FadeGesture::In : FadeGesture::Out);
     fadeGestureNote = note;
     fadeGestureStartX = worldX;
     fadeGestureStartY = worldY;
@@ -82,7 +237,7 @@ bool PianoRollComponent::beginFadeGestureAt(float worldX, float worldY)
     fadeGesturePreviewFrames = fadeGestureBaseFrames;
     fadeGesturePreviewCurve = fadeGestureBaseCurve;
 
-    setMouseCursor(canvasCursorForCurrentTool());
+    setMouseCursor(fadeIn ? fadeInMouseCursor : fadeOutMouseCursor);
     repaint();
     return true;
 }
@@ -92,16 +247,27 @@ void PianoRollComponent::updateFadeGestureAt(float worldX, float worldY)
     if (fadeGesture == FadeGesture::None || fadeGestureNote == nullptr)
         return;
 
-    const float inwardPixels =
-        (worldX - fadeGestureStartX) *
-        (fadeGesture == FadeGesture::In ? 1.0f : -1.0f);
-    const float rawFrames =
-        static_cast<float>(fadeGestureBaseFrames) + inwardPixels * kFramesPerMs;
+    const bool curveOnly =
+        fadeGesture == FadeGesture::CurveIn ||
+        fadeGesture == FadeGesture::CurveOut;
+    const bool fadeIn =
+        fadeGesture == FadeGesture::In || fadeGesture == FadeGesture::CurveIn;
 
-    int frames = 0;
-    if (rawFrames > 0.0f)
-        frames = juce::jmax(1, juce::roundToInt(rawFrames));
-    frames = juce::jlimit(0, fadeGestureNote->getMaxFadeFrames(), frames);
+    int frames = fadeGestureBaseFrames;
+    if (!curveOnly)
+    {
+        const float inwardPixels =
+            (worldX - fadeGestureStartX) * (fadeIn ? 1.0f : -1.0f);
+        const float rawFrames =
+            static_cast<float>(fadeGestureBaseFrames) +
+            inwardPixels * kFramesPerMs;
+
+        frames = 0;
+        if (rawFrames > 0.0f)
+            frames = juce::jmax(1, juce::roundToInt(rawFrames));
+        frames =
+            juce::jlimit(0, fadeGestureNote->getMaxFadeFrames(), frames);
+    }
 
     const float curve = juce::jlimit(
         -1.0f, 1.0f,
@@ -130,9 +296,12 @@ void PianoRollComponent::endFadeGesture()
         return;
     }
 
+    const bool fadeIn =
+        which == FadeGesture::In || which == FadeGesture::CurveIn;
+
     FadeAction::Values before = FadeAction::Values::capture(*note);
     FadeAction::Values after = before;
-    if (which == FadeGesture::In)
+    if (fadeIn)
     {
         after.inFrames = fadeGesturePreviewFrames;
         after.inCurve = fadeGesturePreviewCurve;
@@ -149,7 +318,7 @@ void PianoRollComponent::endFadeGesture()
         entries.push_back({note, before, after});
         auto action = std::make_unique<FadeAction>(
             *project, std::move(entries),
-            which == FadeGesture::In ? "Fade In" : "Fade Out");
+            fadeIn ? "Fade In" : "Fade Out");
         applyRestoreAction(std::move(action));
     }
 

@@ -2257,7 +2257,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
               gainRegions, startSample, samplesToWrite,
               audioData.waveform.getNumSamples(), hopSize);
 
-          // 0.3.13: per-note gain fades, multiplied after volume/mute so both
+          // 0.3.12: per-note gain fades, multiplied after volume/mute so both
           // amplitude edits compose. Notes without fades keep gain 1.
           std::vector<NoteFadeEnvelope::Region> fadeRegions;
           for (const auto& note : capturedProject->getNotes())

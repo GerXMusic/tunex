@@ -314,12 +314,12 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
     }
   }
 
-  // 0.3.13: Fade in / Fade out start only on their lateral border. Any other
-  // press on the canvas is swallowed so it cannot become a pitch drag. This
-  // runs after region routing, so clicking another item still activates it.
+  // 0.3.12: the same Fade tool edits both sides. Only its border/node hit
+  // starts a gesture; any other press on a note is swallowed so it cannot
+  // become a pitch drag. This runs after region routing, so clicking another
+  // item still activates it.
   if (isCanvasPoint(e) && e.mods.isLeftButtonDown() &&
-      (currentEditorTool == EditorTool::FadeIn ||
-       currentEditorTool == EditorTool::FadeOut))
+      currentEditorTool == EditorTool::Fade)
   {
     if (beginFadeGestureAt(adjustedX, adjustedY))
       return;

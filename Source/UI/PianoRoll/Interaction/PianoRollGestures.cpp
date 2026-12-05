@@ -461,14 +461,24 @@ juce::MouseCursor PianoRollComponent::canvasCursorForCurrentTool() const
   case EditorTool::PitchModulation:
   case EditorTool::PitchTilt:
   case EditorTool::Amplitude:
-  case EditorTool::FadeIn:
-  case EditorTool::FadeOut:
+  case EditorTool::Fade:
     return outlinedMouseCursors[static_cast<size_t>(index)];
   case EditorTool::Zoom:
     return zoomMouseCursor; // the white lupa, same as the Ctrl cursor
   default:
     return toolMouseCursors[static_cast<size_t>(index)];
   }
+}
+
+juce::MouseCursor PianoRollComponent::canvasCursorForFadeAt(float worldX,
+                                                            float worldY)
+{
+  // 0.3.12: the same hit test that starts the click decides the pointer: the
+  // left border/node shows Fade in, the right one shows Fade out.
+  const FadeHit hit = findFadeHitAt(worldX, worldY);
+  if (hit.isValid())
+    return hit.fadeIn ? fadeInMouseCursor : fadeOutMouseCursor;
+  return canvasCursorForCurrentTool();
 }
 
 bool PianoRollComponent::pointerTimingStretchHoverAt(float worldX,
@@ -503,8 +513,7 @@ void PianoRollComponent::updateMouseCursorForEditMode()
   }
   if (currentEditorTool == EditorTool::Formant ||
       currentEditorTool == EditorTool::Amplitude ||
-      currentEditorTool == EditorTool::FadeIn ||
-      currentEditorTool == EditorTool::FadeOut ||
+      currentEditorTool == EditorTool::Fade ||
       currentEditorTool == EditorTool::PitchModulation ||
       currentEditorTool == EditorTool::PitchTilt)
   {

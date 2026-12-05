@@ -446,6 +446,8 @@ void PianoRollComponent::mouseMove(const juce::MouseEvent &e)
       else
         setMouseCursor(juce::MouseCursor::NormalCursor);
     }
+    else if (currentEditorTool == EditorTool::Fade)
+      setMouseCursor(canvasCursorForFadeAt(adjustedX, adjustedY));
     else
       setMouseCursor(canvasCursorForCurrentTool());
   }

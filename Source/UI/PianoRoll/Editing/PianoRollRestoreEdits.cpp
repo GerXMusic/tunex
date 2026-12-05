@@ -180,7 +180,7 @@ void PianoRollComponent::resetNoteEdits(Note &note, NoteRestoreMode mode)
   const auto targets = getResetTargetNotes(note);
   if (mode == NoteRestoreMode::Amplitude)
   {
-    // 0.3.13: a fade is amplitude too. With fades present the reset must
+    // 0.3.12: a fade is amplitude too. With fades present the reset must
     // re-synthesize the note (the envelope lives in the audio), so it goes
     // through NoteEditState instead of the direct gain multiply.
     const bool hasFades =

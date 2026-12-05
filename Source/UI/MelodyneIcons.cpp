@@ -481,7 +481,7 @@ void drawGuiIcon(juce::Graphics& g, GuiIcon icon, juce::Rectangle<float> bounds,
     }
     case GuiIcon::FadeInTool:
     {
-        // 0.3.13: a ramp that rises (fade in). The baseline and the two end
+        // 0.3.12: a ramp that rises (fade in). The baseline and the two end
         // posts make the direction readable even at cursor size.
         g.drawLine({ at(0.18f, 0.82f), at(0.82f, 0.82f) },
                    strokeWidth * 0.9f);
@@ -497,7 +497,7 @@ void drawGuiIcon(juce::Graphics& g, GuiIcon icon, juce::Rectangle<float> bounds,
     }
     case GuiIcon::FadeOutTool:
     {
-        // 0.3.13: the same ramp falling (fade out).
+        // 0.3.12: the same ramp falling (fade out).
         g.drawLine({ at(0.18f, 0.82f), at(0.82f, 0.82f) },
                    strokeWidth * 0.9f);
         g.drawLine({ at(0.18f, 0.82f), at(0.18f, 0.18f) }, strokeWidth);

@@ -103,10 +103,11 @@ void catalogOrderAndVariants() {
   CHECK(groups[2].submenu[0] == EditorTool::CurveNodes);
   CHECK(groups[2].submenu[1] == EditorTool::Pencil);
   CHECK(groups[3].submenuCount == 0);
-  CHECK(groups[4].submenuCount == 3);
+  // 0.3.12: one Fade tool edits both sides. The Amplitude group keeps its own
+  // tool first and lists Fade as the only variant.
+  CHECK(groups[4].submenuCount == 2);
   CHECK(groups[4].submenu[0] == EditorTool::Amplitude);
-  CHECK(groups[4].submenu[1] == EditorTool::FadeIn);
-  CHECK(groups[4].submenu[2] == EditorTool::FadeOut);
+  CHECK(groups[4].submenu[1] == EditorTool::Fade);
   CHECK(groups[5].submenuCount == 3);
   CHECK(groups[5].submenu[0] == EditorTool::Timing);
   CHECK(groups[5].submenu[1] == EditorTool::Separation);
@@ -120,18 +121,15 @@ void catalogOrderAndVariants() {
   CHECK(groupToolOf(EditorTool::Pencil) == EditorTool::CurveNodes);
   CHECK(groupToolOf(EditorTool::Separation) == EditorTool::Timing);
   CHECK(groupToolOf(EditorTool::SeparationWithSpace) == EditorTool::Timing);
-  CHECK(groupToolOf(EditorTool::FadeIn) == EditorTool::Amplitude);
-  CHECK(groupToolOf(EditorTool::FadeOut) == EditorTool::Amplitude);
+  CHECK(groupToolOf(EditorTool::Fade) == EditorTool::Amplitude);
   CHECK(toolGroupIndexOf(EditorTool::PitchTilt) == 1);
   CHECK(toolGroupIndexOf(EditorTool::SeparationWithSpace) == 5);
-  CHECK(toolGroupIndexOf(EditorTool::FadeIn) == 4);
-  CHECK(toolGroupIndexOf(EditorTool::FadeOut) == 4);
+  CHECK(toolGroupIndexOf(EditorTool::Fade) == 4);
 
-  // Solo Formante y Amplitud son de Avanzado.
+  // Solo Formante, Amplitud y Fade son de Avanzado.
   CHECK(isAdvancedOnlyTool(EditorTool::Formant));
   CHECK(isAdvancedOnlyTool(EditorTool::Amplitude));
-  CHECK(isAdvancedOnlyTool(EditorTool::FadeIn));
-  CHECK(isAdvancedOnlyTool(EditorTool::FadeOut));
+  CHECK(isAdvancedOnlyTool(EditorTool::Fade));
   for (auto tool : {EditorTool::Main, EditorTool::Pan, EditorTool::Zoom,
                     EditorTool::Pitch, EditorTool::CurveNodes,
                     EditorTool::Timing, EditorTool::Separation})
@@ -150,8 +148,7 @@ void catalogOrderAndVariants() {
   CHECK(isToolAvailable(EditorTool::Amplitude));
   CHECK(isToolAvailable(EditorTool::PitchModulation));
   CHECK(isToolAvailable(EditorTool::PitchTilt));
-  CHECK(isToolAvailable(EditorTool::FadeIn));
-  CHECK(isToolAvailable(EditorTool::FadeOut));
+  CHECK(isToolAvailable(EditorTool::Fade));
   CHECK(!isToolAvailable(EditorTool::Pencil));
   CHECK(isToolAvailable(EditorTool::SeparationWithSpace));
 
@@ -161,8 +158,7 @@ void catalogOrderAndVariants() {
   CHECK(editModeForTool(EditorTool::Timing) == EditMode::Timing);
   CHECK(editModeForTool(EditorTool::Pan) == EditMode::Select);
   CHECK(editModeForTool(EditorTool::Zoom) == EditMode::Select);
-  CHECK(editModeForTool(EditorTool::FadeIn) == EditMode::Select);
-  CHECK(editModeForTool(EditorTool::FadeOut) == EditMode::Select);
+  CHECK(editModeForTool(EditorTool::Fade) == EditMode::Select);
 
   // El despacho acepta TODO el enum, no el tramo 20..25.
   for (int i = 0; i < kEditorToolCount; ++i)
@@ -349,23 +345,21 @@ void topBarSubmenuAndExactDispatch() {
   CHECK(bar.getActiveTool() == EditorTool::Formant);
   CHECK(bar.clickToolGroup(4));
   CHECK(bar.getActiveTool() == EditorTool::Amplitude);
-  // 0.3.13: Amplitude now owns Fade in / Fade out. The icon shows the active
-  // sub-tool and the column lists the other two without repeating it.
+  // 0.3.12: the Amplitude group lists one Fade tool, not the old pair. The
+  // icon shows the active sub-tool and the column lists the other one.
   CHECK(bar.hoverToolGroup(4));
-  CHECK(bar.getSubmenuToolCount() == 2);
-  CHECK(bar.getSubmenuToolAt(0) == EditorTool::FadeIn);
-  CHECK(bar.getSubmenuToolAt(1) == EditorTool::FadeOut);
+  CHECK(bar.getSubmenuToolCount() == 1);
+  CHECK(bar.getSubmenuToolAt(0) == EditorTool::Fade);
   CHECK(bar.clickSubmenu(0));
-  CHECK(picked == EditorTool::FadeIn);
-  CHECK(bar.getActiveTool() == EditorTool::FadeIn);
+  CHECK(picked == EditorTool::Fade);
+  CHECK(bar.getActiveTool() == EditorTool::Fade);
   CHECK(bar.isToolGroupActive(4));
-  CHECK(bar.getDisplayedToolForGroup(4) == EditorTool::FadeIn);
-  CHECK(bar.getSubmenuToolCount() == 2);
+  CHECK(bar.getDisplayedToolForGroup(4) == EditorTool::Fade);
+  CHECK(bar.getSubmenuToolCount() == 1);
   CHECK(bar.getSubmenuToolAt(0) == EditorTool::Amplitude);
-  CHECK(bar.getSubmenuToolAt(1) == EditorTool::FadeOut);
-  CHECK(bar.clickSubmenu(1));
-  CHECK(picked == EditorTool::FadeOut);
-  CHECK(bar.getDisplayedToolForGroup(4) == EditorTool::FadeOut);
+  CHECK(bar.clickSubmenu(0));
+  CHECK(picked == EditorTool::Amplitude);
+  CHECK(bar.getDisplayedToolForGroup(4) == EditorTool::Amplitude);
 
   std::printf("barra: submenu vertical bajo el icono, clic exacto, F1-F6 y "
               "Basico/Avanzado\n");
@@ -514,15 +508,14 @@ void floatingCardDispatch() {
     CHECK(*choice == kEditorToolChoiceBase +
                           static_cast<int>(EditorTool::PitchTilt));
 
-    // 0.3.13: the Amplitude group exposes both gain fades in the card too.
+    // 0.3.12: the Amplitude group exposes the single Fade tool in the card.
     CHECK(content.hoverGroupIconAt(4));
     CHECK(content.getOpenFlyoutGroup() == 4);
-    CHECK(content.getFlyoutCountForTest() == 2);
-    CHECK(content.getFlyoutToolAt(0) == EditorTool::FadeIn);
-    CHECK(content.getFlyoutToolAt(1) == EditorTool::FadeOut);
+    CHECK(content.getFlyoutCountForTest() == 1);
+    CHECK(content.getFlyoutToolAt(0) == EditorTool::Fade);
     *choice = 0;
     CHECK(content.clickFlyoutAt(0));
-    CHECK(*choice == kEditorToolChoiceBase + static_cast<int>(EditorTool::FadeIn));
+    CHECK(*choice == kEditorToolChoiceBase + static_cast<int>(EditorTool::Fade));
 
     // Curva de nodos esta en el icono: la columna solo muestra el Lapiz,
     // visible pero deshabilitado.
@@ -630,15 +623,14 @@ void floatingPillMatchesTopBar() {
   CHECK(pill.getSubmenuCount() == 2); // Separacion y Separacion con espacio
   CHECK(!pill.hoverSlotForTest(4));
 
-  // 0.3.13: Amplitud abre Fade in / Fade out en la pildora (Avanzado).
+  // 0.3.12: Amplitud abre la unica herramienta Fade en la pildora (Avanzado).
   pill.setEditorMode(EditorUiMode::Advanced);
   pill.showAt({700, 500}, host);
   CHECK(pill.hoverSlotForTest(4));
-  CHECK(pill.getSubmenuCount() == 2);
-  CHECK(pill.getSubmenuToolAt(0) == EditorTool::FadeIn);
-  CHECK(pill.getSubmenuToolAt(1) == EditorTool::FadeOut);
-  CHECK(pill.clickSubmenuForTest(1));
-  CHECK(picked == EditorTool::FadeOut);
+  CHECK(pill.getSubmenuCount() == 1);
+  CHECK(pill.getSubmenuToolAt(0) == EditorTool::Fade);
+  CHECK(pill.clickSubmenuForTest(0));
+  CHECK(picked == EditorTool::Fade);
   CHECK(!pill.isOpen());
 
   std::printf("flotante: mismo catalogo, icono activo y columna sin duplicar\n");

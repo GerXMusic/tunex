@@ -180,7 +180,7 @@ void PianoRollComponent::paint(juce::Graphics &g)
       currentHandler_->draw(g);
     if (!bypassView)
       drawNotes(g, NoteRenderPass::Overlay);
-    // 0.3.13: gain envelopes over the notes that carry a fade, or over the
+    // 0.3.12: gain envelopes over the notes that carry a fade, or over the
     // note being dragged in the Fade in / Fade out tools.
     if (!bypassView)
       drawFadeEnvelopes(g);
@@ -528,8 +528,12 @@ void PianoRollComponent::drawFadeEnvelopes(juce::Graphics &g)
       continue;
 
     const bool live = isFadeGestureActive() && fadeGestureNote == &note;
-    const bool liveIn = live && fadeGesture == FadeGesture::In;
-    const bool liveOut = live && fadeGesture == FadeGesture::Out;
+    const bool liveIn =
+        live && (fadeGesture == FadeGesture::In ||
+                 fadeGesture == FadeGesture::CurveIn);
+    const bool liveOut =
+        live && (fadeGesture == FadeGesture::Out ||
+                 fadeGesture == FadeGesture::CurveOut);
     const int inFrames =
         liveIn ? fadeGesturePreviewFrames : note.getFadeInFrames();
     const int outFrames =
@@ -598,6 +602,32 @@ void PianoRollComponent::drawFadeEnvelopes(juce::Graphics &g)
 
     drawEdge(true, inFrames, inCurve);
     drawEdge(false, outFrames, outCurve);
+
+    // 0.3.12: one visible node at the midpoint of every existing fade. The
+    // diamond distinguishes it from the round grip at the note border; the
+    // hit rectangle used by the gesture is larger than this drawing.
+    const auto drawNode = [&](bool fadeIn, int frames, float curve) {
+      if (frames <= 0)
+        return;
+      const auto box = getFadeNodeBoundsFor(note, fadeIn, frames, curve);
+      if (box.getWidth() <= 0.0f || box.getHeight() <= 0.0f)
+        return;
+      juce::Path diamond;
+      diamond.startNewSubPath(box.getCentreX(), box.getY());
+      diamond.lineTo(box.getRight(), box.getCentreY());
+      diamond.lineTo(box.getCentreX(), box.getBottom());
+      diamond.lineTo(box.getX(), box.getCentreY());
+      diamond.closeSubPath();
+      g.setColour(juce::Colours::black.withAlpha(0.85f));
+      g.fillPath(diamond);
+      g.setColour(juce::Colours::white.withAlpha(note.isSelected() ? 1.0f
+                                                                  : 0.9f));
+      g.strokePath(diamond, juce::PathStrokeType(1.4f,
+                                                 juce::PathStrokeType::curved,
+                                                 juce::PathStrokeType::rounded));
+    };
+    drawNode(true, inFrames, inCurve);
+    drawNode(false, outFrames, outCurve);
 
     if (live && body.getHeight() >= 10.0f)
     {

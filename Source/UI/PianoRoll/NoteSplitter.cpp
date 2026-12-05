@@ -91,7 +91,7 @@ bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame,
     // Store original note data for undo
     Note originalNote = *note;
 
-    // 0.3.13: the outer fades survive a cut; the new inner edges do not.
+    // 0.3.12: the outer fades survive a cut; the new inner edges do not.
     const int parentFadeInFrames = note->getFadeInFrames();
     const int parentFadeOutFrames = note->getFadeOutFrames();
     const float parentFadeInCurve = note->getFadeInCurve();
@@ -327,7 +327,7 @@ bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame,
     note->setEndFrame(splitFrame);
     note->setSrcEndFrame(srcSplitFrame);
 
-    // 0.3.13: conservative fade policy. The left half keeps the fade-in at the
+    // 0.3.12: conservative fade policy. The left half keeps the fade-in at the
     // outer left border (clamped to its own half), the right half keeps the
     // fade-out at the outer right border. Both new inner edges start with no
     // fade, which is what the gesture would produce if the note had been cut
@@ -406,7 +406,7 @@ bool NoteSplitter::splitNoteWithSpace(Note* note, int holeStartFrame,
         gap.setGap(true);
         gap.setDeleted(true);
         gap.setRest(true);
-        // 0.3.13: a tombstone has no gain envelope of its own.
+        // 0.3.12: a tombstone has no gain envelope of its own.
         gap.setFadeInFrames(0);
         gap.setFadeOutFrames(0);
         gap.setFadeInCurve(0.0f);
@@ -588,7 +588,7 @@ bool NoteSplitter::mergeNotes(Note *first, Note *second)
     mergedNote.setEndFrame(secondNote.getEndFrame());
     mergedNote.setSrcEndFrame(secondNote.getSrcEndFrame());
 
-    // 0.3.13: keep the two OUTER fades and drop the interior ones (the first
+    // 0.3.12: keep the two OUTER fades and drop the interior ones (the first
     // note's fade-out and the second note's fade-in disappear with the seam).
     mergedNote.setFadeInFrames(firstNote.getFadeInFrames());
     mergedNote.setFadeInCurve(firstNote.getFadeInCurve());

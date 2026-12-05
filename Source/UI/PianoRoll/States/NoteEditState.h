@@ -22,7 +22,7 @@ struct NoteEditState
   // "restablecer" lo dejara fuera, la base quedaria desplazada.
   float renderCenterOffset;
   float volumeDb;
-  // 0.3.13: gain fades are part of the saved amplitude state.
+  // 0.3.12: gain fades are part of the saved amplitude state.
   int fadeInFrames;
   int fadeOutFrames;
   float fadeInCurve;

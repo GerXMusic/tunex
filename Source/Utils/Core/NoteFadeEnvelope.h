@@ -5,7 +5,7 @@
 #include <vector>
 
 /**
- * 0.3.13: per-note gain fades.
+ * 0.3.12: per-note gain fades.
  *
  * A fade covers the first `fadeInFrames` analysis frames of the note (or the
  * last `fadeOutFrames`), with `t` running 0 at the outer note edge to 1 at the
