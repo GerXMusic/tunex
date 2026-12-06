@@ -155,9 +155,9 @@ private:
   std::vector<int> activeEngineBlocks;
   std::optional<juce::Colour> sweepBorderColour;
 
-  // D-452: one global visual scale for every note of the project, never a
-  // per-note normalisation. Cached by the waveform pointer/size.
-  float cachedSourcePeak = 0.0f;
+  // D-452/D-453: one global visual scale for every note of the project, never
+  // a per-note normalisation. Cached by the waveform pointer/size.
+  float cachedSourceRmsPeak = 0.0f;
   const float *cachedSourcePointer = nullptr;
   int cachedSourceSamples = 0;
   float waveformVisualGain = 1.0f;

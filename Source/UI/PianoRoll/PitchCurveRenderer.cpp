@@ -9,6 +9,37 @@
 #include <algorithm>
 #include <cmath>
 
+namespace
+{
+// D-453: a real audio-energy gate for the F0 curve. The detector's per-frame
+// observation is too sparse (it broke the curve inside voiced notes); energy
+// cuts only where there is really no audio.
+inline bool frameHasEnergy(const AudioData &audio, int frame)
+{
+  const int total = audio.waveform.getNumSamples();
+  if (total <= 0 || audio.sampleRate <= 0.0)
+    return true;
+
+  const int center = static_cast<int>(
+      std::lround(framesToSeconds(static_cast<float>(frame)) *
+                  audio.sampleRate));
+  const int half = HOP_SIZE / 2;
+  const int first = std::max(0, center - half);
+  const int last = std::min(total, center + half);
+  if (last <= first)
+    return false;
+
+  const float *samples = audio.waveform.getReadPointer(0);
+  double sum = 0.0;
+  for (int i = first; i < last; ++i)
+  {
+    const double value = samples[i];
+    sum += value * value;
+  }
+  return std::sqrt(sum / static_cast<double>(last - first)) > 0.008;
+}
+} // namespace
+
 void PitchCurveRenderer::beginMacroPreview(const std::vector<Note*>& notes)
 {
   if (!project || !macroPreview.empty()) return;
@@ -305,10 +336,7 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
             audioData.voicedMask.empty() ||
             (i >= 0 && i < static_cast<int>(audioData.voicedMask.size()) &&
              audioData.voicedMask[static_cast<size_t>(i)]);
-        const bool observedFrame =
-            audioData.rawF0.empty() ||
-            (i >= 0 && i < static_cast<int>(audioData.rawF0.size()) &&
-             audioData.rawF0[static_cast<size_t>(i)] > 0.0f);
+        const bool audibleFrame = frameHasEnergy(audioData, i);
         float finalMidi = 0.0f;
         if (params.midiCurveOverride &&
             i < static_cast<int>(params.midiCurveOverride->size()))
@@ -332,7 +360,7 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
           finalMidi = baseMidi + deltaMidi + globalOffset + macroOffset(note, i, true);
         }
 
-        if (isFrameVisible(voicedFrame, observedFrame, finalMidi))
+        if (isFrameVisible(voicedFrame, audibleFrame, finalMidi))
         {
           // A jump of most of a semitone between consecutive frames is a
           // detector outlier, not vibrato. Break the line instead of painting

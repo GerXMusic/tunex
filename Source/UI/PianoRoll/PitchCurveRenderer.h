@@ -72,13 +72,13 @@ public:
            std::abs(finalMidi - previousMidi) > 0.75f;
   }
 
-  // D-450/D-452 (0.4.5/0.4.7): the main curve only exists where the source is
-  // voiced AND the detector actually had an observation. A silent or sibilant
-  // frame breaks the path, like the bypass curve. Empty masks mean "available"
-  // for compatibility with non-ARA projects.
-  static bool isFrameVisible(bool voiced, bool observed, float midi)
+  // D-450/D-453 (0.4.5/0.4.8): the main curve only exists where the source is
+  // voiced AND the frame has real audio energy. A silent or sibilant frame
+  // breaks the path, like the bypass curve. Empty masks mean "available" for
+  // compatibility with non-ARA projects.
+  static bool isFrameVisible(bool voiced, bool audible, float midi)
   {
-    return voiced && observed && midi > 0.0f;
+    return voiced && audible && midi > 0.0f;
   }
 
   void beginMacroPreview(const std::vector<Note*>& notes);

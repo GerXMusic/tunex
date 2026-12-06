@@ -138,17 +138,16 @@ int main()
     const std::string noteSource =
         readFile(std::string(PITCHNET_SOURCE_DIR) + "/UI/PianoRoll/NoteRenderer.cpp");
     CHECK(!noteSource.empty());
-    CHECK(noteSource.find("VisualWaveformPeaks::build") != std::string::npos);
+    CHECK(noteSource.find("VisualWaveformEnvelope::build") != std::string::npos);
     CHECK(noteSource.find("noteVolumeGain(note)") != std::string::npos);
-    CHECK(noteSource.find("sibilantLines") == std::string::npos);
-    CHECK(noteSource.find("SibilantLine") == std::string::npos);
+    CHECK(noteSource.find("sibilantLines") != std::string::npos);
+    CHECK(noteSource.find("classifyPoint") != std::string::npos);
     CHECK(noteSource.find("SilenceGate") == std::string::npos);
-    CHECK(noteSource.find("classifyPoint") == std::string::npos);
 
     const std::string curveSource =
         readFile(std::string(PITCHNET_SOURCE_DIR) +
                  "/UI/PianoRoll/PitchCurveRenderer.cpp");
-    CHECK(curveSource.find("observedFrame") != std::string::npos);
+    CHECK(curveSource.find("audibleFrame") != std::string::npos);
   }
 
   std::cout << "Note visual style tests passed\n";
