@@ -72,13 +72,13 @@ public:
            std::abs(finalMidi - previousMidi) > 0.75f;
   }
 
-  // D-450 (0.4.5): the main curve only exists where the source is voiced.
-  // A silent or sibilant (unvoiced) frame breaks the path, exactly like the
-  // bypass curve in PianoRollNotesPaint. An empty voicedMask means "voiced"
+  // D-450/D-452 (0.4.5/0.4.7): the main curve only exists where the source is
+  // voiced AND the detector actually had an observation. A silent or sibilant
+  // frame breaks the path, like the bypass curve. Empty masks mean "available"
   // for compatibility with non-ARA projects.
-  static bool isFrameVisible(bool voiced, float midi)
+  static bool isFrameVisible(bool voiced, bool observed, float midi)
   {
-    return voiced && midi > 0.0f;
+    return voiced && observed && midi > 0.0f;
   }
 
   void beginMacroPreview(const std::vector<Note*>& notes);

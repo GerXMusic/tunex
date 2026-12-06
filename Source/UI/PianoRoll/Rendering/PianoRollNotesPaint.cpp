@@ -84,6 +84,9 @@ void PianoRollComponent::drawNotes(juce::Graphics &g, NoteRenderPass pass)
   const RegionNoteStyle style =
       trackRegionNoteStyle(showDeltaPitch, showBasePitch);
   applyRegionNoteStyle(*noteRenderer, style);
+  noteRenderer->setWaveformVisualGain(waveformVisualGain);
+  if (previewNoteRenderer)
+    previewNoteRenderer->setWaveformVisualGain(waveformVisualGain);
   // Tarea 3: con el bypass, las notas se ven en gris y en su posicion y altura
   // de fuente (la melodia original, sin las modificaciones).
   noteRenderer->setGreyscale(bypassView);

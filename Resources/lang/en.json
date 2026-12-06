@@ -143,6 +143,7 @@
   "panel.use_daw_track_color": "Use DAW Track Color",
   "panel.time": "Time",
   "panel.ui_brightness": "UI Brightness",
+  "panel.waveform_height": "Waveform Height",
   "param.beat": "Beat",
   "param.beats": "Beats",
   "param.chromatic": "Chromatic",

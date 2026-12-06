@@ -34,6 +34,8 @@ public:
     void refreshLocalisedText();
 
     void setUiBrightness(double brightnessPercent);
+    // D-452: global visual height of every note waveform (100 = default).
+    void setWaveformHeight(double heightPercent);
     // R4 (D-317): persistToProject = false when a real host tempo map exists;
     // the values are then display/fallback only.
     void setHostTimelineState(double bpm, int numerator, int denominator,
@@ -86,6 +88,7 @@ public:
     std::function<void(TimelineGridDivision)> onTimelineGridDivisionChanged;
     std::function<void(bool)> onTimelineSnapCycleChanged;
     std::function<void(double)> onUiBrightnessChanged;
+    std::function<void(double)> onWaveformHeightChanged;
     std::function<void(SynthesisEngineType)> onSynthesisEngineChanged;
     std::function<void(int)> onRenderDeviceChanged;
 
@@ -177,6 +180,8 @@ private:
     CompactSelectionButton timelineGridButton { "1/4" };
     StyledToggleButton timelineSnapCycleToggle;
     MacroSlider brightnessSlider;
+    juce::Label waveformHeightLabel;
+    SliderBox waveformHeightSlider { "Waveform Height" };
 
     int selectedScaleRootNote = 0;
     ScaleMode selectedScaleMode = ScaleMode::Major;
@@ -191,6 +196,7 @@ private:
     TimelineGridDivision timelineGridDivision = TimelineGridDivision::Quarter;
     bool timelineSnapCycle = false;
     double uiBrightnessPercent = 100.0;
+    double waveformHeightPercent = 100.0;
     SynthesisEngineType synthesisEngine = defaultSynthesisEngineType();
     bool aiResynthesisAvailable = true;
 

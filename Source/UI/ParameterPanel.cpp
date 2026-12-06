@@ -47,7 +47,8 @@ constexpr int kPitchCardHeight =
     kInnerPadY + kSectionLabelHeight + kSectionLabelGap + kRadioRowHeight +
     (kRowGap + 1) + kControlRowHeight + (kRowGap + 1) + kControlRowHeight + kInnerPadY;
 constexpr int kBrightnessCardHeight =
-    kInnerPadY + kSectionLabelHeight + kSectionLabelGap + kBrightnessRowHeight + kInnerPadY;
+    kInnerPadY + kSectionLabelHeight + kSectionLabelGap + kBrightnessRowHeight +
+    kRowGap + kBrightnessRowHeight + kInnerPadY;
 constexpr int kLanguageCardHeight =
     kInnerPadY + kSectionLabelHeight + kSectionLabelGap + kLanguageRowHeight + kInnerPadY;
 
@@ -391,6 +392,39 @@ ParameterPanel::ParameterPanel()
     };
     addAndMakeVisible(brightnessSlider);
 
+    waveformHeightLabel.setColour(juce::Label::textColourId,
+                                  juce::Colour(0xFFE6E6E6u));
+    waveformHeightLabel.setFont(AppFont::getFont(14.0f));
+    addAndMakeVisible(waveformHeightLabel);
+
+    waveformHeightSlider.setRange(25.0, 400.0, 1.0);
+    waveformHeightSlider.setValue(waveformHeightPercent,
+                                  juce::dontSendNotification);
+    waveformHeightSlider.setNumDecimalPlacesToDisplay(0);
+    waveformHeightSlider.setTextValueSuffix(" %");
+    waveformHeightSlider.setHideSuffixWhileEditing(true);
+    waveformHeightSlider.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 54,
+                                         22);
+    waveformHeightSlider.setColour(juce::Slider::backgroundColourId,
+                                   juce::Colour(0xFF30302Eu));
+    waveformHeightSlider.setColour(juce::Slider::trackColourId,
+                                   juce::Colour(0xFF30302Eu));
+    waveformHeightSlider.setColour(juce::Slider::textBoxBackgroundColourId,
+                                   juce::Colours::transparentBlack);
+    waveformHeightSlider.setColour(juce::Slider::textBoxOutlineColourId,
+                                   juce::Colours::transparentBlack);
+    waveformHeightSlider.setColour(juce::Slider::textBoxTextColourId,
+                                   juce::Colour(0xFFE6E6E6u));
+    waveformHeightSlider.onValueChange = [this]()
+    {
+        if (isUpdating)
+            return;
+        waveformHeightPercent = waveformHeightSlider.getValue();
+        if (onWaveformHeightChanged)
+            onWaveformHeightChanged(waveformHeightPercent);
+    };
+    addAndMakeVisible(waveformHeightSlider);
+
     timelineBeatButton.setButtonText(getTimelineBeatLabel(timelineBeatNumerator, timelineBeatDenominator));
     timelineGridButton.setButtonText(getTimelineGridLabel(timelineGridDivision));
     dragSnapModeButton.setButtonText(getDragSnapModeLabel(dragSnapMode));
@@ -676,6 +710,10 @@ void ParameterPanel::resized()
     brightnessSectionLabel.setBounds(bounds.removeFromTop(kSectionLabelHeight));
     bounds.removeFromTop(kSectionLabelGap);
     brightnessSlider.setBounds(bounds.removeFromTop(kBrightnessRowHeight));
+    bounds.removeFromTop(kRowGap);
+    auto waveformRow = bounds.removeFromTop(kBrightnessRowHeight);
+    waveformHeightLabel.setBounds(waveformRow.removeFromLeft(92));
+    waveformHeightSlider.setBounds(waveformRow);
 
     const int brightnessCardBottom = bounds.getY() + innerPadY;
     brightnessCardBounds = juce::Rectangle<int>(
@@ -840,6 +878,8 @@ void ParameterPanel::refreshLocalisedText()
     synthesisSectionLabel.setText(TR("panel.rendering"), juce::dontSendNotification);
     brightnessSectionLabel.setText(TR("panel.ui_brightness"),
                                    juce::dontSendNotification);
+    waveformHeightLabel.setText(TR("panel.waveform_height"),
+                                juce::dontSendNotification);
 
     chromaticToggle.setButtonText(TR("param.chromatic"));
     scaleToggle.setButtonText(TR("param.scale"));
@@ -967,6 +1007,13 @@ void ParameterPanel::setUiBrightness(double brightnessPercent)
 {
     uiBrightnessPercent = juce::jlimit(75.0, 200.0, brightnessPercent);
     brightnessSlider.setValue(uiBrightnessPercent, juce::dontSendNotification);
+}
+
+void ParameterPanel::setWaveformHeight(double heightPercent)
+{
+    waveformHeightPercent = juce::jlimit(25.0, 400.0, heightPercent);
+    waveformHeightSlider.setValue(waveformHeightPercent,
+                                  juce::dontSendNotification);
 }
 
 void ParameterPanel::setHostTimelineState(double bpm, int numerator, int denominator,

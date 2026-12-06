@@ -138,6 +138,7 @@
   "panel.use_daw_track_color": "Usar color de pista del DAW",
   "panel.time": "Tiempo",
   "panel.ui_brightness": "Brillo de la interfaz",
+  "panel.waveform_height": "Altura de onda",
   "param.beat": "Compás",
   "param.beats": "Compases",
   "param.chromatic": "Cromático",

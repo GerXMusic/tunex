@@ -1,11 +1,6 @@
-// D-450 (0.4.5): the note drawing obeys the source span and the voiced mask.
-//
-// Two layers are checked here:
-//  - the real NoteRenderer paints a sibilant run as vertical lines (not as the
-//    normal vowel envelope), on a synthetic note with a half voiced / half
-//    unvoiced (high-ZCR) waveform;
-//  - PitchCurveRenderer::isFrameVisible cuts the main curve on unvoiced frames,
-//    like the bypass curve, and the wiring in both sources is present.
+// D-452 (0.4.7): the note body is the real sample waveform, not an invented
+// envelope. The checks here measure what the user saw: amplitude edits must
+// change the height, silence must stay flat and F0 needs voice + observation.
 #include "../Source/Models/Project.h"
 #include "../Source/UI/PianoRoll/CoordinateMapper.h"
 #include "../Source/UI/PianoRoll/NoteRenderer.h"
@@ -16,13 +11,14 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
-#include <random>
 #include <sstream>
 #include <string>
-#include <vector>
 
 namespace
 {
+constexpr int kFrames = 86; // ~1 s
+constexpr int kSamples = kFrames * HOP_SIZE;
+
 std::string readFile(const std::string &path)
 {
   std::ifstream file(path);
@@ -31,42 +27,71 @@ std::string readFile(const std::string &path)
   return out.str();
 }
 
-constexpr int kFrames = 86; // 86 * 512 / 44100 ~= 1 s
-constexpr int kSamples = kFrames * HOP_SIZE;
-
-Project makeSibilantProject()
+Project makeProject(float amplitude, bool silentSecondHalf)
 {
   Project project;
   auto &audio = project.getAudioData();
   audio.sampleRate = SAMPLE_RATE;
   audio.waveform.setSize(1, kSamples);
   float *samples = audio.waveform.getWritePointer(0);
-
   const int half = kSamples / 2;
-  for (int i = 0; i < half; ++i)
-    samples[i] = 0.3f * static_cast<float>(
-                            std::sin(2.0 * 3.14159265358979323846 * 220.0 *
-                                     static_cast<double>(i) / SAMPLE_RATE));
-
-  std::mt19937 generator(451);
-  std::uniform_real_distribution<float> noise(-1.0f, 1.0f);
-  for (int i = half; i < kSamples; ++i)
+  for (int i = 0; i < kSamples; ++i)
   {
-    // D-451: the noise grows across the sibilant, so the drawing must follow
-    // that shape (a fixed rectangle would hide the slope).
-    const float position =
-        static_cast<float>(i - half) / static_cast<float>(kSamples - half);
-    const float amplitude = 0.05f + 0.25f * position;
-    samples[i] = amplitude * noise(generator);
+    if (silentSecondHalf && i >= half)
+      samples[i] = 0.0f;
+    else
+      samples[i] = amplitude * static_cast<float>(
+                                     std::sin(2.0 * 3.14159265358979323846 * 220.0 *
+                                              static_cast<double>(i) / SAMPLE_RATE));
   }
 
   audio.f0.assign(kFrames, 220.0f);
-  audio.voicedMask.assign(kFrames, false);
-  for (int frame = 0; frame < kFrames / 2; ++frame)
-    audio.voicedMask[static_cast<size_t>(frame)] = true;
-
+  audio.rawF0.assign(kFrames, 220.0f);
+  audio.voicedMask.assign(kFrames, true);
   project.addNote(Note(0, kFrames, 60.0f));
   return project;
+}
+
+struct Canvas : juce::Component
+{
+  NoteRenderer *renderer = nullptr;
+  void paint(juce::Graphics &g) override
+  {
+    g.fillAll(juce::Colours::black);
+    if (renderer != nullptr)
+      renderer->draw(g, NoteRenderer::Pass::Body, false, getWidth());
+  }
+};
+
+juce::Image render(Project &project)
+{
+  CoordinateMapper mapper;
+  mapper.setPixelsPerSecond(300.0f);
+  mapper.setPixelsPerSemitone(16.0f);
+  mapper.setScrollX(0.0);
+
+  NoteRenderer renderer;
+  renderer.setCoordinateMapper(&mapper);
+  renderer.setProject(&project);
+  renderer.setNoteColours(juce::Colours::white, juce::Colours::white);
+  renderer.setSelectionDecoration(false);
+
+  Canvas canvas;
+  canvas.renderer = &renderer;
+  canvas.setSize(340, 500);
+  return canvas.createComponentSnapshot(canvas.getLocalBounds(), true, 1.0f);
+}
+
+constexpr int kNoteY = (89 - 60) * 16; // MAX_MIDI_NOTE - midi 60
+constexpr int kCentreRow = kNoteY + 8;
+
+int topNonBlack(const juce::Image &image, int centreX)
+{
+  for (int y = 455; y <= 490; ++y)
+    for (int x = centreX - 3; x <= centreX + 3; ++x)
+      if (image.getPixelAt(x, y).getBrightness() > 0.3f)
+        return y;
+  return 999;
 }
 } // namespace
 
@@ -74,106 +99,56 @@ int main()
 {
   juce::ScopedJuceInitialiser_GUI juceInitialiser;
 
-  // --- PitchCurveRenderer: no F0 on unvoiced/silent frames ----------------
-  CHECK(PitchCurveRenderer::isFrameVisible(true, 60.0f));
-  CHECK(!PitchCurveRenderer::isFrameVisible(false, 60.0f));
-  CHECK(!PitchCurveRenderer::isFrameVisible(true, 0.0f));
-  CHECK(!PitchCurveRenderer::isFrameVisible(false, 0.0f));
+  // --- F0 needs both voice and a real detector observation ----------------
+  CHECK(PitchCurveRenderer::isFrameVisible(true, true, 60.0f));
+  CHECK(!PitchCurveRenderer::isFrameVisible(true, false, 60.0f));
+  CHECK(!PitchCurveRenderer::isFrameVisible(false, true, 60.0f));
+  CHECK(!PitchCurveRenderer::isFrameVisible(true, true, 0.0f));
 
-  // --- Wiring: source span and mask checks exist in the real sources ------
+  // --- Amplitude edits change the drawn height -----------------------------
+  {
+    auto project = makeProject(0.3f, false);
+    auto image = render(project);
+    const int loudTop = topNonBlack(image, 100);
+
+    project.getNotes()[0].setVolumeDb(-12.0f);
+    image = render(project);
+    const int quietTop = topNonBlack(image, 100);
+
+    CHECK(loudTop < 999);
+    CHECK(quietTop < 999);
+    CHECK(quietTop >= loudTop + 2); // -12 dB is visibly lower, not normalised
+  }
+
+  // --- Silence is a flat line, not a blob ---------------------------------
+  {
+    auto project = makeProject(0.3f, true);
+    const auto image = render(project);
+    const int loudTop = topNonBlack(image, 50);
+    const int silentTop = topNonBlack(image, 250);
+    CHECK(loudTop < 999);
+    // A zero-height path may not paint a line at all (pure silence) or leave a
+    // one-pixel centre line. Both are honest; a blob is not.
+    CHECK(silentTop == 999 || silentTop >= loudTop + 2);
+    CHECK(silentTop == 999 || std::abs(silentTop - kCentreRow) <= 1);
+  }
+
+  // --- The old invented envelope / sibilant style is gone ------------------
   {
     const std::string noteSource =
         readFile(std::string(PITCHNET_SOURCE_DIR) + "/UI/PianoRoll/NoteRenderer.cpp");
     CHECK(!noteSource.empty());
-    CHECK(noteSource.find("note.getSrcStartFrame()") != std::string::npos);
-    CHECK(noteSource.find("classifyPoint(") != std::string::npos);
-    CHECK(noteSource.find("sibilantLines") != std::string::npos);
-    CHECK(noteSource.find("kSilenceTaperPoints") != std::string::npos);
-    const auto sampleWindow =
-        noteSource.find("const float sampleStartFrame");
-    CHECK(sampleWindow != std::string::npos);
-    CHECK(noteSource.substr(sampleWindow, 240).find("getSrcStartFrame()") !=
-          std::string::npos);
+    CHECK(noteSource.find("VisualWaveformPeaks::build") != std::string::npos);
+    CHECK(noteSource.find("noteVolumeGain(note)") != std::string::npos);
+    CHECK(noteSource.find("sibilantLines") == std::string::npos);
+    CHECK(noteSource.find("SibilantLine") == std::string::npos);
+    CHECK(noteSource.find("SilenceGate") == std::string::npos);
+    CHECK(noteSource.find("classifyPoint") == std::string::npos);
 
     const std::string curveSource =
         readFile(std::string(PITCHNET_SOURCE_DIR) +
                  "/UI/PianoRoll/PitchCurveRenderer.cpp");
-    CHECK(curveSource.find("isFrameVisible(voicedFrame, finalMidi)") !=
-          std::string::npos);
-    CHECK(curveSource.find("audioData.voicedMask") != std::string::npos);
-  }
-
-  // --- NoteRenderer: the sibilant half is drawn as vertical lines ---------
-  {
-    auto project = makeSibilantProject();
-    CoordinateMapper mapper;
-    mapper.setPixelsPerSecond(300.0f);
-    mapper.setPixelsPerSemitone(16.0f);
-    mapper.setScrollX(0.0);
-
-    NoteRenderer renderer;
-    renderer.setCoordinateMapper(&mapper);
-    renderer.setProject(&project);
-    renderer.setNoteColours(juce::Colours::white, juce::Colours::white);
-    renderer.setSelectionDecoration(false);
-
-    juce::Image image(juce::Image::ARGB, 340, 500, true);
-    struct Canvas : juce::Component
-    {
-      NoteRenderer *renderer = nullptr;
-      void paint(juce::Graphics &g) override
-      {
-        g.fillAll(juce::Colours::black);
-        if (renderer != nullptr)
-          renderer->draw(g, NoteRenderer::Pass::Body, false, getWidth());
-      }
-    } canvas;
-    canvas.renderer = &renderer;
-    canvas.setSize(340, 500);
-    image = canvas.createComponentSnapshot(canvas.getLocalBounds(), true, 1.0f);
-    const int noteY = static_cast<int>(MAX_MIDI_NOTE - 60) *
-                      static_cast<int>(mapper.getPixelsPerSemitone());
-    const int centreRow = noteY + 8;
-    auto darkPixels = [&](int firstX, int lastX)
-    {
-      int count = 0;
-      for (int x = firstX; x <= lastX; ++x)
-        if (image.getPixelAt(x, centreRow).getBrightness() < 0.75f)
-          ++count;
-      return count;
-    };
-    auto brightPixels = [&](int firstX, int lastX)
-    {
-      int count = 0;
-      for (int x = firstX; x <= lastX; ++x)
-        if (image.getPixelAt(x, centreRow).getBrightness() > 0.5f)
-          ++count;
-      return count;
-    };
-
-    const int voicedDark = darkPixels(10, 140);
-    const int sibilantDark = darkPixels(165, 290);
-    const int sibilantBright = brightPixels(165, 290);
-    CHECK(voicedDark <= 2);          // normal half: white envelope fill
-    CHECK(sibilantDark >= 20);       // gaps between the vertical strokes
-    CHECK(sibilantBright >= 20);     // the strokes themselves
-    CHECK(sibilantDark > voicedDark + 15);
-
-    // D-451: the sibilant strokes follow the noise envelope instead of a
-    // fixed rectangle. The synthetic noise grows from left to right, and the
-    // 7-px window covers a gap between strokes.
-    auto topNonBlack = [&](int centreX)
-    {
-      for (int y = 455; y <= 490; ++y)
-        for (int x = centreX - 3; x <= centreX + 3; ++x)
-          if (image.getPixelAt(x, y).getBrightness() > 0.3f)
-            return y;
-      return 999;
-    };
-    const int topEarly = topNonBlack(175);
-    const int topLate = topNonBlack(280);
-    CHECK(topEarly > topLate); // taller later => smaller y
-    CHECK(topLate < 999);
+    CHECK(curveSource.find("observedFrame") != std::string::npos);
   }
 
   std::cout << "Note visual style tests passed\n";

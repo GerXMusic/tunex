@@ -311,5 +311,9 @@ void MainComponent::constructInitialUiState() {
   parameterPanel.setPluginMode(isPluginMode());
   parameterPanel.setUiBrightness(settingsManager->getUiBrightnessPercent());
   applyUiBrightness(settingsManager->getUiBrightnessPercent());
+  parameterPanel.setWaveformHeight(
+      settingsManager->getWaveformHeightPercent());
+  pianoRoll.setWaveformVisualGain(
+      static_cast<float>(settingsManager->getWaveformHeightPercent() / 100.0));
 }
 

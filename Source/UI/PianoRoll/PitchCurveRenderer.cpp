@@ -305,6 +305,10 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
             audioData.voicedMask.empty() ||
             (i >= 0 && i < static_cast<int>(audioData.voicedMask.size()) &&
              audioData.voicedMask[static_cast<size_t>(i)]);
+        const bool observedFrame =
+            audioData.rawF0.empty() ||
+            (i >= 0 && i < static_cast<int>(audioData.rawF0.size()) &&
+             audioData.rawF0[static_cast<size_t>(i)] > 0.0f);
         float finalMidi = 0.0f;
         if (params.midiCurveOverride &&
             i < static_cast<int>(params.midiCurveOverride->size()))
@@ -328,7 +332,7 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
           finalMidi = baseMidi + deltaMidi + globalOffset + macroOffset(note, i, true);
         }
 
-        if (isFrameVisible(voicedFrame, finalMidi))
+        if (isFrameVisible(voicedFrame, observedFrame, finalMidi))
         {
           // A jump of most of a semitone between consecutive frames is a
           // detector outlier, not vibrato. Break the line instead of painting

@@ -13,124 +13,6 @@ struct GainRegion
   float gain;
 };
 
-// D-450 (0.4.5). Drawing-only rules for the note waveform: level gating and the
-// sibilant style. They are pure so the tests can measure them without a
-// Graphics context.
-struct SilenceGate
-{
-  float absoluteFloor = 0.0f; // envelope units (RMS * 1.75), <= 0 disables
-  float relativeFloor = 0.0f; // fraction of the note peak, <= 0 disables
-  int taperPoints = 0;        // short linear ramp at each silence edge
-  bool isActive() const
-  {
-    return absoluteFloor > 0.0f || relativeFloor > 0.0f;
-  }
-};
-
-constexpr float kSilenceAbsoluteFloor = 0.005f;
-constexpr float kSilenceRelativeFloor = 0.20f;
-// The gate must not end in a vertical wall: the last non-zero points before a
-// silent run (and the first ones after it) get a short linear ramp.
-constexpr int kSilenceTaperPoints = 6;
-constexpr float kSibilantZcrThreshold = 0.18f;
-
-enum class PointClass
-{
-  Normal,
-  Silent,
-  Sibilant
-};
-
-inline float peakOf(const std::vector<float> &values)
-{
-  if (values.empty())
-    return 0.0f;
-  return *std::max_element(values.begin(), values.end());
-}
-
-inline float silenceThreshold(float absoluteFloor, float relativeFloor,
-                              float peak)
-{
-  return std::max(absoluteFloor, relativeFloor * peak);
-}
-
-// Ramps the edges that touch a zeroed run, so the silence gate never leaves a
-// vertical wall. Purely a drawing aid: it multiplies the neighbouring points by
-// k/(taperPoints+1), approaching zero at the gap.
-inline void taperSilenceEdges(std::vector<float> &values, int taperPoints)
-{
-  if (taperPoints <= 0 || values.size() < 3)
-    return;
-
-  const int count = static_cast<int>(values.size());
-  int index = 0;
-  while (index < count)
-  {
-    if (values[static_cast<size_t>(index)] != 0.0f)
-    {
-      ++index;
-      continue;
-    }
-
-    const int zeroStart = index;
-    while (index < count && values[static_cast<size_t>(index)] == 0.0f)
-      ++index;
-    const int zeroEnd = index - 1;
-
-    for (int step = 1; step <= taperPoints; ++step)
-    {
-      const float factor = static_cast<float>(step) /
-                           static_cast<float>(taperPoints + 1);
-      const int before = zeroStart - step;
-      const int after = zeroEnd + step;
-      if (before >= 0 && values[static_cast<size_t>(before)] != 0.0f)
-        values[static_cast<size_t>(before)] *= factor;
-      if (after < count && values[static_cast<size_t>(after)] != 0.0f)
-        values[static_cast<size_t>(after)] *= factor;
-    }
-  }
-}
-
-// Zeroes every point below the gate. Applied before and after the attack/
-// release smoothing, and again after per-note normalisation, so a release tail
-// can never be lifted back over the floor.
-inline void applySilenceGate(std::vector<float> &values, float absoluteFloor,
-                             float relativeFloor, int taperPoints = 0)
-{
-  if (values.empty() || (absoluteFloor <= 0.0f && relativeFloor <= 0.0f))
-    return;
-
-  const float threshold =
-      silenceThreshold(absoluteFloor, relativeFloor, peakOf(values));
-  if (threshold <= 0.0f)
-    return;
-
-  for (auto &value : values)
-    if (value < threshold)
-      value = 0.0f;
-
-  taperSilenceEdges(values, taperPoints);
-}
-
-// A sibilant is unvoiced high-frequency noise: the detector did not find F0
-// and the window crosses zero often. It overrides the relative floor (an "s"
-// inside a loud note is quiet next to the vowel) but never the absolute one.
-// Everything else below the floor is silence for the drawing.
-inline PointClass classifyPoint(bool voiced, float zeroCrossingRate,
-                                float amplitude, float absoluteFloor,
-                                float relativeFloor, float notePeak)
-{
-  if (amplitude <= 0.0f)
-    return PointClass::Silent;
-  if (!voiced && zeroCrossingRate >= kSibilantZcrThreshold &&
-      amplitude >= absoluteFloor)
-    return PointClass::Sibilant;
-
-  return amplitude < silenceThreshold(absoluteFloor, relativeFloor, notePeak)
-             ? PointClass::Silent
-             : PointClass::Normal;
-}
-
 inline float calculateRms(const std::vector<double> &sumSquares,
                           int prefixStartSample, int startSample,
                           int endSample)
@@ -193,16 +75,9 @@ inline std::vector<float> build(const float *samples, int totalSamples,
                                 float pixelsPerSecond,
                                 bool adaptWindowToPixels = true,
                                 float gain = 1.0f,
-                                const std::vector<GainRegion>& gainRegions = {},
-                                SilenceGate gate = {},
-                                std::vector<float>* zeroCrossingsOut = nullptr,
-                                std::vector<float>* rawEnvelopeOut = nullptr)
+                                const std::vector<GainRegion>& gainRegions = {})
 {
   std::vector<float> values(static_cast<size_t>(std::max(0, pointCount)), 0.0f);
-  if (rawEnvelopeOut != nullptr)
-    rawEnvelopeOut->assign(values.size(), 0.0f);
-  if (zeroCrossingsOut != nullptr)
-    zeroCrossingsOut->assign(values.size(), 0.0f);
   if (!samples || totalSamples <= 0 || pointCount <= 0 || endSample <= startSample ||
       displayWidthPixels <= 0.0f || sampleRate <= 0.0 || pixelsPerSecond <= 0.0f)
     return values;
@@ -223,14 +98,6 @@ inline std::vector<float> build(const float *samples, int totalSamples,
 
   std::vector<double> sumSquares(
       static_cast<size_t>(prefixEndSample - prefixStartSample + 1), 0.0);
-  std::vector<int> signChanges;
-  if (zeroCrossingsOut != nullptr)
-  {
-    signChanges.assign(static_cast<size_t>(prefixEndSample -
-                                           prefixStartSample + 1),
-                       0);
-    zeroCrossingsOut->assign(static_cast<size_t>(pointCount), 0.0f);
-  }
   for (int sample = prefixStartSample; sample < prefixEndSample; ++sample)
   {
     double value = static_cast<double>(samples[sample]) * gain;
@@ -239,14 +106,6 @@ inline std::vector<float> build(const float *samples, int totalSamples,
         value *= region.gain;
     const auto localIndex = static_cast<size_t>(sample - prefixStartSample + 1);
     sumSquares[localIndex] = sumSquares[localIndex - 1] + value * value;
-    if (!signChanges.empty())
-    {
-      int changes = signChanges[localIndex - 1];
-      if (sample > prefixStartSample &&
-          std::signbit(samples[sample - 1]) != std::signbit(samples[sample]))
-        ++changes;
-      signChanges[localIndex] = changes;
-    }
   }
 
   const float denominator = static_cast<float>(std::max(1, pointCount - 1));
@@ -265,34 +124,10 @@ inline std::vector<float> build(const float *samples, int totalSamples,
         std::min(1.0f, calculateRms(sumSquares, prefixStartSample, windowStart,
                                     windowEnd) *
                            1.75f);
-    if (zeroCrossingsOut != nullptr)
-    {
-      const int localStart = windowStart - prefixStartSample;
-      const int localEnd = windowEnd - prefixStartSample;
-      const int changes =
-          signChanges[static_cast<size_t>(localEnd)] -
-          signChanges[static_cast<size_t>(localStart)];
-      const int comparisons = std::max(1, windowEnd - windowStart - 1);
-      (*zeroCrossingsOut)[static_cast<size_t>(point)] =
-          static_cast<float>(changes) / static_cast<float>(comparisons);
-    }
   }
-
-  if (rawEnvelopeOut != nullptr)
-    *rawEnvelopeOut = values;
-
-  if (gate.isActive())
-    applySilenceGate(values, gate.absoluteFloor, gate.relativeFloor);
 
   rejectSinglePointSpikes(values);
   smoothAttackRelease(values);
-
-  // The taper goes only on the last gate: applying it before and after the
-  // smoothing (and again after normalisation) would compound the ramp into
-  // another hard step.
-  if (gate.isActive())
-    applySilenceGate(values, gate.absoluteFloor, gate.relativeFloor,
-                     gate.taperPoints);
 
   return values;
 }

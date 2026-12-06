@@ -87,6 +87,12 @@ void MainComponent::constructWireCallbacks() {
     settingsManager->setUiBrightnessPercent(brightnessPercent);
     applyUiBrightness(brightnessPercent);
   };
+  parameterPanel.onWaveformHeightChanged = [this](double heightPercent)
+  {
+    settingsManager->setWaveformHeightPercent(heightPercent);
+    pianoRoll.setWaveformVisualGain(
+        static_cast<float>(heightPercent / 100.0));
+  };
   parameterPanel.onLanguageChanged = [this](const juce::String &languageCode)
   {
     // The panel has already switched the language; this only records it.

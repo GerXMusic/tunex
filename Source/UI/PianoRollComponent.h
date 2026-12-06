@@ -561,6 +561,14 @@ public:
     showBasePitch = show;
     repaint();
   }
+  // D-452: one global visual multiplier for every note waveform (1.0 = the
+  // loudest sample of the source fills 85 % of its row).
+  void setWaveformVisualGain(float gain)
+  {
+    waveformVisualGain = juce::jlimit(0.25f, 8.0f, gain);
+    repaint();
+  }
+  float getWaveformVisualGain() const { return waveformVisualGain; }
   void setShowSegmentsDebug(bool show)
   {
     showSegmentsDebug = show;
@@ -1055,6 +1063,7 @@ private:
 
   // View settings
   bool &showDeltaPitch = viewState.showDeltaPitch;
+  float waveformVisualGain = 1.0f;
   bool &showBasePitch = viewState.showBasePitch;
   bool &showSegmentsDebug = viewState.showSegmentsDebug;
   bool &showGameValuesDebug = viewState.showGameValuesDebug;

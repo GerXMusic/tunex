@@ -44,6 +44,9 @@ public:
   void setPitchToolController(PitchToolController *c) { pitchToolController = c; }
   void setBoxSelector(BoxSelector *b) { boxSelector = b; }
   void setHoveredNote(Note *note) { hoveredNote = note; }
+  // D-452: user-facing multiplier of the one global waveform scale. 1.0 = the
+  // loudest sample fills 85 % of the row; it never normalises per note.
+  void setWaveformVisualGain(float gain) { waveformVisualGain = juce::jlimit(0.25f, 8.0f, gain); }
   void setShowNoteFramesDebug(bool show) { showNoteFramesDebug = show; }
   // Inactive regions in Track mode: note bodies use a grey ramp (light along
   // the centre line, dark at the edges) instead of the pitch-accuracy colours.
@@ -151,6 +154,14 @@ private:
   const engineBlocks::VisualBlockMap *engineBlockMap = nullptr;
   std::vector<int> activeEngineBlocks;
   std::optional<juce::Colour> sweepBorderColour;
+
+  // D-452: one global visual scale for every note of the project, never a
+  // per-note normalisation. Cached by the waveform pointer/size.
+  float cachedSourcePeak = 0.0f;
+  const float *cachedSourcePointer = nullptr;
+  int cachedSourceSamples = 0;
+  float waveformVisualGain = 1.0f;
+  float globalWaveformScale(const Project &project);
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(NoteRenderer)
 };

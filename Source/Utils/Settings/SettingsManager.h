@@ -88,6 +88,12 @@ public:
   {
     uiBrightnessPercent = juce::jlimit(75.0, 200.0, percent);
   }
+  // D-452: global visual height of the note waveforms, 100 = default.
+  double getWaveformHeightPercent() const { return waveformHeightPercent; }
+  void setWaveformHeightPercent(double percent)
+  {
+    waveformHeightPercent = juce::jlimit(25.0, 400.0, percent);
+  }
   bool getLiveAuditionEnabled() const { return liveAuditionEnabled; }
   void setLiveAuditionEnabled(bool enabled) { liveAuditionEnabled = enabled; }
   // 0.4.0 (V2): short vocal preview when one note is explicitly selected.
@@ -179,6 +185,7 @@ private:
   juce::String audioDeviceState;
   juce::String skippedUpdateVersion;
   double uiBrightnessPercent = 100.0;
+  double waveformHeightPercent = 100.0;
   bool liveAuditionEnabled = false;
   bool selectionAuditionEnabled = false;
   bool advancedEditorMode = false;

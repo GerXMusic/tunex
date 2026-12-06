@@ -228,6 +228,10 @@ void SettingsManager::loadConfig()
           uiBrightnessPercent = juce::jlimit(
               75.0, 200.0,
               static_cast<double>(configObj->getProperty("uiBrightnessPercent")));
+        if (configObj->hasProperty("waveformHeightPercent"))
+          waveformHeightPercent = juce::jlimit(
+              25.0, 400.0,
+              static_cast<double>(configObj->getProperty("waveformHeightPercent")));
         if (configObj->hasProperty("overviewVisible"))
           overviewVisible =
               static_cast<bool>(configObj->getProperty("overviewVisible"));
@@ -297,6 +301,7 @@ void SettingsManager::saveConfig()
   config->setProperty("audioDeviceState", audioDeviceState);
   config->setProperty("skippedUpdateVersion", skippedUpdateVersion);
   config->setProperty("uiBrightnessPercent", uiBrightnessPercent);
+  config->setProperty("waveformHeightPercent", waveformHeightPercent);
   config->setProperty("liveAuditionEnabled", liveAuditionEnabled);
   config->setProperty("selectionAuditionEnabled", selectionAuditionEnabled);
   config->setProperty("advancedEditorMode", advancedEditorMode);

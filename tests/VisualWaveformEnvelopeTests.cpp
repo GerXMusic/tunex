@@ -1,27 +1,25 @@
 #include "../Source/UI/PianoRoll/VisualWaveformEnvelope.h"
+#include "../Source/UI/PianoRoll/VisualWaveformPeaks.h"
 #include "TestAssert.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <vector>
 
 namespace
 {
-constexpr double kSampleRate = 44100.0;
+constexpr double kSampleRate = 48000.0;
 
 std::vector<float> tone(int samples, double hz, float amplitude)
 {
   std::vector<float> values(static_cast<size_t>(samples), 0.0f);
   for (int i = 0; i < samples; ++i)
     values[static_cast<size_t>(i)] =
-        amplitude * static_cast<float>(std::sin(2.0 * 3.14159265358979323846 * hz *
-                                               static_cast<double>(i) / kSampleRate));
+        amplitude * static_cast<float>(
+                       std::sin(2.0 * 3.14159265358979323846 * hz *
+                                static_cast<double>(i) / kSampleRate));
   return values;
-}
-
-std::vector<float> silence(int samples)
-{
-  return std::vector<float>(static_cast<size_t>(samples), 0.0f);
 }
 } // namespace
 
@@ -29,7 +27,7 @@ int main()
 {
   using namespace VisualWaveformEnvelope;
 
-  // --- Existing behaviour (gain, regions, saturation) -----------------------
+  // --- Background waveform envelope (unchanged) ----------------------------
   std::vector<float> samples(48000, 0.1f);
   const auto envelope = [&](float gain, const std::vector<GainRegion> &regions = {})
   {
@@ -54,121 +52,50 @@ int main()
   const auto reduced = envelope(0.1f);
   CHECK(std::abs(reduced[500] - 0.175f) < 1e-5f);
 
-  // --- D-450: absolute and relative silence gate ---------------------------
+  // --- D-452: faithful sample peaks, one gain, no normalisation ------------
   {
-    std::vector<float> values{0.0f, 0.004f, 0.02f, 0.5f};
-    applySilenceGate(values, kSilenceAbsoluteFloor, kSilenceRelativeFloor);
-    CHECK(values[0] == 0.0f);
-    CHECK(values[1] == 0.0f);
-    CHECK(values[2] == 0.0f); // 0.02 < 0.20 * 0.5
-    CHECK(values[3] == 0.5f);
+    const int total = 48000;
+    const auto waveform = tone(total, 10.0, 0.5f);
+    const auto peaks = VisualWaveformPeaks::build(waveform.data(), total, 0,
+                                                  total, 1000, 1.0f);
+    CHECK(peaks.maxima.size() == 1000);
+    const float top = *std::max_element(peaks.maxima.begin(), peaks.maxima.end());
+    const float bottom =
+        *std::min_element(peaks.minima.begin(), peaks.minima.end());
+    CHECK(std::abs(top - 0.5f) < 0.02f);
+    CHECK(std::abs(bottom + 0.5f) < 0.02f);
 
-    // Absolute floor alone: 0.02 survives a disabled relative gate.
-    values = {0.0f, 0.004f, 0.02f, 0.5f};
-    applySilenceGate(values, kSilenceAbsoluteFloor, 0.0f);
-    CHECK(values[1] == 0.0f);
-    CHECK(values[2] == 0.02f);
-  }
+    // The visual gain scales the real samples; it never renormalises a note.
+    const auto half = VisualWaveformPeaks::build(waveform.data(), total, 0,
+                                                 total, 1000, 0.5f);
+    CHECK(std::abs(*std::max_element(half.maxima.begin(), half.maxima.end()) -
+                   0.25f) < 0.01f);
 
-  // --- D-450: a real low-energy tail is zero, the body is not -------------
-  {
-    const int total = 44100;
-    auto tail = tone(total / 2, 220.0, 0.4f);
-    const auto quiet = tone(total / 2, 220.0, 0.02f);
+    // A quiet tail stays quiet: 0.02 against a 0.4 body is 5 % of the height.
+    auto tail = tone(total / 2, 10.0, 0.4f);
+    const auto quiet = tone(total / 2, 10.0, 0.02f);
     tail.insert(tail.end(), quiet.begin(), quiet.end());
+    const auto withTail = VisualWaveformPeaks::build(tail.data(), total, 0,
+                                                     total, 1000, 1.0f);
+    const float body = *std::max_element(withTail.maxima.begin(),
+                                         withTail.maxima.begin() + 400);
+    const float end = *std::max_element(withTail.maxima.begin() + 600,
+                                        withTail.maxima.end());
+    CHECK(std::abs(body - 0.4f) < 0.02f);
+    CHECK(end < 0.03f);
+    CHECK(end < body * 0.1f);
 
-    const SilenceGate gate{kSilenceAbsoluteFloor, kSilenceRelativeFloor};
-    const auto gated =
-        build(tail.data(), total, 0, total, 500, 500.0f, kSampleRate, 500.0f,
-              true, 1.0f, {}, gate);
-    const auto control =
-        build(tail.data(), total, 0, total, 500, 500.0f, kSampleRate, 500.0f);
-    CHECK(control[470] > 0.01f); // the tail existed before the gate
-    for (size_t i = 420; i < gated.size(); ++i)
-      CHECK(gated[i] == 0.0f);
-    CHECK(gated[250] > 0.2f); // the body survives
+    // Digital silence is a flat line.
+    const std::vector<float> silent(static_cast<size_t>(total), 0.0f);
+    const auto flat = VisualWaveformPeaks::build(silent.data(), total, 0,
+                                                 total, 500, 1.0f);
+    for (size_t i = 0; i < flat.maxima.size(); ++i)
+    {
+      CHECK(flat.maxima[i] == 0.0f);
+      CHECK(flat.minima[i] == 0.0f);
+    }
   }
 
-  // --- D-450: digital silence stays at zero --------------------------------
-  {
-    const auto silent = silence(44100);
-    const SilenceGate gate{kSilenceAbsoluteFloor, kSilenceRelativeFloor};
-    const auto values = build(silent.data(), 44100, 0, 44100, 300, 300.0f,
-                              kSampleRate, 300.0f, true, 1.0f, {}, gate);
-    for (const float value : values)
-      CHECK(value == 0.0f);
-  }
-
-  // --- D-450: a steady voiced note is untouched by the gate ----------------
-  {
-    const auto voiced = tone(44100, 220.0, 0.2f);
-    const SilenceGate gate{kSilenceAbsoluteFloor, kSilenceRelativeFloor};
-    const auto withGate =
-        build(voiced.data(), 44100, 0, 44100, 400, 400.0f, kSampleRate, 400.0f,
-              true, 1.0f, {}, gate);
-    const auto withoutGate =
-        build(voiced.data(), 44100, 0, 44100, 400, 400.0f, kSampleRate, 400.0f);
-    for (size_t i = 0; i < withGate.size(); ++i)
-      CHECK(std::abs(withGate[i] - withoutGate[i]) < 1e-6f);
-  }
-
-  // --- D-450: zero-crossing rate of the analysed window --------------------
-  {
-    std::vector<float> alternating(4410);
-    for (size_t i = 0; i < alternating.size(); ++i)
-      alternating[i] = (i % 2 == 0) ? 0.5f : -0.5f;
-    std::vector<float> zcr;
-    build(alternating.data(), static_cast<int>(alternating.size()), 0,
-          static_cast<int>(alternating.size()), 40, 40.0f, kSampleRate, 40.0f,
-          true, 1.0f, {}, {}, &zcr, nullptr);
-    CHECK(!zcr.empty());
-    CHECK(zcr[20] > 0.9f);
-
-    const auto steady = silence(4410);
-    zcr.clear();
-    build(steady.data(), 4410, 0, 4410, 20, 20.0f, kSampleRate, 20.0f, true,
-          1.0f, {}, {}, &zcr, nullptr);
-    for (const float value : zcr)
-      CHECK(value == 0.0f);
-  }
-
-  // --- D-450: sibilant classification and vertical-band geometry ----------
-  {
-    // Unvoiced, very high ZCR, quiet next to the vowel: still a sibilant.
-    CHECK(classifyPoint(false, 0.376f, 0.043f, kSilenceAbsoluteFloor,
-                        kSilenceRelativeFloor, 0.5f) == PointClass::Sibilant);
-    // A low-ZCR tail is silence, not a sibilant.
-    CHECK(classifyPoint(false, 0.014f, 0.007f, kSilenceAbsoluteFloor,
-                        kSilenceRelativeFloor, 0.5f) == PointClass::Silent);
-    // Voiced body: unchanged.
-    CHECK(classifyPoint(true, 0.02f, 0.4f, kSilenceAbsoluteFloor,
-                        kSilenceRelativeFloor, 0.5f) == PointClass::Normal);
-    // Voiced but below the absolute floor: silence.
-    CHECK(classifyPoint(true, 0.02f, 0.001f, kSilenceAbsoluteFloor,
-                        kSilenceRelativeFloor, 0.5f) == PointClass::Silent);
-    // Voiced sibilant-like ZCR keeps the normal envelope (the rule needs
-    // voicedMask == false).
-    CHECK(classifyPoint(true, 0.4f, 0.4f, kSilenceAbsoluteFloor,
-                        kSilenceRelativeFloor, 0.5f) == PointClass::Normal);
-
-    // D-451: the gate tapers into the zero run instead of cutting a wall.
-    std::vector<float> shaped{0.5f, 0.5f, 0.5f, 0.0f, 0.0f, 0.0f, 0.5f,
-                              0.5f, 0.5f};
-    taperSilenceEdges(shaped, 2);
-    CHECK(shaped[0] == 0.5f);
-    CHECK(shaped[1] < 0.5f);
-    CHECK(shaped[2] < shaped[1]);
-    CHECK(shaped[3] == 0.0f);
-    CHECK(shaped[6] < shaped[7]);
-    CHECK(shaped[7] < shaped[8]);
-    CHECK(shaped[8] == 0.5f);
-
-    std::vector<float> allSilent(8, 0.0f);
-    taperSilenceEdges(allSilent, 4);
-    for (const float value : allSilent)
-      CHECK(value == 0.0f);
-  }
-
-  std::cout << "Visual waveform envelope tests passed\n";
+  std::cout << "Visual waveform tests passed\n";
   return 0;
 }
