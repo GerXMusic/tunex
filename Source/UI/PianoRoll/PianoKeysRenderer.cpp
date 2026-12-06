@@ -7,8 +7,9 @@
 void PianoKeysRenderer::draw(juce::Graphics &g,
                              int componentHeight,
                              int scrollBarSize,
-                             ScaleMode activeScaleMode,
-                             int activeScaleRootNote,
+                             ScaleMode manualScaleMode,
+                             int manualScaleRootNote,
+                             int estimatedTonicRootNote,
                              float pitchAxisOffsetSemitones)
 {
   if (!coordMapper)
@@ -30,10 +31,9 @@ void PianoKeysRenderer::draw(juce::Graphics &g,
 
   static const char *noteNames[] = {"C", "C#", "D", "D#", "E", "F",
                                     "F#", "G", "G#", "A", "A#", "B"};
-  const bool showScaleOverlay =
-      activeScaleMode != ScaleMode::None &&
-      activeScaleMode != ScaleMode::Chromatic &&
-      activeScaleRootNote >= 0;
+  // 0.4.1 (V4): the estimated tonic is its own accent and never defaults to C.
+  const juce::Colour estimatedTonicColour(0xFFE0B64A); // gold
+  const juce::Colour manualRootColour(0xFF6FC3FF);     // cyan
 
   const float pixelsPerSemitone = coordMapper->getPixelsPerSemitone();
   // Use truncated scrollY to match grid origin (which uses static_cast<int>(scrollY))
@@ -46,16 +46,18 @@ void PianoKeysRenderer::draw(juce::Graphics &g,
               static_cast<float>(scrollYInt) + headerHeight;
     int noteInOctave = (midi % 12 + 12) % 12;
 
-    const auto toneState = pianoRollView::getScaleToneState(
-        activeScaleMode, noteInOctave, activeScaleRootNote);
+    const auto look = appearanceFor(noteInOctave, manualScaleMode,
+                                    manualScaleRootNote,
+                                    estimatedTonicRootNote);
 
     juce::Colour keyFill = pianoRollView::isBlackKey(noteInOctave)
                                ? juce::Colour(0xFF20242Au)
                                : juce::Colour(0xFF3E444Eu);
-    if (showScaleOverlay)
-      keyFill = toneState == pianoRollView::ScaleToneState::OutOfScale
-                    ? keyFill.darker(0.25f)
-                    : keyFill.brighter(0.05f);
+    if (look.manualScaleVisible)
+      keyFill = look.inManualScale ? keyFill.brighter(0.05f)
+                                   : keyFill.darker(0.25f);
+    if (look.isEstimatedTonic)
+      keyFill = keyFill.interpolatedWith(estimatedTonicColour, 0.22f);
 
     g.setColour(keyFill);
     g.fillRect(0.0f, y, static_cast<float>(pianoKeysWidth),
@@ -72,6 +74,24 @@ void PianoKeysRenderer::draw(juce::Graphics &g,
     g.fillRect(0.0f, y + pixelsPerSemitone - 1.0f,
                static_cast<float>(pianoKeysWidth), 1.0f);
 
+    // Scale/tonic marks sit on top of the key and its black-key tongue so they
+    // are visible on every row and in every octave.
+    const float markTop = y + 1.0f;
+    const float markHeight = juce::jmax(1.0f, pixelsPerSemitone - 2.0f);
+    if (look.isManualRoot)
+    {
+      g.setColour(manualRootColour);
+      g.fillRect(0.0f, markTop, 2.0f, markHeight);
+    }
+    if (look.isEstimatedTonic)
+    {
+      // When the manual root is a different pitch class, both marks show side
+      // by side; when they are the same, the gold tonic mark is enough.
+      const float x = look.isManualRoot ? 2.0f : 0.0f;
+      g.setColour(estimatedTonicColour);
+      g.fillRect(x, markTop, 3.0f, markHeight);
+    }
+
     int octave = midi / 12 - 1;
     juce::String noteName =
         juce::String(noteNames[noteInOctave]) + juce::String(octave);
@@ -84,11 +104,8 @@ void PianoKeysRenderer::draw(juce::Graphics &g,
     juce::Colour textColour = pianoRollView::isBlackKey(noteInOctave)
                                   ? juce::Colour(0xFFD7DBE2u)
                                   : juce::Colour(0xFF15171Bu);
-    if (showScaleOverlay)
-    {
-      if (toneState == pianoRollView::ScaleToneState::OutOfScale)
-        textColour = textColour.withMultipliedAlpha(0.72f);
-    }
+    if (look.manualScaleVisible && !look.inManualScale)
+      textColour = textColour.withMultipliedAlpha(0.72f);
     g.setColour(textColour);
     g.setFont(AppFont::getBoldFont(10.5f));
     g.drawText(noteName, 0, static_cast<int>(y), pianoKeysWidth,

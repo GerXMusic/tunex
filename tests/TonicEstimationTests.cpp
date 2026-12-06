@@ -13,6 +13,8 @@
 #include "../Source/Models/Project.h"
 #include "../Source/Models/ProjectSerializer.h"
 #include "../Source/UI/PianoRollComponent.h"
+#include "../Source/UI/PianoRoll/PianoKeysRenderer.h"
+#include "../Source/UI/PianoRoll/CoordinateMapper.h"
 #include "../Source/Utils/Core/Localization.h"
 #include "TestAssert.h"
 #include <cmath>
@@ -168,6 +170,113 @@ int main()
         CHECK(a != b);
         CHECK(a.contains("F#"));
         CHECK(b.contains("A"));
+    }
+
+    // 0.4.1 (V4): the tonic is drawn on the keys, not only in the badge.
+    {
+        std::cout << "keyboard tonic marks\n";
+        using Keys = PianoKeysRenderer;
+        const auto dMajor = Keys::appearanceFor(2, ScaleMode::Chromatic, -1, 2);
+        CHECK(dMajor.isEstimatedTonic && !dMajor.isManualRoot);
+        for (int midi = 0; midi < 128; ++midi)
+        {
+            const auto look = Keys::appearanceFor(
+                midi % 12, ScaleMode::Chromatic, -1, 2);
+            CHECK(look.isEstimatedTonic == (midi % 12 == 2));
+        }
+        // No estimate is shown as "none", never as a default C.
+        const auto none = Keys::appearanceFor(0, ScaleMode::Chromatic, -1, -1);
+        CHECK(!none.isEstimatedTonic && !none.isManualRoot);
+
+        // Black-key tonic.
+        CHECK(Keys::appearanceFor(6, ScaleMode::Chromatic, -1, 6)
+                  .isEstimatedTonic);
+        CHECK(!Keys::appearanceFor(5, ScaleMode::Chromatic, -1, 6)
+                   .isEstimatedTonic);
+
+        // Manual key and a different estimate are marked separately.
+        const auto manualD = Keys::appearanceFor(2, ScaleMode::Major, 2, 6);
+        CHECK(manualD.manualScaleVisible && manualD.isManualRoot);
+        CHECK(!manualD.isEstimatedTonic);
+        const auto estimatedFSharp =
+            Keys::appearanceFor(6, ScaleMode::Major, 2, 6);
+        CHECK(estimatedFSharp.isEstimatedTonic &&
+              !estimatedFSharp.isManualRoot);
+        CHECK(estimatedFSharp.manualScaleVisible);
+
+        // Drawn pixels: D rows in every visible octave carry the gold tonic
+        // bar; C rows do not (they keep their octave label).
+        CoordinateMapper mapper;
+        mapper.setPixelsPerSemitone(4.0f);
+        const float pps = mapper.getPixelsPerSemitone();
+        const int height = CoordinateMapper::headerHeight +
+                           static_cast<int>((MAX_MIDI_NOTE - MIN_MIDI_NOTE + 1) *
+                                            pps) +
+                           8;
+        juce::Image image(juce::Image::ARGB, CoordinateMapper::pianoKeysWidth,
+                          height, true);
+        {
+            juce::Graphics graphics(image);
+            PianoKeysRenderer renderer;
+            renderer.setCoordinateMapper(&mapper);
+            renderer.draw(graphics, height, 0, ScaleMode::Chromatic, -1, 2,
+                          0.0f);
+        }
+
+        auto rowY = [&](int midi)
+        {
+            return static_cast<int>(mapper.midiToY(static_cast<float>(midi)) +
+                                    CoordinateMapper::headerHeight) + 2;
+        };
+        auto isTonicBar = [](juce::Colour c)
+        {
+            return c.getRed() > 190 && c.getGreen() > 140 &&
+                   c.getBlue() < 130;
+        };
+        for (int midi : {26, 38, 50, 62, 74, 86})
+            CHECK(isTonicBar(image.getPixelAt(1, rowY(midi))));
+        CHECK(!isTonicBar(image.getPixelAt(1, rowY(24))));
+        CHECK(!isTonicBar(image.getPixelAt(1, rowY(28))));
+
+        // Manual root and estimate different: cyan root bar plus gold tonic.
+        juce::Image both(juce::Image::ARGB, CoordinateMapper::pianoKeysWidth,
+                         height, true);
+        {
+            juce::Graphics bothGraphics(both);
+            PianoKeysRenderer renderer;
+            renderer.setCoordinateMapper(&mapper);
+            renderer.draw(bothGraphics, height, 0, ScaleMode::Major, 2, 6,
+                          0.0f);
+        }
+        const auto rootPixel = both.getPixelAt(0, rowY(26));
+        const auto tonicPixel = both.getPixelAt(1, rowY(30));
+        CHECK(rootPixel.getBlue() > 180 && rootPixel.getRed() < 150);
+        CHECK(isTonicBar(tonicPixel));
+
+        // Reopen: the loaded estimate still drives the keys.
+        Project saved = makeProject({66, 68, 70, 71, 73, 75, 66});
+        ScaleUtils::detectAndApplyScale(saved);
+        Project reopened;
+        CHECK(ProjectSerializer::fromJson(
+            reopened, ProjectSerializer::toJson(saved, false, true)));
+        CHECK(reopened.hasDetectedKey());
+        CHECK(Keys::appearanceFor(6, reopened.getScaleMode(),
+                                  reopened.getScaleRootNote(),
+                                  reopened.getDetectedScaleRootNote())
+                  .isEstimatedTonic);
+        // Region change: the second region's estimate replaces the first.
+        Project regionA = makeProject({66, 68, 70, 71, 73, 75, 66});
+        Project regionB = makeProject({57, 60, 64, 69, 72, 76, 81});
+        ScaleUtils::detectAndApplyScale(regionA);
+        ScaleUtils::detectAndApplyScale(regionB);
+        CHECK(Keys::appearanceFor(9, regionB.getScaleMode(),
+                                  regionB.getScaleRootNote(),
+                                  regionB.getDetectedScaleRootNote())
+                  .isEstimatedTonic);
+        CHECK(!Keys::appearanceFor(6, regionB.getScaleMode(),
+                                   regionB.getScaleRootNote(),
+                                   regionB.getDetectedScaleRootNote())
+                   .isEstimatedTonic);
     }
 
     std::cout << "TonicEstimationTests: ok\n";

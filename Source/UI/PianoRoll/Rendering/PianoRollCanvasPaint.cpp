@@ -505,18 +505,22 @@ void PianoRollComponent::drawLoopTimeline(juce::Graphics &g)
 
 void PianoRollComponent::drawPianoKeys(juce::Graphics &g)
 {
-  ScaleMode activeScaleMode = ScaleMode::Chromatic;
-  if (snapToSemitoneDrag && dragSnapMode == DragSnapMode::Scale)
-  {
-    const ScaleMode preferredMode =
-        project != nullptr ? project->getPreferredScaleMode() : ScaleMode::Major;
-    activeScaleMode = previewScaleMode.value_or(preferredMode);
-  }
-  const int activeScaleRootNote = previewScaleRootNote.value_or(selectedScaleRootNote);
+  // 0.4.1 (V4): the manual scale is shown whenever one is active; the
+  // estimated tonic is an independent mark and is visible even with the snap
+  // chromatic or off.
+  const ScaleMode manualScaleMode =
+      previewScaleMode.value_or(selectedScaleMode);
+  const int manualScaleRootNote =
+      previewScaleRootNote.value_or(selectedScaleRootNote);
+  const int estimatedTonicRootNote =
+      project != nullptr && project->hasDetectedKey()
+          ? project->getDetectedScaleRootNote()
+          : -1;
   const int horizontalScrollBarSize =
       showHorizontalScrollBar ? APP_SCROLLBAR_THICKNESS : 0;
   pianoKeysRenderer->draw(g, getHeight(), horizontalScrollBarSize,
-                          activeScaleMode, activeScaleRootNote,
+                          manualScaleMode, manualScaleRootNote,
+                          estimatedTonicRootNote,
                           ScaleUtils::getReferenceOffsetSemitones(
                               pitchReferenceHz));
 }
