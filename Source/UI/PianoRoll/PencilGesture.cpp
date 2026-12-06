@@ -108,32 +108,44 @@ void PianoRollComponent::applyPencilFrames(
     if (project == nullptr)
         return;
     std::vector<Note *> affected;
+    const auto &audio = project->getAudioData();
     for (size_t i = 0; i < frames.size(); ++i)
     {
         const int frame = frames[i];
-        Note *note = project->getNoteAtFrame(frame);
-        if (!isPencilPaintableNote(note))
-            continue;
-        if (!project->getAudioData().voicedMask.empty() &&
+        if (!audio.voicedMask.empty() &&
             frame >= 0 &&
-            frame < static_cast<int>(project->getAudioData().voicedMask.size()) &&
-            !project->getAudioData().voicedMask[static_cast<size_t>(frame)])
+            frame < static_cast<int>(audio.voicedMask.size()) &&
+            !audio.voicedMask[static_cast<size_t>(frame)])
             continue;
 
-        capturePencilBefore(*note);
-        ensurePencilSize(*note);
-        const int local = frame - note->getStartFrame();
-        if (local < 0 || local >= static_cast<int>(note->getPencilPitch().size()))
-            continue;
-        auto &pitch = note->getPencilPitchMutable();
-        auto &mask = note->getPencilMaskMutable();
-        pitch[static_cast<size_t>(local)] =
-            midiValues[i] - note->getRenderAdjustedMidiNote();
-        mask[static_cast<size_t>(local)] = 1;
-        note->markDirty();
-        note->markSynthDirty();
-        if (std::find(affected.begin(), affected.end(), note) == affected.end())
-            affected.push_back(note);
+        // 0.4.3 (V2): cover every paintable note that contains the frame. In an
+        // overlap getNoteAtFrame returned the first note and left the second
+        // note's first frame without coverage, which cut the start of its
+        // stroke and its join ramp. Each edge is covered on its own note.
+        for (auto &candidate : project->getNotes())
+        {
+            if (!candidate.containsFrame(frame))
+                continue;
+            if (!isPencilPaintableNote(&candidate))
+                continue;
+            capturePencilBefore(candidate);
+            ensurePencilSize(candidate);
+            const int local = frame - candidate.getStartFrame();
+            if (local < 0 ||
+                local >= static_cast<int>(candidate.getPencilPitch().size()) ||
+                local >= static_cast<int>(candidate.getPencilMask().size()))
+                continue;
+            auto &pitch = candidate.getPencilPitchMutable();
+            auto &mask = candidate.getPencilMaskMutable();
+            pitch[static_cast<size_t>(local)] =
+                midiValues[i] - candidate.getRenderAdjustedMidiNote();
+            mask[static_cast<size_t>(local)] = 1;
+            candidate.markDirty();
+            candidate.markSynthDirty();
+            if (std::find(affected.begin(), affected.end(), &candidate) ==
+                affected.end())
+                affected.push_back(&candidate);
+        }
     }
 
     if (affected.empty())
@@ -141,6 +153,46 @@ void PianoRollComponent::applyPencilFrames(
     PitchCurveProcessor::rebuildDeltaForNotes(*project, affected);
     invalidateBasePitchCache();
     repaint();
+}
+
+float PianoRollComponent::pencilVisibleMidiAt(int frame) const
+{
+    if (frame < 0)
+        return 0.0f;
+    if (frame < static_cast<int>(pencilEraseReferenceMidi.size()))
+        return pencilEraseReferenceMidi[static_cast<size_t>(frame)];
+    if (project == nullptr)
+        return 0.0f;
+    const auto &audio = project->getAudioData();
+    if (frame < static_cast<int>(audio.basePitch.size()) &&
+        frame < static_cast<int>(audio.deltaPitch.size()))
+        return audio.basePitch[static_cast<size_t>(frame)] +
+               audio.deltaPitch[static_cast<size_t>(frame)];
+    return 0.0f;
+}
+
+void PianoRollComponent::capturePencilEraseReference()
+{
+    pencilEraseReferenceMidi.clear();
+    if (project == nullptr)
+        return;
+    const auto &audio = project->getAudioData();
+    const int total = audio.getNumFrames();
+    if (total <= 0)
+        return;
+    pencilEraseReferenceMidi.resize(static_cast<size_t>(total), 0.0f);
+    for (int frame = 0; frame < total; ++frame)
+    {
+        const float base =
+            frame < static_cast<int>(audio.basePitch.size())
+                ? audio.basePitch[static_cast<size_t>(frame)]
+                : 0.0f;
+        const float delta =
+            frame < static_cast<int>(audio.deltaPitch.size())
+                ? audio.deltaPitch[static_cast<size_t>(frame)]
+                : 0.0f;
+        pencilEraseReferenceMidi[static_cast<size_t>(frame)] = base + delta;
+    }
 }
 
 bool PianoRollComponent::isPencilDrawingAt(float worldX, float worldY) const
@@ -168,20 +220,15 @@ bool PianoRollComponent::isPencilDrawingAt(float worldX, float worldY) const
             local >= static_cast<int>(note->getPencilMask().size()) ||
             note->getPencilMask()[static_cast<size_t>(local)] == 0)
             continue;
-        const float drawnMidi =
-            note->getRenderAdjustedMidiNote() +
-            note->getPencilPitch()[static_cast<size_t>(local)];
+        // 0.4.3 (V2.3): the click detects the visible composite curve, ramps
+        // included, not the raw target stored in the pencil.
+        const float drawnMidi = pencilVisibleMidiAt(frame);
         const float drawnY =
             midiToY(drawnMidi + globalOffset) + pixelsPerSemitone * 0.5f;
         if (std::abs(drawnY - worldY) <= kEraserRadiusPx)
             return true;
     }
     return false;
-}
-
-void PianoRollComponent::erasePencilInRange(float worldX, float worldY)
-{
-    erasePencilAlongSegment({worldX, worldY}, {worldX, worldY});
 }
 
 bool PianoRollComponent::erasePencilAt(float worldX, float worldY,
@@ -199,45 +246,47 @@ bool PianoRollComponent::erasePencilAt(float worldX, float worldY,
     const int half = std::max(1, static_cast<int>(std::ceil(
                                      kEraserRadiusPx * framesPerPixel)));
     const float globalOffset = project->getGlobalPitchOffset();
-    const auto &audio = project->getAudioData();
     bool changed = false;
     for (int frame = std::max(0, center - half);
          frame <= center + half; ++frame)
     {
-        Note *note = project->getNoteAtFrame(frame);
-        if (note == nullptr || !note->hasPencilFrames())
-            continue;
-        const int local = frame - note->getStartFrame();
-        if (local < 0 ||
-            local >= static_cast<int>(note->getPencilMask().size()) ||
-            note->getPencilMask()[static_cast<size_t>(local)] == 0)
-            continue;
-        // 0.4.2 (V2.2): the brush detects the height of the visible composite
-        // curve (base + delta), which includes the pencil's own edge ramps,
-        // instead of the raw target stored in the mask. Only frames that
-        // actually carry pencil coverage can be erased.
-        float drawnMidi =
-            note->getRenderAdjustedMidiNote() +
-            note->getPencilPitch()[static_cast<size_t>(local)];
-        if (frame >= 0 &&
-            frame < static_cast<int>(audio.basePitch.size()) &&
-            frame < static_cast<int>(audio.deltaPitch.size()))
-            drawnMidi = audio.basePitch[static_cast<size_t>(frame)] +
-                        audio.deltaPitch[static_cast<size_t>(frame)];
+        // The brush compares against the fixed composite geometry of the
+        // gesture, never against the curve the previous segment just moved.
+        const float drawnMidi = pencilVisibleMidiAt(frame);
         const float drawnY =
             midiToY(drawnMidi + globalOffset) + pixelsPerSemitone * 0.5f;
         if (std::abs(drawnY - worldY) > kEraserRadiusPx)
             continue;
-        capturePencilBefore(*note);
-        auto &mask = note->getPencilMaskMutable();
-        mask[static_cast<size_t>(local)] = 0;
-        note->markDirty();
-        note->markSynthDirty();
-        if (std::find(affected.begin(), affected.end(), note) == affected.end())
-            affected.push_back(note);
-        changed = true;
+        // Clear the coverage of every paintable note under this frame; all of
+        // them use the same global visible height.
+        for (auto &note : project->getNotes())
+        {
+            if (!note.containsFrame(frame) || !note.hasPencilFrames())
+                continue;
+            if (!isPencilPaintableNote(&note))
+                continue;
+            const int local = frame - note.getStartFrame();
+            if (local < 0 ||
+                local >= static_cast<int>(note.getPencilMask().size()) ||
+                note.getPencilMask()[static_cast<size_t>(local)] == 0)
+                continue;
+            capturePencilBefore(note);
+            auto &mask = note.getPencilMaskMutable();
+            mask[static_cast<size_t>(local)] = 0;
+            note.markDirty();
+            note.markSynthDirty();
+            if (std::find(affected.begin(), affected.end(), &note) ==
+                affected.end())
+                affected.push_back(&note);
+            changed = true;
+        }
     }
     return changed;
+}
+
+void PianoRollComponent::erasePencilInRange(float worldX, float worldY)
+{
+    erasePencilAlongSegment({worldX, worldY}, {worldX, worldY});
 }
 
 void PianoRollComponent::erasePencilAlongSegment(juce::Point<float> from,
@@ -296,6 +345,9 @@ bool PianoRollComponent::beginPencilGestureAt(const juce::MouseEvent &e,
         pencilRightPress = true;
         pencilRightDragged = false;
         pencilRightDownPosition = {worldX, worldY};
+        // 0.4.3 (V2.3): freeze the visible curve before the first erase of the
+        // gesture; detection and the whole sweep read the same geometry.
+        capturePencilEraseReference();
         pencilRightOnDrawing = isPencilDrawingAt(worldX, worldY);
         pencilLastEraseWorld = {worldX, worldY};
         pencilHasLastEraseWorld = true;
@@ -468,6 +520,7 @@ void PianoRollComponent::finishPencilGesture()
     pencilLastFrame = -1;
     pencilEraseActive = false;
     pencilHasLastEraseWorld = false;
+    pencilEraseReferenceMidi.clear();
     if (entries.empty())
         return;
 
@@ -513,6 +566,7 @@ void PianoRollComponent::cancelPencilGesture()
             PitchCurveProcessor::rebuildDeltaForNotes(*project, affected);
     }
     pencilBefore.clear();
+    pencilEraseReferenceMidi.clear();
     pencilStrokeActive = false;
     pencilEraseActive = false;
     pencilRightPress = false;

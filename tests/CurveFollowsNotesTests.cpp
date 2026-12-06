@@ -282,6 +282,13 @@ int main() {
   {
     CHECK(!PitchCurveRenderer::shouldBreakPolyline(true, 100.0f, 100.0f, 0, 0));
     CHECK(!PitchCurveRenderer::shouldBreakPolyline(true, 100.0f, 100.4f, 0, 0));
+    // 0.4.3 (V2): exact contact and ±1 are the same line the connector joins;
+    // a real two-frame gap still cuts it.
+    CHECK(!PitchCurveRenderer::shouldBreakPolyline(true, 100.0f, 101.0f, 0, 0));
+    CHECK(!PitchCurveRenderer::shouldBreakPolyline(true, 100.0f, 99.0f, 0, 0));
+    CHECK(!PitchCurveRenderer::shouldBreakPolyline(true, 100.0f, 100.5f, 0, 0));
+    CHECK(PitchCurveRenderer::shouldBreakPolyline(true, 100.0f, 102.0f, 0, 0));
+    CHECK(PitchCurveRenderer::shouldBreakPolyline(true, 100.0f, 98.0f, 0, 0));
     CHECK(PitchCurveRenderer::shouldBreakPolyline(true, 100.0f, 130.0f, 0, 0));
     CHECK(PitchCurveRenderer::shouldBreakPolyline(true, 100.0f, 100.0f, 0, 1));
     CHECK(PitchCurveRenderer::shouldBreakPolyline(false, 100.0f, 100.0f, 0, 0));

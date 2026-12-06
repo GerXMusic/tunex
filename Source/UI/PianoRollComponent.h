@@ -1169,10 +1169,16 @@ private:
   // repaints its footprint even when the mask under it does not change.
   juce::Point<float> pencilLastEraseWorld;
   bool pencilHasLastEraseWorld = false;
+  // 0.4.3 (V2.3): the visible composite height (base + delta, ramps included)
+  // captured before the first erase of a gesture. Every segment of the sweep
+  // reads this snapshot, so erasing cannot move the reference under itself.
+  std::vector<float> pencilEraseReferenceMidi;
   int pencilLastFrame = -1;
   float pencilLastMidi = 0.0f;
   int secondsToPencilFrame(float worldX) const;
   float pencilMidiAt(float worldY) const;
+  float pencilVisibleMidiAt(int frame) const;
+  void capturePencilEraseReference();
   void capturePencilBefore(Note &note);
   void ensurePencilSize(Note &note);
   void applyPencilFrames(const std::vector<int> &frames,

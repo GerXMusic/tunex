@@ -52,12 +52,14 @@ public:
   // contiguas y de la misma region. Se corta en un hueco, al cambiar de region
   // o cuando la nota anterior no se dibujo (culling). Regla pura y publica para
   // poder medirla sin dibujar.
+  // 0.4.3 (V2): the connector and the pencil join exact contact and ±1, so the
+  // renderer must not cut a 1-frame contact either (tolerance 1.5 > 1).
   static bool shouldBreakPolyline(bool hasPreviousNote,
                                   float previousVisualEndFrame,
                                   float visualStartFrame,
                                   int previousRegion,
                                   int currentRegion,
-                                  float toleranceFrames = 0.5f);
+                                  float toleranceFrames = 1.5f);
 
   // 0.4.1 (V3): the 0.75 st outlier filter must not cut a line the user drew.
   static bool shouldBreakForJump(float previousMidi, float finalMidi,

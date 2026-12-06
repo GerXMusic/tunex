@@ -376,6 +376,81 @@ void crossNoteTransition()
     CHECK(zeroRuns(painted.getAudioData().waveform, seamFrom, seamTo) <=
           zeroRuns(control.getAudioData().waveform, seamFrom, seamTo));
 }
+// 0.4.3 (V2): the second note starts one frame before the first ends. Both
+// sides of the shared frame carry the stroke, so the seam has no hole.
+void overlapSeam()
+{
+    synthetic::Score score;
+    score.totalFrames = 300;
+    score.notes = {{40, 141, 60.0f}, {140, 240, 64.0f}};
+    auto expected = [](int global)
+    {
+        const float t = static_cast<float>(global - 40) / 200.0f;
+        return 60.0f + 4.0f * juce::jlimit(0.0f, 1.0f, t);
+    };
+
+    Project control = makeScore(score);
+    CHECK(render(control, SynthesisEngineType::Psola, "overlap control"));
+
+    Project painted = makeScore(score);
+    for (auto &note : painted.getNotes())
+    {
+        const int frames = note.getDurationFrames();
+        std::vector<float> pitch(static_cast<size_t>(frames), 0.0f);
+        std::vector<std::uint8_t> mask(static_cast<size_t>(frames), 0);
+        for (int local = 0; local < frames; ++local)
+        {
+            const int global = note.getStartFrame() + local;
+            pitch[static_cast<size_t>(local)] =
+                expected(global) - note.getRenderMidiNote();
+            mask[static_cast<size_t>(local)] = 1;
+        }
+        note.setPencil(std::move(pitch), std::move(mask));
+    }
+    PitchCurveProcessor::rebuildBaseFromNotes(painted);
+    CHECK(render(painted, SynthesisEngineType::Psola, "overlap seam"));
+
+    std::vector<double> controlError;
+    std::vector<double> paintedError;
+    for (int frame = 132; frame < 148; ++frame)
+    {
+        const double targetHz = synthetic::midiHz(expected(frame));
+        const double c =
+            estimateF0(control.getAudioData().waveform, frame * kHop, 2048);
+        const double p =
+            estimateF0(painted.getAudioData().waveform, frame * kHop, 2048);
+        controlError.push_back(std::abs(centsBetween(c, targetHz)));
+        paintedError.push_back(std::abs(centsBetween(p, targetHz)));
+    }
+    std::printf("solape: control %.1f c, lapiz %.1f c en la union\n",
+                median(controlError), median(paintedError));
+    CHECK(median(paintedError) < median(controlError));
+    CHECK(median(paintedError) < 30.0);
+
+    auto zeroRuns = [](const juce::AudioBuffer<float> &buffer, int from, int to)
+    {
+        int runs = 0;
+        bool inside = false;
+        for (int i = std::max(0, from); i < std::min(to, buffer.getNumSamples());
+             ++i)
+        {
+            const bool zero = std::abs(buffer.getSample(0, i)) < 1.0e-6f;
+            if (zero && !inside)
+                ++runs;
+            inside = zero;
+        }
+        return runs;
+    };
+    const int seamFrom = 138 * kHop;
+    const int seamTo = 142 * kHop;
+    const int controlRuns =
+        zeroRuns(control.getAudioData().waveform, seamFrom, seamTo);
+    const int paintedRuns =
+        zeroRuns(painted.getAudioData().waveform, seamFrom, seamTo);
+    std::printf("solape: rachas de ceros control %d, lapiz %d\n", controlRuns,
+                paintedRuns);
+    CHECK(paintedRuns <= controlRuns);
+}
 } // namespace
 
 int main()
@@ -387,6 +462,7 @@ int main()
     shortFallAndVibrato();
     crossNoteAndSeams();
     crossNoteTransition();
+    overlapSeam();
     std::cout << "PencilAudioTests: ok\n";
     return 0;
 }

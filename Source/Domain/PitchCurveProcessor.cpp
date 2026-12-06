@@ -539,8 +539,11 @@ namespace
 
     // D-225: the partial rebuild computes only the joins the global rebuild
     // computes, so its window must contain every join window that crosses it.
-    // The expansion is clamped to [lo, hi] (the padded range), so a partial
-    // rebuild never writes outside it.
+    // 0.4.3 (V2): the expansion is NOT clamped to the padded range. A join
+    // window that crosses the window edge (e.g. a 350 ms transition starting
+    // after the padded end) must be contained whole; otherwise the partial
+    // rebuild skips it while it still zeroed part of its window, and the
+    // preview diverges from the full rebuild. The hard bounds are the audio.
     void expandRangeForJoins(const std::vector<DeltaJoin>& joins, int lo, int hi,
                              int& start, int& end)
     {
@@ -1217,7 +1220,9 @@ namespace PitchCurveProcessor
         const int padEnd = maxFrame;
         int windowStart = padStart;
         int windowEnd = padEnd;
-        expandRangeForJoins(layout, padStart, padEnd, windowStart, windowEnd);
+        // 0.4.3 (V2): expand to the audio bounds, not to the padded range, so a
+        // neighbouring transition that crosses the edge is rebuilt whole.
+        expandRangeForJoins(layout, 0, totalFrames, windowStart, windowEnd);
         minFrame = windowStart;
         maxFrame = windowEnd;
 
@@ -1293,7 +1298,9 @@ namespace PitchCurveProcessor
                                             totalFrames, hopSec);
         int windowStart = padStart;
         int windowEnd = padEnd;
-        expandRangeForJoins(layout, padStart, padEnd, windowStart, windowEnd);
+        // 0.4.3 (V2): expand to the audio bounds, not to the padded range, so a
+        // neighbouring transition that crosses the edge is rebuilt whole.
+        expandRangeForJoins(layout, 0, totalFrames, windowStart, windowEnd);
 
         for (int i = windowStart; i < windowEnd; ++i)
             audioData.deltaPitch[static_cast<size_t>(i)] = 0.0f;

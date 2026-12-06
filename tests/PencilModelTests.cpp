@@ -392,6 +392,74 @@ int main()
         }
     }
 
+    // ---- 0.4.3 (V2.4): a partial rebuild keeps a neighbour transition whole ----
+    {
+        std::cout << "partial rebuild neighbour transition\n";
+        auto makeChain = []
+        {
+            Project project;
+            auto &audio = project.getAudioData();
+            audio.sampleRate = SAMPLE_RATE;
+            audio.f0.assign(kFrames, midiToFreq(60.0f));
+            audio.basePitch.assign(kFrames, 60.0f);
+            audio.baseF0.assign(kFrames, midiToFreq(60.0f));
+            audio.deltaPitch.assign(kFrames, 0.0f);
+            audio.voicedMask.assign(kFrames, true);
+            audio.melSpectrogram.assign(kFrames, std::vector<float>(NUM_MELS, 0.0f));
+            for (auto [start, end, midi] :
+                 {std::tuple<int, int, float>{40, 90, 60.0f},
+                  std::tuple<int, int, float>{90, 113, 60.0f},
+                  std::tuple<int, int, float>{113, 170, 67.0f}})
+            {
+                Note note(start, end, midi);
+                note.setSrcStartFrame(start);
+                note.setSrcEndFrame(end);
+                note.setOriginalMidiNote(midi);
+                note.setDeltaPitch(std::vector<float>(
+                    static_cast<size_t>(end - start), 0.0f));
+                note.setOriginalDeltaPitch(std::vector<float>(
+                    static_cast<size_t>(end - start), 0.0f));
+                project.addNote(std::move(note));
+            }
+            // 350 ms transition between the second and third notes: its window
+            // is [102, 124], wider than the first note's padded window (122).
+            project.getNotes()[1].setTransitionOutMs(350);
+            PitchCurveProcessor::rebuildBaseFromNotes(project);
+            return project;
+        };
+
+        Project project = makeChain();
+        Note *first = &project.getNotes()[0];
+        // An edit that changes only the first note's delta layer.
+        first->setBakedDeltaPitch(std::vector<float>(50, 0.4f));
+        PitchCurveProcessor::rebuildDeltaForNotes(project, {first});
+
+        Project full = project;
+        PitchCurveProcessor::rebuildBaseFromNotes(full);
+
+        const auto partialTargets = targets(project);
+        const auto fullTargets = targets(full);
+        float worst = 0.0f;
+        int worstFrame = -1;
+        for (int i = 0; i < kFrames; ++i)
+        {
+            const float difference =
+                std::abs(partialTargets[static_cast<size_t>(i)] -
+                         fullTargets[static_cast<size_t>(i)]);
+            if (difference > worst)
+            {
+                worst = difference;
+                worstFrame = i;
+            }
+        }
+        std::printf("recomposicion parcial: peor %.6f st en %d (ventana vecina "
+                    "102..124)\n", worst, worstFrame);
+        CHECK(worst < 1.0e-4f);
+        // The neighbour transition really is active in that window, so the
+        // parity above is not comparing two flat curves.
+        CHECK(std::abs(fullTargets[113] - fullTargets[112]) > 0.5f);
+    }
+
     // ---- Undo/redo is exact ----
     {
         std::cout << "undo and redo\n";

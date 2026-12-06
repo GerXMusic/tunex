@@ -12,6 +12,7 @@
 
 #include "../Source/Domain/PitchCurveProcessor.h"
 #include "../Source/Models/Project.h"
+#include "../Source/Models/ProjectSerializer.h"
 #include "../Source/UI/PianoRollComponent.h"
 #include "../Source/Undo/PitchUndoManager.h"
 #include "TestAssert.h"
@@ -191,6 +192,38 @@ struct Fixture
             return 0.0f;
         return n.getRenderAdjustedMidiNote() +
                n.getPencilPitch()[static_cast<size_t>(local)];
+    }
+
+    // 0.4.3 (V2): two notes four semitones apart with a long transition, so
+    // revealing the underlying curve after an erase moves it far from the
+    // drawn height (the eraser must not chase that move).
+    void loadWideTransitionProject()
+    {
+        project = Project{};
+        auto &audio = project.getAudioData();
+        audio.sampleRate = SAMPLE_RATE;
+        audio.f0.assign(kFrames, midiToFreq(60.0f));
+        audio.basePitch.assign(kFrames, 60.0f);
+        audio.baseF0.assign(kFrames, midiToFreq(60.0f));
+        audio.deltaPitch.assign(kFrames, 0.0f);
+        audio.voicedMask.assign(kFrames, true);
+        audio.melSpectrogram.assign(kFrames, std::vector<float>(NUM_MELS, 0.0f));
+        project.addNote(makeNote(40, 100, 60.0f));
+        project.addNote(makeNote(100, 180, 69.0f));
+        project.getNotes()[0].setTransitionOutMs(200);
+        PitchCurveProcessor::rebuildBaseFromNotes(project);
+        roll.setProject(&project);
+        roll.setScrollY((MAX_MIDI_NOTE - 64.5f) * roll.getPixelsPerSemitone() +
+                        roll.getPixelsPerSemitone() * 0.5f -
+                        (roll.getHeight() - PianoRollComponent::headerHeight) * 0.5);
+    }
+
+    std::vector<std::vector<std::uint8_t>> masks() const
+    {
+        std::vector<std::vector<std::uint8_t>> result;
+        for (const auto &n : project.getNotes())
+            result.push_back(n.getPencilMask());
+        return result;
     }
 };
 } // namespace
@@ -437,6 +470,248 @@ int main()
         PitchCurveProcessor::rebuildBaseFromNotes(f.project);
         CHECK(std::abs(targetAt(f.project, 100) - targetAt(control, 100)) <
               1.0e-4f);
+    }
+
+    // ---- 0.4.3 (V2): exact/±1 join, shared overlap frame, attack start ----
+    {
+        std::cout << "0.4.3 join and overlap gestures\n";
+        // A gesture that starts before the attack paints from the first voiced
+        // frame of the note.
+        {
+            Fixture f;
+            f.leftDown(30, 60.0f);
+            f.leftDrag(60, 62.0f);
+            f.leftUp(60, 62.0f);
+            CHECK(f.note(0).hasPencilFrames());
+            CHECK(f.note(0).getPencilMask()[0] != 0);
+            CHECK(targetAt(f.project, 40) > 60.0f);
+        }
+
+        // Exact, +1 and -1 contact: both sides carry the stroke and the
+        // renderer keeps one polyline (the geometry rule draw uses).
+        for (int shift : {-1, 0, 1})
+        {
+            Fixture f;
+            f.note(1).setStartFrame(90 + shift);
+            PitchCurveProcessor::rebuildBaseFromNotes(f.project);
+            f.leftDown(60, 60.0f);
+            f.leftDrag(120, 63.0f);
+            f.leftUp(120, 63.0f);
+            CHECK(f.note(0).hasPencilFrames());
+            CHECK(f.note(1).hasPencilFrames());
+            const int leftEdge = f.note(0).getEndFrame() - 1;
+            CHECK(f.note(0).getPencilMask().back() != 0);
+            CHECK(f.note(1).getPencilMask().front() != 0);
+            CHECK(!PitchCurveRenderer::shouldBreakPolyline(
+                true, static_cast<float>(f.note(0).getEndFrame()),
+                static_cast<float>(f.note(1).getStartFrame()), 0, 0));
+            CHECK(std::abs(targetAt(f.project, leftEdge) -
+                           f.paintedMidi(0, leftEdge)) < 1.0e-3f);
+            CHECK(std::abs(targetAt(f.project,
+                                    f.note(1).getStartFrame()) -
+                           f.paintedMidi(1, f.note(1).getStartFrame())) < 1.0e-3f);
+        }
+
+        // Overlap: getNoteAtFrame used to return the first note and leave the
+        // second note's first frame uncovered. The shared frame covers both.
+        {
+            Fixture f;
+            f.project = Project{};
+            auto &audio = f.project.getAudioData();
+            audio.sampleRate = SAMPLE_RATE;
+            audio.f0.assign(kFrames, midiToFreq(60.0f));
+            audio.basePitch.assign(kFrames, 60.0f);
+            audio.baseF0.assign(kFrames, midiToFreq(60.0f));
+            audio.deltaPitch.assign(kFrames, 0.0f);
+            audio.voicedMask.assign(kFrames, true);
+            audio.melSpectrogram.assign(
+                kFrames, std::vector<float>(NUM_MELS, 0.0f));
+            f.project.addNote(makeNote(40, 91, 60.0f));
+            f.project.addNote(makeNote(90, 140, 62.0f));
+            PitchCurveProcessor::rebuildBaseFromNotes(f.project);
+            f.roll.setProject(&f.project);
+
+            f.leftDown(70, 60.0f);
+            f.leftDrag(120, 63.0f);
+            f.leftUp(120, 63.0f);
+            CHECK(f.note(0).hasPencilFrames());
+            CHECK(f.note(1).hasPencilFrames());
+            CHECK(f.note(1).getPencilMask().front() != 0);
+            CHECK(f.note(0).getPencilMask().back() != 0);
+            CHECK(std::abs(targetAt(f.project, 90) - targetAt(f.project, 89)) <
+                  0.6f);
+            CHECK(std::abs(targetAt(f.project, 91) - targetAt(f.project, 90)) <
+                  0.6f);
+
+            // One gesture, one undo, one render; undo/redo restore both notes.
+            CHECK(f.renderRequests == 1);
+            const auto after = f.masks();
+            CHECK(f.history.undo());
+            CHECK(!f.note(0).hasPencilFrames() && !f.note(1).hasPencilFrames());
+            CHECK(f.history.redo());
+            CHECK(f.masks() == after);
+
+            // Reopen keeps the existing trace.
+            const auto json = ProjectSerializer::toJson(f.project, false, true);
+            Project reopened;
+            CHECK(ProjectSerializer::fromJson(reopened, json));
+            CHECK(reopened.getNotes()[0].getPencilMask() == after[0]);
+            CHECK(reopened.getNotes()[1].getPencilMask() == after[1]);
+        }
+    }
+
+    // ---- 0.4.3 (V2): a real gap and an unvoiced edge split the stroke ----
+    {
+        std::cout << "0.4.3 gap and unvoiced edge\n";
+        Fixture f;
+        const Project control = f.project;
+        f.project.getAudioData().voicedMask[100] = false;
+        f.project.getAudioData().voicedMask[101] = false;
+        f.leftDown(70, 60.0f);
+        f.leftDrag(180, 63.0f);
+        f.leftUp(180, 63.0f);
+        for (int frame : {100, 101})
+        {
+            const int local = frame - f.note(1).getStartFrame();
+            CHECK(f.note(1).getPencilMask()[static_cast<size_t>(local)] == 0);
+            CHECK(std::abs(targetAt(f.project, frame) -
+                           targetAt(control, frame)) < 1.0e-6f);
+        }
+        // The real gap after the second note is not bridged by a painted run.
+        CHECK(f.note(2).getPencilMask().front() != 0);
+
+        // A region change paints each side but does not join them: the run
+        // ramps at the boundary, unlike the same gesture inside one region.
+        {
+            Fixture region;
+            region.project.getAudioData().segmentChunkRanges = {{0, 90},
+                                                                {90, 400}};
+            region.leftDown(70, 60.0f);
+            region.leftDrag(110, 62.0f);
+            region.leftUp(110, 62.0f);
+            CHECK(region.note(0).getPencilMask().back() != 0);
+            CHECK(region.note(1).getPencilMask().front() != 0);
+            CHECK(PitchCurveRenderer::shouldBreakPolyline(
+                true, static_cast<float>(region.note(0).getEndFrame()),
+                static_cast<float>(region.note(1).getStartFrame()), 0, 1));
+            const float regionEdge = targetAt(region.project, 89);
+
+            Fixture sameRegion;
+            sameRegion.leftDown(70, 60.0f);
+            sameRegion.leftDrag(110, 62.0f);
+            sameRegion.leftUp(110, 62.0f);
+            const float joinedEdge = targetAt(sameRegion.project, 89);
+            CHECK(joinedEdge - regionEdge > 0.5f);
+        }
+    }
+
+    // ---- 0.4.3 (V2.3): the eraser uses the visible composite curve ----
+    {
+        std::cout << "0.4.3 eraser ramp click\n";
+        Fixture f;
+        f.leftDown(46, 62.0f);
+        f.leftDrag(56, 62.0f);
+        f.leftUp(56, 62.0f);
+        const int local = 46 - f.note(0).getStartFrame();
+        CHECK(f.note(0).getPencilMask()[static_cast<size_t>(local)] != 0);
+        const float visible = targetAt(f.project, 46);
+        const float raw = f.paintedMidi(0, 46);
+        // The visible ramp sits away from the raw pencil height.
+        CHECK(std::abs(raw - visible) > 0.5f);
+
+        // A brief right click on the visible ramp erases, no menu.
+        f.menus = 0;
+        f.rightDown(46, visible);
+        f.rightUp(46, visible);
+        CHECK(f.menus == 0);
+        CHECK(f.note(0).getPencilMask()[static_cast<size_t>(local)] == 0);
+    }
+
+    // ---- 0.4.3 (V2.3): one long sweep == several short sweeps ----
+    {
+        std::cout << "0.4.3 eraser long vs short\n";
+        auto erased = [](bool shortSegments)
+        {
+            Fixture f;
+            f.loadWideTransitionProject();
+            // A flat stroke at 64.5 st, four and a half semitones from either
+            // note, so erasing moves the visible curve far away.
+            f.leftDown(50, 64.5f);
+            f.leftDrag(150, 64.5f);
+            f.leftUp(150, 64.5f);
+            CHECK(std::abs(targetAt(f.project, 80) - 64.5f) < 1.0e-2f);
+
+            f.rightDown(66, 64.5f);
+            if (shortSegments)
+            {
+                for (int frame = 70; frame <= 140; frame += 4)
+                    f.rightDrag(frame, 64.5f);
+                f.rightDrag(140, 64.5f);
+                f.rightUp(140, 64.5f);
+            }
+            else
+            {
+                f.rightDrag(140, 64.5f);
+                f.rightUp(140, 64.5f);
+            }
+            CHECK(f.renderRequests == 2);
+            CHECK(f.menus == 0);
+            return f.masks();
+        };
+        const auto single = erased(false);
+        const auto many = erased(true);
+        if (single != many)
+        {
+            for (size_t n = 0; n < single.size() && n < many.size(); ++n)
+            {
+                for (size_t i = 0; i < single[n].size(); ++i)
+                    if (single[n][i] != many[n][i])
+                        std::printf("mask diff note %zu frame %zu: long %u short %u\n",
+                                    n, i, unsigned(single[n][i]),
+                                    unsigned(many[n][i]));
+            }
+        }
+        CHECK(single == many);
+        // The whole interior of the stroke is gone, not a comb of teeth.
+        for (int frame = 70; frame <= 99; ++frame)
+            CHECK(single[0][static_cast<size_t>(frame - 40)] == 0);
+        for (int frame = 100; frame <= 136; ++frame)
+            CHECK(single[1][static_cast<size_t>(frame - 100)] == 0);
+    }
+
+    // ---- 0.4.3 (V2): preview and a real full rebuild agree after a gesture ----
+    {
+        std::cout << "0.4.3 gesture rebuild parity\n";
+        Fixture f;
+        f.loadWideTransitionProject();
+        f.leftDown(50, 64.5f);
+        f.leftDrag(150, 64.5f);
+        f.leftUp(150, 64.5f);
+        f.rightDown(66, 64.5f);
+        f.rightDrag(140, 64.5f);
+        f.rightUp(140, 64.5f);
+
+        Project rebuilt = f.project;
+        PitchCurveProcessor::rebuildBaseFromNotes(rebuilt);
+        float worst = 0.0f;
+        int worstFrame = -1;
+        for (int frame = 0; frame < kFrames; ++frame)
+        {
+            const float difference = std::abs(targetAt(f.project, frame) -
+                                              targetAt(rebuilt, frame));
+            if (difference > worst)
+            {
+                worst = difference;
+                worstFrame = frame;
+            }
+        }
+        std::printf("gesto vs reconstruccion completa: peor %.6f st en %d\n",
+                    worst, worstFrame);
+        CHECK(worst < 1.0e-4f);
+        // The erased span recovered the underlying transition, not the stroke.
+        CHECK(std::abs(targetAt(f.project, 80) - 60.0f) < 0.2f);
+        CHECK(std::abs(targetAt(f.project, 100) -
+                       targetAt(rebuilt, 100)) < 1.0e-4f);
     }
 
     std::cout << "PencilGestureTests: ok\n";
