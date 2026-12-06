@@ -90,8 +90,14 @@ void MainComponent::constructWireCallbacks() {
   parameterPanel.onWaveformHeightChanged = [this](double heightPercent)
   {
     settingsManager->setWaveformHeightPercent(heightPercent);
-    pianoRoll.setWaveformVisualGain(
+    pianoRollView.setWaveformVisualGain(
         static_cast<float>(heightPercent / 100.0));
+  };
+  // D-455: the floating slider above the vertical zoom writes the same setting.
+  pianoRollView.onWaveformHeightChanged = [this](double heightPercent)
+  {
+    settingsManager->setWaveformHeightPercent(heightPercent);
+    parameterPanel.setWaveformHeight(heightPercent);
   };
   parameterPanel.onLanguageChanged = [this](const juce::String &languageCode)
   {

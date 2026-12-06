@@ -30,6 +30,9 @@ public:
   /** The overview strip is view state, not item state (N12/D-354). */
   bool isOverviewVisible() const { return overviewVisible; }
   std::function<void(bool)> onOverviewVisibilityChanged;
+  // D-455: main-view waveform height (25–400 %), persisted by the host.
+  std::function<void(double)> onWaveformHeightChanged;
+  void setWaveformVisualGain(float gain);
   void setRegionPreviews(MainViewRegionPreviewList previews);
   // N10 (D-350): the overview draws the inactive items from the document
   // index (the real Notes), so it is published here too.
@@ -91,10 +94,13 @@ private:
   FloatingZoomSliderLookAndFeel floatingZoomSliderLookAndFeel;
   FloatingControlBackground zoomXBackground;
   FloatingControlBackground zoomYBackground;
+  FloatingControlBackground waveformHeightBackground;
   juce::Slider zoomXSlider;
   juce::Slider zoomYSlider;
+  juce::Slider waveformHeightSlider;
   juce::Rectangle<float> zoomXBg;
   juce::Rectangle<float> zoomYBg;
+  juce::Rectangle<float> waveformHeightBg;
   juce::Rectangle<float> toggleBg;
   double lastOverviewCursorTime = -1.0;
   float overviewAnimationProgress = 0.0f;

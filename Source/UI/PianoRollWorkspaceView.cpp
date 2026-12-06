@@ -189,10 +189,28 @@ PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
   addAndMakeVisible(overviewCard);
   addAndMakeVisible(zoomXBackground);
   addAndMakeVisible(zoomYBackground);
+  addAndMakeVisible(waveformHeightBackground);
   addAndMakeVisible(autoZoomButton);
   addAndMakeVisible(overviewToggleButton);
   addAndMakeVisible(zoomXSlider);
   addAndMakeVisible(zoomYSlider);
+  waveformHeightSlider.setSliderStyle(juce::Slider::LinearVertical);
+  waveformHeightSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+  waveformHeightSlider.setLookAndFeel(&floatingZoomSliderLookAndFeel);
+  waveformHeightSlider.setRange(25.0, 400.0, 1.0);
+  waveformHeightSlider.setValue(
+      static_cast<double>(pianoRoll.getWaveformVisualGain()) * 100.0,
+      juce::dontSendNotification);
+  waveformHeightSlider.setTooltip(TR("panel.waveform_height"));
+  waveformHeightSlider.onValueChange = [this]()
+  {
+    const float gain =
+        static_cast<float>(waveformHeightSlider.getValue() / 100.0);
+    pianoRoll.setWaveformVisualGain(gain);
+    if (onWaveformHeightChanged)
+      onWaveformHeightChanged(waveformHeightSlider.getValue());
+  };
+  addAndMakeVisible(waveformHeightSlider);
   addChildComponent(toolPill);
 
   pianoRoll.onShowToolPill = [this](juce::Point<int> screenPoint)
@@ -292,15 +310,30 @@ void PianoRollWorkspaceView::resized()
       autoZoomButton.getY() - overlayVerticalGap - zoomSliderHeight,
       zoomSliderWidth, zoomSliderHeight);
 
+  auto waveformHeightRect = juce::Rectangle<int>(
+      zoomYLeft,
+      zoomYRect.getY() - overlayVerticalGap - zoomSliderHeight,
+      zoomSliderWidth, zoomSliderHeight);
+
   zoomXSlider.setBounds(zoomXRect);
   zoomYSlider.setBounds(zoomYRect);
+  waveformHeightSlider.setBounds(waveformHeightRect);
 
   zoomXBg = zoomXRect.toFloat();
   zoomYBg = zoomYRect.toFloat();
+  waveformHeightBg = waveformHeightRect.toFloat();
   toggleBg = overviewToggleButton.getBounds().toFloat();
 
   zoomXBackground.setBounds(zoomXBg.toNearestInt());
   zoomYBackground.setBounds(zoomYBg.toNearestInt());
+  waveformHeightBackground.setBounds(waveformHeightBg.toNearestInt());
+}
+
+void PianoRollWorkspaceView::setWaveformVisualGain(float gain)
+{
+  pianoRoll.setWaveformVisualGain(gain);
+  waveformHeightSlider.setValue(static_cast<double>(gain) * 100.0,
+                                juce::dontSendNotification);
 }
 
 void PianoRollWorkspaceView::setTrackViewModeAvailable(bool available)

@@ -545,84 +545,44 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
                 renderedWidth / static_cast<float>(numPoints - 1);
             sibilantLines.clear();
 
-            // One closed subpath per run: the body follows the smoothed
-            // envelope (Melodyne-like) and a sibilant run is only vertical
-            // strokes, scaled to its own peak so it is readable without
-            // inventing a fixed rectangle.
-            size_t runStart = 0;
-            while (runStart < numPoints)
-            {
-              size_t runEnd = runStart + 1;
-              while (runEnd < numPoints &&
-                     pointClasses[runEnd] == pointClasses[runStart])
-                ++runEnd;
+            // One continuous silhouette over the whole note, built from the
+            // same envelope for the vowel and the sibilant. The S adds its
+            // vertical strokes on top; it is not a hole and has no separate
+            // height (D-455).
+            wavePath.startNewSubPath(
+                left, centreY - waveValues[0] * waveHeight * 0.5f);
+            for (size_t i = 1; i < numPoints; ++i)
+              wavePath.lineTo(left + static_cast<float>(i) * step,
+                              centreY - waveValues[i] * waveHeight * 0.5f);
+            for (size_t i = numPoints; i-- > 0;)
+              wavePath.lineTo(left + static_cast<float>(i) * step,
+                              centreY + waveValues[i] * waveHeight * 0.5f);
+            wavePath.closeSubPath();
 
+            size_t index = 0;
+            while (index < numPoints)
+            {
+              if (pointClasses[index] !=
+                  VisualWaveformEnvelope::PointClass::Sibilant)
+              {
+                ++index;
+                continue;
+              }
+              const size_t runStart = index;
+              while (index < numPoints &&
+                     pointClasses[index] ==
+                         VisualWaveformEnvelope::PointClass::Sibilant)
+                ++index;
+              const size_t runEnd = index;
               const float x0 = left + static_cast<float>(runStart) * step;
               const float x1 = left + static_cast<float>(runEnd - 1) * step;
-              const bool isSibilant =
-                  pointClasses[runStart] ==
-                  VisualWaveformEnvelope::PointClass::Sibilant;
-
-              if (isSibilant)
+              for (float x = x0 + 1.0f; x <= x1; x += 2.0f)
               {
-                // D-454: the strokes use the same envelope value and global
-                // scale as the note body. No separate height.
-                for (float x = x0 + 1.0f; x <= x1; x += 2.0f)
-                {
-                  const auto nearest = static_cast<size_t>(juce::jlimit(
-                      static_cast<int>(runStart), static_cast<int>(runEnd - 1),
-                      static_cast<int>(std::lround((x - left) / step))));
-                  sibilantLines.push_back({x, waveValues[nearest]});
-                }
+                const auto nearest = static_cast<size_t>(juce::jlimit(
+                    static_cast<int>(runStart), static_cast<int>(runEnd - 1),
+                    static_cast<int>(std::lround((x - left) / step))));
+                sibilantLines.push_back({x, waveValues[nearest]});
               }
-              else
-              {
-                // D-453: fade the body where it touches a sibilant, so the
-                // style change has no vertical wall.
-                const int taper =
-                    VisualWaveformEnvelope::kSibilantBoundaryTaperPoints;
-                const bool fadeIn =
-                    runStart > 0 &&
-                    pointClasses[runStart - 1] ==
-                        VisualWaveformEnvelope::PointClass::Sibilant;
-                const bool fadeOut =
-                    runEnd < numPoints &&
-                    pointClasses[runEnd] ==
-                        VisualWaveformEnvelope::PointClass::Sibilant;
-                const auto normalAmplitude = [&](size_t index)
-                {
-                  float value = waveValues[index];
-                  if (fadeIn)
-                  {
-                    const int distance = static_cast<int>(index - runStart);
-                    if (distance < taper)
-                      value *= static_cast<float>(distance + 1) /
-                               static_cast<float>(taper + 1);
-                  }
-                  if (fadeOut)
-                  {
-                    const int distance =
-                        static_cast<int>(runEnd - 1 - index);
-                    if (distance < taper)
-                      value *= static_cast<float>(distance + 1) /
-                               static_cast<float>(taper + 1);
-                  }
-                  return value;
-                };
-
-                wavePath.startNewSubPath(
-                    x0, centreY - normalAmplitude(runStart) * waveHeight * 0.5f);
-                for (size_t i = runStart + 1; i < runEnd; ++i)
-                  wavePath.lineTo(left + static_cast<float>(i) * step,
-                                  centreY -
-                                      normalAmplitude(i) * waveHeight * 0.5f);
-                for (size_t i = runEnd; i-- > runStart;)
-                  wavePath.lineTo(left + static_cast<float>(i) * step,
-                                  centreY +
-                                      normalAmplitude(i) * waveHeight * 0.5f);
-                wavePath.closeSubPath();
-              }
-              runStart = runEnd;
             }
 
             hasWave = true;

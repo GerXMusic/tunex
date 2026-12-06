@@ -313,7 +313,7 @@ void MainComponent::constructInitialUiState() {
   applyUiBrightness(settingsManager->getUiBrightnessPercent());
   parameterPanel.setWaveformHeight(
       settingsManager->getWaveformHeightPercent());
-  pianoRoll.setWaveformVisualGain(
+  pianoRollView.setWaveformVisualGain(
       static_cast<float>(settingsManager->getWaveformHeightPercent() / 100.0));
 }
 
