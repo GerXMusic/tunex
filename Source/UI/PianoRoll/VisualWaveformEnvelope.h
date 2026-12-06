@@ -33,9 +33,8 @@ constexpr float kSilenceRelativeFloor = 0.20f;
 // silent run (and the first ones after it) get a short linear ramp.
 constexpr int kSilenceTaperPoints = 6;
 constexpr float kSibilantZcrThreshold = 0.18f;
-// D-453: a sibilant is quiet next to the vowel, so its own peak fills this
-// fraction of the note height; the strokes still follow its envelope shape.
-constexpr float kSibilantTargetAmplitude = 0.80f;
+// D-454: no separate sibilant height. The strokes use the same envelope and
+// the same global scale as the note body; only the drawing style changes.
 // Short fade of the normal body where it meets a sibilant run, so the style
 // change has no vertical wall.
 constexpr int kSibilantBoundaryTaperPoints = 5;

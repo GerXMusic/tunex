@@ -565,22 +565,14 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
 
               if (isSibilant)
               {
-                float runPeak = 0.0f;
-                for (size_t i = runStart; i < runEnd; ++i)
-                  runPeak = std::max(runPeak, i < rawValues.size() ? rawValues[i] : 0.0f);
-                const float scale =
-                    runPeak > 0.0f
-                        ? VisualWaveformEnvelope::kSibilantTargetAmplitude /
-                              runPeak
-                        : 0.0f;
+                // D-454: the strokes use the same envelope value and global
+                // scale as the note body. No separate height.
                 for (float x = x0 + 1.0f; x <= x1; x += 2.0f)
                 {
                   const auto nearest = static_cast<size_t>(juce::jlimit(
                       static_cast<int>(runStart), static_cast<int>(runEnd - 1),
                       static_cast<int>(std::lround((x - left) / step))));
-                  const float raw =
-                      nearest < rawValues.size() ? rawValues[nearest] : 0.0f;
-                  sibilantLines.push_back({x, std::min(1.0f, raw * scale)});
+                  sibilantLines.push_back({x, waveValues[nearest]});
                 }
               }
               else
