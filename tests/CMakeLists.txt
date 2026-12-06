@@ -149,7 +149,9 @@ set(PITCHNET_TEST_SOURCES
     PluginStateArchiveTests.cpp
     SynthesisEngineShareTests.cpp
     TimelineCoordinateTests.cpp
-    VisualWaveformEnvelopeTests.cpp)
+    VisualWaveformEnvelopeTests.cpp
+    # D-450 (0.4.5): sibilant hatch in the real NoteRenderer and F0 gating.
+    NoteVisualStyleTests.cpp)
 
 foreach(test_source IN LISTS PITCHNET_TEST_SOURCES)
     get_filename_component(test_name ${test_source} NAME_WE)
@@ -452,6 +454,11 @@ target_link_libraries(TonicEstimationTests PRIVATE pitchnet_ui)
 target_link_libraries(PencilModelTests PRIVATE pitchnet_ui)
 # 0.4.0 (V6): the real piano-roll mouse path.
 target_link_libraries(PencilGestureTests PRIVATE pitchnet_ui)
+
+# D-450 (0.4.5): the note body renderer and the pitch-curve visibility rule.
+target_link_libraries(NoteVisualStyleTests PRIVATE pitchnet_ui)
+target_compile_definitions(NoteVisualStyleTests PRIVATE
+    PITCHNET_SOURCE_DIR="${CMAKE_SOURCE_DIR}/Source")
 
 # S4d (D-254): el cierre del render del plugin limpia por revision, no todo.
 add_executable(EditRenderCloseTests EditRenderCloseTests.cpp)

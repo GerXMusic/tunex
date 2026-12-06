@@ -62,6 +62,16 @@ bool isContinuousSplitPair(const Note &left, const Note &right)
   return left.getEndFrame() == right.getStartFrame() &&
          left.getSrcEndFrame() == right.getSrcStartFrame();
 }
+
+// D-450: rectangle of a sibilant run, so the vertical lines can be drawn over
+// the filled band.
+struct SibilantBand
+{
+  float x0;
+  float x1;
+  float top;
+  float bottom;
+};
 } // namespace
 
 void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
@@ -151,6 +161,12 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
   // Pre-allocated scratch buffers to avoid per-note heap allocations
   std::vector<float> waveValues;
   waveValues.reserve(2048);
+  std::vector<float> rawValues;
+  rawValues.reserve(2048);
+  std::vector<float> zcrValues;
+  zcrValues.reserve(2048);
+  std::vector<VisualWaveformEnvelope::PointClass> pointClasses;
+  std::vector<SibilantBand> sibilantBands;
 
   const bool isMultiDragging = pitchEditor && pitchEditor->isDraggingMultiNotes();
   const bool isSingleDragging =
@@ -246,12 +262,11 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
     int endSample = 0;
     if (samples && totalSamples > 0)
     {
-      const float sampleStartFrame = note.hasTimingPreview()
-                                         ? static_cast<float>(note.getSrcStartFrame())
-                                         : note.getVisualStartFrame();
-      const float sampleEndFrame = note.hasTimingPreview()
-                                       ? static_cast<float>(note.getSrcEndFrame())
-                                       : note.getVisualEndFrame();
+      // D-450: the envelope always samples the SOURCE span. The note may have
+      // been moved or stretched (destination frames differ); sampling the
+      // destination span drew unrelated audio over the note.
+      const float sampleStartFrame = static_cast<float>(note.getSrcStartFrame());
+      const float sampleEndFrame = static_cast<float>(note.getSrcEndFrame());
       startSample = static_cast<int>(framesToSeconds(sampleStartFrame) *
                                      audioData.sampleRate);
       endSample = static_cast<int>(framesToSeconds(sampleEndFrame) *
@@ -405,12 +420,13 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
       int endSample = 0;
       if (samples && totalSamples > 0)
       {
-        const float sampleStartFrame = note.hasTimingPreview()
-                                           ? static_cast<float>(note.getSrcStartFrame())
-                                           : note.getVisualStartFrame();
-        const float sampleEndFrame = note.hasTimingPreview()
-                                         ? static_cast<float>(note.getSrcEndFrame())
-                                         : note.getVisualEndFrame();
+        // D-450: source span, always. The x position/width still come from the
+        // visual (destination) range, so a timing edit compresses/expands the
+        // shape but never shows audio from another segment.
+        const float sampleStartFrame =
+            static_cast<float>(note.getSrcStartFrame());
+        const float sampleEndFrame =
+            static_cast<float>(note.getSrcEndFrame());
         startSample = static_cast<int>(framesToSeconds(sampleStartFrame) *
                                        audioData.sampleRate);
         endSample = static_cast<int>(framesToSeconds(sampleEndFrame) *
@@ -448,11 +464,45 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
           const int pointCount = std::max(
               2, std::min(1024,
                           static_cast<int>(std::ceil(renderedWidth)) + 1));
+          const VisualWaveformEnvelope::SilenceGate gate{
+              VisualWaveformEnvelope::kSilenceAbsoluteFloor,
+              VisualWaveformEnvelope::kSilenceRelativeFloor};
           waveValues = VisualWaveformEnvelope::build(
               samples, totalSamples, startSample, endSample, pointCount,
               renderedWidth, audioData.sampleRate, pixelsPerSecond, true,
               pitchToolController ? pitchToolController->getAmplitudePreviewGain(note)
-                                  : 1.0f);
+                                  : 1.0f,
+              {}, gate, &zcrValues, &rawValues);
+
+          // D-450: classify each point from the un-gated envelope so a quiet
+          // "s" is still recognised as a sibilant even when the gate would
+          // zero it as a tail.
+          const size_t numPoints = waveValues.size();
+          pointClasses.assign(numPoints, VisualWaveformEnvelope::PointClass::Normal);
+          const auto &voicedMask = audioData.voicedMask;
+          const int srcStartFrame = note.getSrcStartFrame();
+          const int srcEndFrame = note.getSrcEndFrame();
+          const int srcFrameSpan = std::max(0, srcEndFrame - srcStartFrame - 1);
+          const float rawPeak = VisualWaveformEnvelope::peakOf(rawValues);
+          for (size_t i = 0; i < numPoints; ++i)
+          {
+            const double position =
+                numPoints > 1 ? static_cast<double>(i) /
+                                    static_cast<double>(numPoints - 1)
+                              : 0.0;
+            const int frame = srcStartFrame +
+                              static_cast<int>(std::lround(position * srcFrameSpan));
+            const bool voiced =
+                voicedMask.empty() ||
+                (frame >= 0 && frame < static_cast<int>(voicedMask.size()) &&
+                 voicedMask[static_cast<size_t>(frame)]);
+            const float zcr =
+                i < zcrValues.size() ? zcrValues[i] : 0.0f;
+            const float raw = i < rawValues.size() ? rawValues[i] : 0.0f;
+            pointClasses[i] = VisualWaveformEnvelope::classifyPoint(
+                voiced, zcr, raw, VisualWaveformEnvelope::kSilenceAbsoluteFloor,
+                VisualWaveformEnvelope::kSilenceRelativeFloor, rawPeak);
+          }
 
           // The envelope is an absolute RMS, so on quiet material it shrinks
           // to a couple of pixels and the note reads as a plain bar. Lift
@@ -469,32 +519,61 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
                 for (auto &value : waveValues)
                   value = std::min(1.0f, value * gain);
             }
+            // D-450: the gate also runs after normalisation.
+            VisualWaveformEnvelope::applySilenceGate(
+                waveValues, VisualWaveformEnvelope::kSilenceAbsoluteFloor,
+                VisualWaveformEnvelope::kSilenceRelativeFloor);
           }
 
-          const size_t numPoints = waveValues.size();
           if (numPoints >= 2)
           {
             const float step =
                 renderedWidth / static_cast<float>(numPoints - 1);
-            // A silent note still leaves a thin blue ribbon rather than
-            // vanishing, so it can be found and clicked.
-            const auto amplitudeAt = [&](size_t index)
-            {
-              return std::max(0.10f, waveValues[index]);
-            };
+            sibilantBands.clear();
 
-            wavePath.startNewSubPath(
-                left, centreY - amplitudeAt(0) * waveHeight * 0.5f);
-            for (size_t i = 1; i < numPoints; ++i)
-              wavePath.lineTo(left + static_cast<float>(i) * step,
-                              centreY -
-                                  amplitudeAt(i) * waveHeight * 0.5f);
-            for (int i = static_cast<int>(numPoints) - 1; i >= 0; --i)
-              wavePath.lineTo(
-                  left + static_cast<float>(i) * step,
-                  centreY + amplitudeAt(static_cast<size_t>(i)) *
-                                waveHeight * 0.5f);
-            wavePath.closeSubPath();
+            // One closed subpath per run: silent runs collapse to the centre
+            // line (no 0.10 ribbon), sibilant runs are a plain band that the
+            // hatch below turns into vertical lines.
+            size_t runStart = 0;
+            while (runStart < numPoints)
+            {
+              size_t runEnd = runStart + 1;
+              while (runEnd < numPoints &&
+                     pointClasses[runEnd] == pointClasses[runStart])
+                ++runEnd;
+
+              const float x0 = left + static_cast<float>(runStart) * step;
+              const float x1 = left + static_cast<float>(runEnd - 1) * step;
+
+              if (pointClasses[runStart] ==
+                  VisualWaveformEnvelope::PointClass::Sibilant)
+              {
+                float top = centreY;
+                float bottom = centreY;
+                VisualWaveformEnvelope::sibilantBand(centreY, waveHeight,
+                                                     top, bottom);
+                const float bandWidth =
+                    std::max(1.0f, x1 - x0 + (runEnd < numPoints ? step : 0.0f));
+                wavePath.addRectangle(x0, top, bandWidth, bottom - top);
+                sibilantBands.push_back({x0, x0 + bandWidth, top, bottom});
+              }
+              else
+              {
+                wavePath.startNewSubPath(
+                    x0, centreY - waveValues[runStart] * waveHeight * 0.5f);
+                for (size_t i = runStart + 1; i < runEnd; ++i)
+                  wavePath.lineTo(left + static_cast<float>(i) * step,
+                                  centreY -
+                                      waveValues[i] * waveHeight * 0.5f);
+                for (size_t i = runEnd; i-- > runStart;)
+                  wavePath.lineTo(left + static_cast<float>(i) * step,
+                                  centreY +
+                                      waveValues[i] * waveHeight * 0.5f);
+                wavePath.closeSubPath();
+              }
+              runStart = runEnd;
+            }
+
             hasWave = true;
             bodyShape = wavePath;
           }
@@ -536,6 +615,19 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
             }
           }
 
+          // D-450: Melodyne-style vertical lines over the sibilant spans. The
+          // band is filled with the note gradient; these strokes make it read
+          // as noise, not as a vowel envelope.
+          if (!sibilantBands.empty())
+          {
+            g.setColour(greyscale
+                            ? juce::Colour(0xFF6E6E6Eu)
+                            : juce::Colour(0xFF1E4C7Au).withAlpha(0.95f));
+            for (const auto &band : sibilantBands)
+              for (float x = band.x0 + 1.0f; x < band.x1; x += 2.5f)
+                g.drawLine(x, band.top + 1.0f, x, band.bottom - 1.0f, 1.0f);
+          }
+
           noFill.reset();
 
           // The contour follows the waveform. Selection is a brighter edge,
@@ -572,7 +664,10 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
         waveValues = VisualWaveformEnvelope::build(
             samples, totalSamples, startSample, endSample, pointCount, w,
             audioData.sampleRate, pixelsPerSecond, true,
-            pitchToolController ? pitchToolController->getAmplitudePreviewGain(note) : 1.0f);
+            pitchToolController ? pitchToolController->getAmplitudePreviewGain(note) : 1.0f,
+            {},
+            {VisualWaveformEnvelope::kSilenceAbsoluteFloor,
+             VisualWaveformEnvelope::kSilenceRelativeFloor});
 
         const size_t numPoints = waveValues.size();
         if (numPoints < 2)
