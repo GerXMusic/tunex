@@ -336,6 +336,54 @@ int main()
         CHECK(f.renderRequests == 0);
     }
 
+    // ---- 0.4.2 (V2.1): a ±1 contact is the same join the connector shows ----
+    {
+        std::cout << "plus/minus one join\n";
+        Fixture f;
+        f.note(1).setStartFrame(91); // one frame after note 0's end (90)
+        PitchCurveProcessor::rebuildBaseFromNotes(f.project);
+        f.leftDown(70, 60.0f);
+        f.leftDrag(110, 63.0f);
+        f.leftUp(110, 63.0f);
+        CHECK(f.note(0).hasPencilFrames() && f.note(1).hasPencilFrames());
+        CHECK(f.renderRequests == 1);
+        // The left note's last frame follows the stroke instead of ramping to
+        // the transition: the ±1 contact is joined.
+        const float paintedLeft = f.paintedMidi(0, 89);
+        CHECK(std::abs(targetAt(f.project, 89) - paintedLeft) < 1.0e-3f);
+    }
+
+    // ---- 0.4.2 (V2.2): a fast right sweep erases the whole path ----
+    {
+        std::cout << "fast eraser sweep\n";
+        Fixture f;
+        f.leftDown(50, 60.0f);
+        f.leftDrag(70, 64.0f);
+        f.leftUp(70, 64.0f);
+        const int midLocal = 60 - f.note(0).getStartFrame();
+        CHECK(f.note(0).getPencilMask()[static_cast<size_t>(midLocal)] != 0);
+
+        // A single large drag: the old code only erased under the final event.
+        f.rightDown(50, 60.0f);
+        f.rightDrag(70, 64.0f);
+        f.rightUp(70, 64.0f);
+        CHECK(f.note(0).getPencilMask()[static_cast<size_t>(midLocal)] == 0);
+        CHECK(f.renderRequests == 2);
+        CHECK(f.menus == 0);
+    }
+
+    // ---- 0.4.2 (V2.2): a right drag that never touches the drawing is empty ----
+    {
+        std::cout << "empty eraser drag\n";
+        Fixture f;
+        f.rightDown(250, 80.0f);
+        f.rightDrag(300, 80.0f);
+        f.rightUp(300, 80.0f);
+        CHECK(f.menus == 0); // a drag never opens the menu
+        CHECK(f.renderRequests == 0);
+        CHECK(!f.history.canUndo());
+    }
+
     // ---- Pencil across an active transition (V3) ----
     {
         std::cout << "transition join gesture\n";
@@ -344,9 +392,16 @@ int main()
         const Project control = f.project;
         f.leftDown(70, 61.0f);
         f.leftDrag(120, 62.5f);
-        // Preview during the drag is the target the commit will leave.
-        const float previewAtJoin = targetAt(f.project, 100);
+        // Preview during the drag is the target the commit will leave, over the
+        // whole affected span (not only the join).
+        std::vector<float> preview;
+        for (int frame = 70; frame <= 120; ++frame)
+            preview.push_back(targetAt(f.project, frame));
         f.leftUp(120, 62.5f);
+        const float previewAtJoin = preview[100 - 70];
+        for (int frame = 70; frame <= 120; ++frame)
+            CHECK(std::abs(targetAt(f.project, frame) -
+                           preview[static_cast<size_t>(frame - 70)]) < 1.0e-4f);
         const float paintedLeft = f.paintedMidi(0, 99);
         const float paintedRight = f.paintedMidi(1, 100);
         CHECK(f.renderRequests == 1);

@@ -1165,6 +1165,10 @@ private:
   bool pencilRightOnDrawing = false;
   juce::Point<float> pencilRightDownPosition;
   juce::Point<float> pencilPointerWorld;
+  // 0.4.2 (V2.2): the eraser sweeps from the previous pointer position and
+  // repaints its footprint even when the mask under it does not change.
+  juce::Point<float> pencilLastEraseWorld;
+  bool pencilHasLastEraseWorld = false;
   int pencilLastFrame = -1;
   float pencilLastMidi = 0.0f;
   int secondsToPencilFrame(float worldX) const;
@@ -1173,7 +1177,12 @@ private:
   void ensurePencilSize(Note &note);
   void applyPencilFrames(const std::vector<int> &frames,
                          const std::vector<float> &midiValues);
+  bool erasePencilAt(float worldX, float worldY,
+                     std::vector<Note *> &affected);
+  void erasePencilAlongSegment(juce::Point<float> from, juce::Point<float> to);
   void erasePencilInRange(float worldX, float worldY);
+  void repaintPencilEraser(const juce::Point<float> &from,
+                           const juce::Point<float> &to);
   void finishPencilGesture();
   float fadeGesturePreviewCurve = 0.0f;
   // 0.3.0 (V4): contextual transition join.

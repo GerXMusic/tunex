@@ -181,11 +181,17 @@ bool PianoRollComponent::isPencilDrawingAt(float worldX, float worldY) const
 
 void PianoRollComponent::erasePencilInRange(float worldX, float worldY)
 {
+    erasePencilAlongSegment({worldX, worldY}, {worldX, worldY});
+}
+
+bool PianoRollComponent::erasePencilAt(float worldX, float worldY,
+                                       std::vector<Note *> &affected)
+{
     if (project == nullptr)
-        return;
+        return false;
     const int center = secondsToPencilFrame(worldX);
     if (center < 0)
-        return;
+        return false;
     const double framesPerPixel =
         static_cast<double>(SAMPLE_RATE) /
         (static_cast<double>(HOP_SIZE) *
@@ -193,7 +199,8 @@ void PianoRollComponent::erasePencilInRange(float worldX, float worldY)
     const int half = std::max(1, static_cast<int>(std::ceil(
                                      kEraserRadiusPx * framesPerPixel)));
     const float globalOffset = project->getGlobalPitchOffset();
-    std::vector<Note *> affected;
+    const auto &audio = project->getAudioData();
+    bool changed = false;
     for (int frame = std::max(0, center - half);
          frame <= center + half; ++frame)
     {
@@ -205,9 +212,18 @@ void PianoRollComponent::erasePencilInRange(float worldX, float worldY)
             local >= static_cast<int>(note->getPencilMask().size()) ||
             note->getPencilMask()[static_cast<size_t>(local)] == 0)
             continue;
-        const float drawnMidi =
+        // 0.4.2 (V2.2): the brush detects the height of the visible composite
+        // curve (base + delta), which includes the pencil's own edge ramps,
+        // instead of the raw target stored in the mask. Only frames that
+        // actually carry pencil coverage can be erased.
+        float drawnMidi =
             note->getRenderAdjustedMidiNote() +
             note->getPencilPitch()[static_cast<size_t>(local)];
+        if (frame >= 0 &&
+            frame < static_cast<int>(audio.basePitch.size()) &&
+            frame < static_cast<int>(audio.deltaPitch.size()))
+            drawnMidi = audio.basePitch[static_cast<size_t>(frame)] +
+                        audio.deltaPitch[static_cast<size_t>(frame)];
         const float drawnY =
             midiToY(drawnMidi + globalOffset) + pixelsPerSemitone * 0.5f;
         if (std::abs(drawnY - worldY) > kEraserRadiusPx)
@@ -219,12 +235,53 @@ void PianoRollComponent::erasePencilInRange(float worldX, float worldY)
         note->markSynthDirty();
         if (std::find(affected.begin(), affected.end(), note) == affected.end())
             affected.push_back(note);
+        changed = true;
+    }
+    return changed;
+}
+
+void PianoRollComponent::erasePencilAlongSegment(juce::Point<float> from,
+                                                 juce::Point<float> to)
+{
+    if (project == nullptr)
+        return;
+    // 0.4.2 (V2.2): a fast right drag must not leave gaps. Sweep the whole
+    // path one pixel at a time instead of only the column under each event.
+    const float distance = from.getDistanceFrom(to);
+    const int steps = juce::jmax(1, static_cast<int>(std::ceil(distance)));
+    std::vector<Note *> affected;
+    for (int i = 0; i <= steps; ++i)
+    {
+        const float t = static_cast<float>(i) / static_cast<float>(steps);
+        erasePencilAt(from.x + (to.x - from.x) * t,
+                      from.y + (to.y - from.y) * t, affected);
     }
     if (affected.empty())
         return;
+    // Recomposition stays inside the touched notes and their join seams.
     PitchCurveProcessor::rebuildDeltaForNotes(*project, affected);
     invalidateBasePitchCache();
     repaint();
+}
+
+void PianoRollComponent::repaintPencilEraser(const juce::Point<float> &from,
+                                             const juce::Point<float> &to)
+{
+    auto footprint = [this](const juce::Point<float> &world)
+    {
+        const float screenX = PianoRollComponent::pianoKeysWidth + world.x -
+                              static_cast<float>(scrollX);
+        const float screenY = PianoRollComponent::headerHeight + world.y -
+                              static_cast<float>(scrollY);
+        return juce::Rectangle<float>(
+                   screenX - kEraserRadiusPx - 1.0f,
+                   screenY - kEraserRadiusPx - 1.0f,
+                   2.0f * (kEraserRadiusPx + 1.0f),
+                   2.0f * (kEraserRadiusPx + 1.0f));
+    };
+    repaint(footprint(from)
+                .getUnion(footprint(to))
+                .getSmallestIntegerContainer());
 }
 
 bool PianoRollComponent::beginPencilGestureAt(const juce::MouseEvent &e,
@@ -240,6 +297,8 @@ bool PianoRollComponent::beginPencilGestureAt(const juce::MouseEvent &e,
         pencilRightDragged = false;
         pencilRightDownPosition = {worldX, worldY};
         pencilRightOnDrawing = isPencilDrawingAt(worldX, worldY);
+        pencilLastEraseWorld = {worldX, worldY};
+        pencilHasLastEraseWorld = true;
         if (pencilRightOnDrawing)
         {
             pencilEraseActive = true;
@@ -255,6 +314,7 @@ bool PianoRollComponent::beginPencilGestureAt(const juce::MouseEvent &e,
 
     pencilStrokeActive = true;
     pencilEraseActive = false;
+    pencilHasLastEraseWorld = false;
     pencilLastFrame = -1;
     updatePencilGestureAt(e, worldX, worldY);
     return true;
@@ -269,7 +329,10 @@ bool PianoRollComponent::updatePencilGestureAt(const juce::MouseEvent &,
 
     if (pencilRightPress)
     {
-        if (pencilRightDownPosition.getDistanceFrom({worldX, worldY}) >
+        const juce::Point<float> current{worldX, worldY};
+        const juce::Point<float> previous =
+            pencilHasLastEraseWorld ? pencilLastEraseWorld : current;
+        if (pencilRightDownPosition.getDistanceFrom(current) >
             kRightDragThresholdPx)
             pencilRightDragged = true;
         if (pencilRightDragged || pencilRightOnDrawing)
@@ -279,8 +342,13 @@ bool PianoRollComponent::updatePencilGestureAt(const juce::MouseEvent &,
                 pencilEraseActive = true;
                 setMouseCursor(eraserMouseCursor);
             }
-            erasePencilInRange(worldX, worldY);
+            erasePencilAlongSegment(previous, current);
         }
+        // 0.4.2 (V2.2): the footprint follows the pointer even when the mask
+        // under it does not change (outside the drawing, or between frames).
+        repaintPencilEraser(previous, current);
+        pencilLastEraseWorld = current;
+        pencilHasLastEraseWorld = true;
         return true;
     }
 
@@ -369,6 +437,7 @@ bool PianoRollComponent::endPencilGestureAt(const juce::MouseEvent &e,
         repaint();
     }
     pencilStrokeActive = false;
+    pencilHasLastEraseWorld = false;
     finishPencilGesture();
 
     if (openMenu)
@@ -398,6 +467,7 @@ void PianoRollComponent::finishPencilGesture()
     pencilBefore.clear();
     pencilLastFrame = -1;
     pencilEraseActive = false;
+    pencilHasLastEraseWorld = false;
     if (entries.empty())
         return;
 
@@ -449,6 +519,7 @@ void PianoRollComponent::cancelPencilGesture()
     pencilRightDragged = false;
     pencilRightOnDrawing = false;
     pencilLastFrame = -1;
+    pencilHasLastEraseWorld = false;
     if (project != nullptr)
         invalidateBasePitchCache();
     setMouseCursor(canvasCursorForCurrentTool());

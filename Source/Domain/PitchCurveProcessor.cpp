@@ -70,11 +70,25 @@ namespace
         return -1;
     }
 
+    bool isPaintablePencilNote(const Note& note)
+    {
+        return !note.isRest() && !note.isDeleted() && !note.isGap() &&
+               !note.isMuted();
+    }
+
+    // 0.4.2 (V2.1): one eligibility rule for the interface, the curve and the
+    // pencil. A join is sounding and paintable when the two notes touch within
+    // one frame (the same tolerance the connector uses), belong to the same
+    // source region and BOTH frames at that edge are voiced. A real gap,
+    // silence or a region change cuts it. Each edge is decided on its own: an
+    // unvoiced end of the note must not cancel a valid join at the other end.
     std::pair<bool, bool> pencilJoinFlags(const Project& project,
                                           const Note& note)
     {
         bool joinedLeft = false;
         bool joinedRight = false;
+        if (!isPaintablePencilNote(note))
+            return {false, false};
         const auto& audioData = project.getAudioData();
         const auto& voiced = audioData.voicedMask;
         const int start = note.getStartFrame();
@@ -86,20 +100,22 @@ namespace
                                       frame < static_cast<int>(voiced.size()) &&
                                       voiced[static_cast<size_t>(frame)]);
         };
-        if (!voicedAt(start - 1) || !voicedAt(start) || !voicedAt(end - 1) ||
-            !voicedAt(end))
-            return {false, false};
+        const bool leftAudible = voicedAt(start - 1) && voicedAt(start);
+        const bool rightAudible = voicedAt(end - 1) && voicedAt(end);
 
         for (const auto& other : project.getNotes())
         {
-            if (&other == &note || other.isRest())
+            if (&other == &note || !isPaintablePencilNote(other))
                 continue;
             if (noteRegionIndex(audioData, other) != region)
                 continue;
-            if (other.getEndFrame() == start &&
+            if (leftAudible &&
+                std::abs(other.getEndFrame() - start) <= 1 &&
                 notePencilCoversRightEdge(other))
                 joinedLeft = true;
-            if (other.getStartFrame() == end && notePencilCoversLeftEdge(other))
+            if (rightAudible &&
+                std::abs(other.getStartFrame() - end) <= 1 &&
+                notePencilCoversLeftEdge(other))
                 joinedRight = true;
         }
         return {joinedLeft, joinedRight};
@@ -480,8 +496,11 @@ namespace
         const int baseHalf = deltaJoinBaseHalf(hopSec);
         for (size_t i = 1; i < ordered.size(); ++i)
         {
-            if (ordered[i]->getStartFrame() != ordered[i - 1]->getEndFrame())
-                continue; // a gap is an onset, not a legato join (D-053)
+            // 0.4.2 (V2.1): the same ±1 contact the connector and the pencil
+            // accept. A real gap is an onset, not a legato join (D-053).
+            if (std::abs(ordered[i]->getStartFrame() -
+                         ordered[i - 1]->getEndFrame()) > 1)
+                continue;
             const int boundary = ordered[i]->getStartFrame();
             if (boundary <= 0 || boundary >= totalFrames)
                 continue;
@@ -1081,11 +1100,11 @@ namespace PitchCurveProcessor
                         v = v * dScale + dOffset;
                 }
 
-                // 0.4.0 (V5): pencil on top of the underlying contour.
-                const auto flags = pencilJoinFlags(project, note);
-                applyPencilLayer(project, note, startFrame, transformedDelta,
-                                 flags.first, flags.second);
-
+                // 0.4.2 (V2.1): the pencil is not applied here. The underlying
+                // transition (join continuity and boundary glide) is computed
+                // first and the pencil layer is applied once at the end, over
+                // the rebuilt window; applying it twice double-ramped its edges
+                // and changed the target between preview and commit.
                 for (int i = 0;
                      i < numFrames && i < static_cast<int>(transformedDelta.size());
                      ++i)

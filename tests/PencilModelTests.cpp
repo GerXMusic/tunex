@@ -94,6 +94,13 @@ int main()
         CHECK(std::abs(t[40 + 50] - 62.0f) < 1.0e-4f);
         CHECK(std::abs(t[40 + 34] - 62.0f) < 1.0e-3f); // full after the ramp
         CHECK(t[40 + 30] > c[40 + 30] && t[40 + 30] < 61.0f); // ramped
+        // 0.4.2 (V2.1): the edge ramp is applied exactly once. The first
+        // covered frame blends with the cosine factor of a single layer; a
+        // second application (the old early layer + the final over-window pass)
+        // squared the ramp and changed this value.
+        const float singleRamp =
+            0.5f - 0.5f * std::cos(juce::MathConstants<float>::pi * 1.0f / 4.0f);
+        CHECK(std::abs(t[40 + 30] - (60.0f + 2.0f * singleRamp)) < 1.0e-3f);
         for (int i = 0; i < kFrames; ++i)
         {
             if (i >= 40 + 30 && i < 40 + 70)
@@ -289,6 +296,100 @@ int main()
         const auto erased = targets(painted);
         for (int global = 0; global < kFrames; ++global)
             CHECK(std::abs(erased[global] - c[global]) < 1.0e-4f);
+    }
+
+    // ---- 0.4.2 (V2.1): one eligibility rule for exact/±1, real gaps and
+    //      a silent end that must not cancel the other join ----
+    {
+        std::cout << "join eligibility\n";
+        auto makeTwo = [&](int rightStart, float leftTransitionMs)
+        {
+            Project project;
+            auto &audio = project.getAudioData();
+            audio.sampleRate = SAMPLE_RATE;
+            audio.f0.assign(kFrames, midiToFreq(60.0f));
+            audio.basePitch.assign(kFrames, 60.0f);
+            audio.baseF0.assign(kFrames, midiToFreq(60.0f));
+            audio.deltaPitch.assign(kFrames, 0.0f);
+            audio.voicedMask.assign(kFrames, true);
+            audio.melSpectrogram.assign(kFrames,
+                                        std::vector<float>(NUM_MELS, 0.0f));
+            for (auto [start, end, midi] :
+                 {std::tuple<int, int, float>{40, 140, 60.0f},
+                  std::tuple<int, int, float>{rightStart, 240, 64.0f}})
+            {
+                Note note(start, end, midi);
+                note.setSrcStartFrame(start);
+                note.setSrcEndFrame(end);
+                note.setOriginalMidiNote(midi);
+                note.setDeltaPitch(std::vector<float>(
+                    static_cast<size_t>(end - start), 0.0f));
+                note.setOriginalDeltaPitch(std::vector<float>(
+                    static_cast<size_t>(end - start), 0.0f));
+                project.addNote(std::move(note));
+            }
+            project.getNotes()[0].setTransitionOutMs(leftTransitionMs);
+            return project;
+        };
+        auto paintEdges = [](Project &project, float offset)
+        {
+            for (auto &note : project.getNotes())
+            {
+                const int frames = note.getDurationFrames();
+                std::vector<float> pitch(static_cast<size_t>(frames), offset);
+                std::vector<std::uint8_t> mask(static_cast<size_t>(frames), 1);
+                // Leave a gap in the middle of each note so only the joins are
+                // covered; the run then reaches the shared edge.
+                pitch[0] = offset;
+                mask[frames / 3] = 0;
+                pitch[frames / 3] = 0.0f;
+                note.setPencil(std::move(pitch), std::move(mask));
+            }
+        };
+
+        // Exact contact: the left note's right edge follows the stroke.
+        {
+            Project exact = makeTwo(140, 100.0f);
+            paintEdges(exact, 2.0f);
+            PitchCurveProcessor::rebuildBaseFromNotes(exact);
+            CHECK(std::abs(targets(exact)[139] - 62.0f) < 1.0e-3f);
+        }
+
+        // ±1 contact: the same rule as the connector, not an exact equality.
+        {
+            for (int shift : {-1, 1})
+            {
+                Project shifted = makeTwo(140 + shift, 100.0f);
+                paintEdges(shifted, 2.0f);
+                PitchCurveProcessor::rebuildBaseFromNotes(shifted);
+                // The shifted right note may overlap the last left frame; take
+                // a frame that belongs only to the left note in both cases.
+                const int leftEdge = shift > 0 ? 139 : 138;
+                CHECK(std::abs(targets(shifted)[leftEdge] - 62.0f) <
+                      1.0e-3f);
+            }
+        }
+
+        // A real gap cuts the join: the covered end still ramps.
+        {
+            Project gap = makeTwo(145, 100.0f);
+            paintEdges(gap, 2.0f);
+            PitchCurveProcessor::rebuildBaseFromNotes(gap);
+            const int leftEdge = 139;
+            CHECK(targets(gap)[leftEdge] < 62.0f - 1.0e-3f);
+        }
+
+        // A silent left end must not cancel the right join of the same note.
+        {
+            Project silentEnd = makeTwo(140, 100.0f);
+            silentEnd.getAudioData().voicedMask[40] = false; // its own left edge
+            paintEdges(silentEnd, 2.0f);
+            PitchCurveProcessor::rebuildBaseFromNotes(silentEnd);
+            CHECK(std::abs(targets(silentEnd)[139] - 62.0f) < 1.0e-3f);
+            // The unconnected left end keeps its own ramp: the first covered
+            // frame after the interior hole is blended, not at full target.
+            CHECK(targets(silentEnd)[74] < 62.0f - 1.0e-3f);
+        }
     }
 
     // ---- Undo/redo is exact ----
