@@ -131,22 +131,9 @@ int main()
     canvas.renderer = &renderer;
     canvas.setSize(340, 500);
     image = canvas.createComponentSnapshot(canvas.getLocalBounds(), true, 1.0f);
-    {
-      // Evidence for the human pass: the sibilant silhouette and its strokes.
-      const auto dir = juce::File::getSpecialLocation(
-                           juce::File::tempDirectory)
-                           .getChildFile("opencode")
-                           .getChildFile("v046");
-      dir.createDirectory();
-      juce::FileOutputStream stream(dir.getChildFile("note-sibilant.png"));
-      if (stream.openedOk())
-        juce::PNGImageFormat().writeImageToStream(image, stream);
-    }
     const int noteY = static_cast<int>(MAX_MIDI_NOTE - 60) *
                       static_cast<int>(mapper.getPixelsPerSemitone());
     const int centreRow = noteY + 8;
-    // getBrightness() is HSB brightness (max channel): the hatch is ~0.51 over
-    // white, so 0.75 separates it from the envelope fill without a false red.
     auto darkPixels = [&](int firstX, int lastX)
     {
       int count = 0;
@@ -155,20 +142,32 @@ int main()
           ++count;
       return count;
     };
+    auto brightPixels = [&](int firstX, int lastX)
+    {
+      int count = 0;
+      for (int x = firstX; x <= lastX; ++x)
+        if (image.getPixelAt(x, centreRow).getBrightness() > 0.5f)
+          ++count;
+      return count;
+    };
 
     const int voicedDark = darkPixels(10, 140);
     const int sibilantDark = darkPixels(165, 290);
-    CHECK(voicedDark <= 2);       // normal half: white envelope fill
-    CHECK(sibilantDark >= 20);    // vertical lines every 2.5 px
+    const int sibilantBright = brightPixels(165, 290);
+    CHECK(voicedDark <= 2);          // normal half: white envelope fill
+    CHECK(sibilantDark >= 20);       // gaps between the vertical strokes
+    CHECK(sibilantBright >= 20);     // the strokes themselves
     CHECK(sibilantDark > voicedDark + 15);
 
-    // D-451: the sibilant silhouette follows the noise envelope instead of a
-    // fixed rectangle. The synthetic noise grows from left to right.
-    auto topNonBlack = [&](int x)
+    // D-451: the sibilant strokes follow the noise envelope instead of a
+    // fixed rectangle. The synthetic noise grows from left to right, and the
+    // 7-px window covers a gap between strokes.
+    auto topNonBlack = [&](int centreX)
     {
       for (int y = 455; y <= 490; ++y)
-        if (image.getPixelAt(x, y).getBrightness() > 0.15f)
-          return y;
+        for (int x = centreX - 3; x <= centreX + 3; ++x)
+          if (image.getPixelAt(x, y).getBrightness() > 0.3f)
+            return y;
       return 999;
     };
     const int topEarly = topNonBlack(175);

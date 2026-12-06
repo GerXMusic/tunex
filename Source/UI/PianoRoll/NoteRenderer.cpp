@@ -560,32 +560,29 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
                   pointClasses[runStart] ==
                   VisualWaveformEnvelope::PointClass::Sibilant;
 
-              const auto amplitudeAtPoint = [&](size_t index) {
-                return isSibilant ? sibilantAmplitude(index)
-                                  : waveValues[index];
-              };
-
-              wavePath.startNewSubPath(
-                  x0, centreY - amplitudeAtPoint(runStart) * waveHeight * 0.5f);
-              for (size_t i = runStart + 1; i < runEnd; ++i)
-                wavePath.lineTo(left + static_cast<float>(i) * step,
-                                centreY -
-                                    amplitudeAtPoint(i) * waveHeight * 0.5f);
-              for (size_t i = runEnd; i-- > runStart;)
-                wavePath.lineTo(left + static_cast<float>(i) * step,
-                                centreY +
-                                    amplitudeAtPoint(i) * waveHeight * 0.5f);
-              wavePath.closeSubPath();
-
               if (isSibilant)
               {
-                for (float x = x0 + 1.0f; x <= x1; x += 2.5f)
+                // Melodyne's sibilant: no filled body, only vertical noise
+                // strokes. Their length is the envelope at that x.
+                for (float x = x0 + 1.0f; x <= x1; x += 2.0f)
                 {
                   const auto nearest = static_cast<size_t>(juce::jlimit(
                       static_cast<int>(runStart), static_cast<int>(runEnd - 1),
                       static_cast<int>(std::lround((x - left) / step))));
-                  sibilantLines.push_back({x, amplitudeAtPoint(nearest)});
+                  sibilantLines.push_back({x, sibilantAmplitude(nearest)});
                 }
+              }
+              else
+              {
+                wavePath.startNewSubPath(
+                    x0, centreY - waveValues[runStart] * waveHeight * 0.5f);
+                for (size_t i = runStart + 1; i < runEnd; ++i)
+                  wavePath.lineTo(left + static_cast<float>(i) * step,
+                                  centreY - waveValues[i] * waveHeight * 0.5f);
+                for (size_t i = runEnd; i-- > runStart;)
+                  wavePath.lineTo(left + static_cast<float>(i) * step,
+                                  centreY + waveValues[i] * waveHeight * 0.5f);
+                wavePath.closeSubPath();
               }
               runStart = runEnd;
             }
@@ -631,19 +628,19 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
             }
           }
 
-          // D-450/D-451: Melodyne-style vertical lines over the sibilant
-          // spans. Each stroke follows its own envelope amplitude, so the "s"
-          // keeps the shape of the noise instead of a fixed rectangle.
+          // D-450/D-451: Melodyne-style vertical lines for the sibilant spans.
+          // There is no filled body: each light stroke follows its own
+          // envelope amplitude, so the "s" keeps the shape of the noise
+          // instead of a rectangle.
           if (!sibilantLines.empty())
           {
-            g.setColour(greyscale
-                            ? juce::Colour(0xFF6E6E6Eu)
-                            : juce::Colour(0xFF1E4C7Au).withAlpha(0.95f));
+            g.setColour(greyscale ? juce::Colour(0xFFCCCCCCu)
+                                  : (selected ? juce::Colours::white.withAlpha(0.92f)
+                                              : juce::Colour(0xFF9CC7F0u).withAlpha(0.92f)));
             for (const auto &line : sibilantLines)
             {
-              const float halfHeight =
-                  line.amplitude * waveHeight * 0.5f - 1.0f;
-              if (halfHeight < 1.0f)
+              const float halfHeight = line.amplitude * waveHeight * 0.5f;
+              if (halfHeight < 0.75f)
                 continue;
               g.drawLine(line.x, centreY - halfHeight, line.x,
                          centreY + halfHeight, 1.0f);
