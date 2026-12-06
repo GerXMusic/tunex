@@ -331,11 +331,12 @@ int main()
             project.getNotes()[0].setTransitionOutMs(leftTransitionMs);
             return project;
         };
-        auto paintEdges = [](Project &project, float offset)
+        auto paintEdges = [](Project &project, float targetMidi)
         {
             for (auto &note : project.getNotes())
             {
                 const int frames = note.getDurationFrames();
+                const float offset = targetMidi - note.getRenderMidiNote();
                 std::vector<float> pitch(static_cast<size_t>(frames), offset);
                 std::vector<std::uint8_t> mask(static_cast<size_t>(frames), 1);
                 // Leave a gap in the middle of each note so only the joins are
@@ -350,7 +351,7 @@ int main()
         // Exact contact: the left note's right edge follows the stroke.
         {
             Project exact = makeTwo(140, 100.0f);
-            paintEdges(exact, 2.0f);
+            paintEdges(exact, 62.0f);
             PitchCurveProcessor::rebuildBaseFromNotes(exact);
             CHECK(std::abs(targets(exact)[139] - 62.0f) < 1.0e-3f);
         }
@@ -360,7 +361,7 @@ int main()
             for (int shift : {-1, 1})
             {
                 Project shifted = makeTwo(140 + shift, 100.0f);
-                paintEdges(shifted, 2.0f);
+                paintEdges(shifted, 62.0f);
                 PitchCurveProcessor::rebuildBaseFromNotes(shifted);
                 // The shifted right note may overlap the last left frame; take
                 // a frame that belongs only to the left note in both cases.
@@ -373,7 +374,7 @@ int main()
         // A real gap cuts the join: the covered end still ramps.
         {
             Project gap = makeTwo(145, 100.0f);
-            paintEdges(gap, 2.0f);
+            paintEdges(gap, 62.0f);
             PitchCurveProcessor::rebuildBaseFromNotes(gap);
             const int leftEdge = 139;
             CHECK(targets(gap)[leftEdge] < 62.0f - 1.0e-3f);
@@ -383,7 +384,7 @@ int main()
         {
             Project silentEnd = makeTwo(140, 100.0f);
             silentEnd.getAudioData().voicedMask[40] = false; // its own left edge
-            paintEdges(silentEnd, 2.0f);
+            paintEdges(silentEnd, 62.0f);
             PitchCurveProcessor::rebuildBaseFromNotes(silentEnd);
             CHECK(std::abs(targets(silentEnd)[139] - 62.0f) < 1.0e-3f);
             // The unconnected left end keeps its own ramp: the first covered
@@ -458,6 +459,60 @@ int main()
         // The neighbour transition really is active in that window, so the
         // parity above is not comparing two flat curves.
         CHECK(std::abs(fullTargets[113] - fullTargets[112]) > 0.5f);
+    }
+
+    // ---- 0.4.4: two touching strokes at different heights keep their ramps ----
+    {
+        std::cout << "touching strokes at different heights\n";
+        Project project;
+        auto &audio = project.getAudioData();
+        audio.sampleRate = SAMPLE_RATE;
+        audio.f0.assign(kFrames, midiToFreq(60.0f));
+        audio.basePitch.assign(kFrames, 60.0f);
+        audio.baseF0.assign(kFrames, midiToFreq(60.0f));
+        audio.deltaPitch.assign(kFrames, 0.0f);
+        audio.voicedMask.assign(kFrames, true);
+        audio.melSpectrogram.assign(kFrames, std::vector<float>(NUM_MELS, 0.0f));
+        for (auto [start, end] : {std::tuple<int, int>{40, 90},
+                                  std::tuple<int, int>{90, 140}})
+        {
+            Note note(start, end, 60.0f);
+            note.setSrcStartFrame(start);
+            note.setSrcEndFrame(end);
+            note.setOriginalMidiNote(60.0f);
+            note.setDeltaPitch(std::vector<float>(
+                static_cast<size_t>(end - start), 0.0f));
+            note.setOriginalDeltaPitch(std::vector<float>(
+                static_cast<size_t>(end - start), 0.0f));
+            project.addNote(std::move(note));
+        }
+
+        // The first stroke ends at the shared edge at +2 st; the second starts
+        // at the shared edge at -1 st. They touch but are not one contour.
+        auto paintRun = [](Note &note, int first, int last, float offset)
+        {
+            const int frames = note.getDurationFrames();
+            std::vector<float> pitch(static_cast<size_t>(frames), 0.0f);
+            std::vector<std::uint8_t> mask(static_cast<size_t>(frames), 0);
+            for (int i = first; i < last && i < frames; ++i)
+            {
+                pitch[static_cast<size_t>(i)] = offset;
+                mask[static_cast<size_t>(i)] = 1;
+            }
+            note.setPencil(std::move(pitch), std::move(mask));
+        };
+        paintRun(project.getNotes()[0], 25, 50, 2.0f);
+        paintRun(project.getNotes()[1], 0, 25, -1.0f);
+        PitchCurveProcessor::rebuildBaseFromNotes(project);
+
+        const auto t = targets(project);
+        const float leftEdge = t[89];
+        const float rightEdge = t[90];
+        std::printf("trazos que se tocan: %.3f -> %.3f st (salto %.3f)\n",
+                    leftEdge, rightEdge, std::abs(rightEdge - leftEdge));
+        CHECK(std::abs(leftEdge - 62.0f) > 0.2f);  // the end ramps
+        CHECK(std::abs(rightEdge - 59.0f) > 0.2f); // the start ramps
+        CHECK(std::abs(rightEdge - leftEdge) < 0.5f);
     }
 
     // ---- Undo/redo is exact ----

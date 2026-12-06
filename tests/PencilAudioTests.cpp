@@ -254,11 +254,29 @@ void crossNoteAndSeams()
     CHECK(render(control, SynthesisEngineType::Psola, "seam control"));
 
     Project painted = makeScore(score);
-    // Paint both notes with a continuous ramp across the join.
-    for (int index = 0; index < 2; ++index)
+    // One continuous absolute ramp across the join (59.5 -> 60.5 st): the two
+    // notes store different offsets, as a real gesture does.
     {
-        Note &note = painted.getNotes()[static_cast<size_t>(index)];
-        paintRamp(note, 0, note.getDurationFrames(), -0.5f, 0.5f);
+        auto &notes = painted.getNotes();
+        const int totalStart = notes[0].getStartFrame();
+        const int totalEnd = notes[1].getEndFrame();
+        const int span = std::max(1, totalEnd - totalStart);
+        for (auto &note : notes)
+        {
+            const int frames = note.getDurationFrames();
+            std::vector<float> pitch(static_cast<size_t>(frames), 0.0f);
+            std::vector<std::uint8_t> mask(static_cast<size_t>(frames), 1);
+            for (int local = 0; local < frames; ++local)
+            {
+                const int global = note.getStartFrame() + local;
+                const float target =
+                    59.5f + static_cast<float>(global - totalStart) /
+                                static_cast<float>(span);
+                pitch[static_cast<size_t>(local)] =
+                    target - note.getRenderMidiNote();
+            }
+            note.setPencil(std::move(pitch), std::move(mask));
+        }
     }
     PitchCurveProcessor::rebuildBaseFromNotes(painted);
     CHECK(render(painted, SynthesisEngineType::Psola, "seam"));

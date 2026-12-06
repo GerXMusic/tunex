@@ -45,6 +45,12 @@ namespace
     // at the stroke's own ends stays, but a run that ends exactly at a note
     // boundary whose neighbour continues the covered run must not fade to the
     // underlying transition there.
+    // 0.4.4: touching masks are not enough. Two separate strokes can end and
+    // start at the same edge at different heights; joining them suppressed both
+    // ramps and left a vertical cut (measured 3.000 st in the synthetic case).
+    // A join also requires the drawn targets to be continuous across the edge.
+    constexpr float kPencilJoinMaxStepSt = 0.35f;
+
     bool notePencilCoversLeftEdge(const Note& note)
     {
         const auto& mask = note.getPencilMask();
@@ -55,6 +61,29 @@ namespace
     {
         const auto& mask = note.getPencilMask();
         return !mask.empty() && mask.back() != 0;
+    }
+
+    float pencilDrawnTargetAt(const Note& note, int local)
+    {
+        const auto& pitch = note.getPencilPitch();
+        if (pitch.empty())
+            return 0.0f;
+        const int index = juce::jlimit(
+            0, static_cast<int>(pitch.size()) - 1, local);
+        return note.getRenderMidiNote() +
+               pitch[static_cast<size_t>(index)];
+    }
+
+    bool pencilTargetsContinuous(const Note& left, const Note& right)
+    {
+        const auto& leftPitch = left.getPencilPitch();
+        const auto& rightPitch = right.getPencilPitch();
+        if (leftPitch.empty() || rightPitch.empty())
+            return false;
+        return std::abs(
+                   pencilDrawnTargetAt(left,
+                                       static_cast<int>(leftPitch.size()) - 1) -
+                   pencilDrawnTargetAt(right, 0)) <= kPencilJoinMaxStepSt;
     }
 
     int noteRegionIndex(const AudioData& audioData, const Note& note)
@@ -111,11 +140,13 @@ namespace
                 continue;
             if (leftAudible &&
                 std::abs(other.getEndFrame() - start) <= 1 &&
-                notePencilCoversRightEdge(other))
+                notePencilCoversRightEdge(other) &&
+                pencilTargetsContinuous(other, note))
                 joinedLeft = true;
             if (rightAudible &&
                 std::abs(other.getStartFrame() - end) <= 1 &&
-                notePencilCoversLeftEdge(other))
+                notePencilCoversLeftEdge(other) &&
+                pencilTargetsContinuous(note, other))
                 joinedRight = true;
         }
         return {joinedLeft, joinedRight};

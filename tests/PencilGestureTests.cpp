@@ -714,6 +714,32 @@ int main()
                        targetAt(rebuilt, 100)) < 1.0e-4f);
     }
 
+    // ---- 0.4.4: two touching gestures at different heights keep both ramps ----
+    {
+        std::cout << "0.4.4 touching strokes gesture\n";
+        Fixture f;
+        // First stroke ends at the shared edge at 62 st.
+        f.leftDown(60, 62.0f);
+        f.leftDrag(89, 62.0f);
+        f.leftUp(89, 62.0f);
+        // Second stroke starts at the next note at 59 st.
+        f.leftDown(90, 59.0f);
+        f.leftDrag(120, 59.0f);
+        f.leftUp(120, 59.0f);
+
+        CHECK(f.note(0).getPencilMask().back() != 0);
+        CHECK(f.note(1).getPencilMask().front() != 0);
+        const float leftEdge = targetAt(f.project, 89);
+        const float rightEdge = targetAt(f.project, 90);
+        std::printf("gestos que se tocan: %.3f -> %.3f st (salto %.3f)\n",
+                    leftEdge, rightEdge, std::abs(rightEdge - leftEdge));
+        // Each stroke keeps its own ramp instead of a 3 st vertical cut.
+        CHECK(leftEdge < 61.9f);
+        CHECK(rightEdge > 59.1f);
+        CHECK(std::abs(rightEdge - leftEdge) < 0.6f);
+        CHECK(f.renderRequests == 2); // two gestures, two commits
+    }
+
     std::cout << "PencilGestureTests: ok\n";
     return 0;
 }
