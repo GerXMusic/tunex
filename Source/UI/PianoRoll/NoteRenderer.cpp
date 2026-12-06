@@ -538,6 +538,8 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
                 voiced, zcr, raw, VisualWaveformEnvelope::kSilenceAbsoluteFloor,
                 0.0f, rawPeak);
           }
+          // D-456: cover the whole sibilant, including its quieter onset.
+          VisualWaveformEnvelope::dilateSibilantClasses(pointClasses, 6);
 
           if (numPoints >= 2)
           {

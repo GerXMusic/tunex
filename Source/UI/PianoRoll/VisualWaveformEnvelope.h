@@ -117,6 +117,33 @@ inline void applySilenceGate(std::vector<float> &values, float absoluteFloor,
   taperSilenceEdges(values, taperPoints);
 }
 
+// D-456: a sibilant run is extended a few points into its normal neighbours
+// (never into digital silence), so the hatch covers the whole sibilant and not
+// only the strongest ZCR frames.
+inline void dilateSibilantClasses(std::vector<PointClass> &classes,
+                                  int points)
+{
+  if (points <= 0 || classes.empty())
+    return;
+
+  const std::vector<PointClass> source = classes;
+  for (size_t i = 0; i < source.size(); ++i)
+  {
+    if (source[i] != PointClass::Sibilant)
+      continue;
+    for (int d = 1; d <= points; ++d)
+    {
+      const int left = static_cast<int>(i) - d;
+      const int right = static_cast<int>(i) + d;
+      if (left >= 0 && source[static_cast<size_t>(left)] == PointClass::Normal)
+        classes[static_cast<size_t>(left)] = PointClass::Sibilant;
+      if (right < static_cast<int>(source.size()) &&
+          source[static_cast<size_t>(right)] == PointClass::Normal)
+        classes[static_cast<size_t>(right)] = PointClass::Sibilant;
+    }
+  }
+}
+
 // A sibilant is unvoiced high-frequency noise: the detector did not find F0
 // and the window crosses zero often. It overrides the relative floor (an "s"
 // inside a loud note is quiet next to the vowel) but never the absolute one.
