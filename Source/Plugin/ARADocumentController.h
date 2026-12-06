@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../Audio/AuditionPublication.h"
 #include "../Audio/RealtimePitchProcessor.h"
 #include "../JuceHeader.h"
 #include "../Models/DocumentMidiGuides.h"
@@ -100,7 +101,10 @@ struct AraPreviewState {
   std::atomic<std::uint32_t> previewGeneration{0};
   std::atomic<juce::ARAPlaybackRegion *> previewedRegion{nullptr};
   std::atomic<PitchNetEditorRenderer *> previewClaimedRenderer{nullptr};
-  std::shared_ptr<juce::AudioBuffer<float>> auditionBuffer;
+  // 0.4.1 (V1): buffer, loop mode and source are one immutable publication so
+  // a render block can never mix a new buffer with the previous mode/owner.
+  std::shared_ptr<const AuditionClip> auditionClip;
+  std::atomic<std::uint64_t> auditionSerial{0};
   std::atomic<double> editorRendererSampleRate{0.0};
   std::atomic<bool> auditionActive{false};
   // Diagnostics for the drag audition, written on the audio thread and read
@@ -114,8 +118,7 @@ struct AraPreviewState {
   // One) or region sequences, i.e. tracks. nullptr = nobody is assigned, any
   // renderer may claim (legacy behaviour).
   std::atomic<PitchNetEditorRenderer *> previewOwnerRenderer{nullptr};
-  // false: repeat the audition buffer from its start with a hard wrap (drag
-  // feedback over a whole segment); true: seamless sustain loop.
+  // Retained for compatibility: the loop mode now travels inside auditionClip.
   std::atomic<bool> auditionSeamless{true};
 };
 
@@ -289,8 +292,8 @@ public:
   void startPreviewRange(double previewStartInModificationSeconds,
                          double previewEndInModificationSeconds);
   void startPreviewAudio(const juce::AudioBuffer<float> &buffer,
-                         double sampleRate,
-                         bool wholeSegment = false);
+                         double sampleRate, bool wholeSegment = false,
+                         AuditionKind kind = AuditionKind::None);
   void stopPreview();
   AraPreviewState &getPreviewState() { return previewState; }
   const AraPreviewState &getPreviewState() const { return previewState; }

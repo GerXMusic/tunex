@@ -46,14 +46,21 @@ void PitchNetEditorRenderer::prepareToPlay(
     AlwaysNonRealtime alwaysNonRealtime) {
   sampleRate = sampleRateIn;
   numChannels = numChannelsIn;
-  previewBuffer = std::make_shared<juce::AudioBuffer<float>>(
-      numChannels, static_cast<int>(std::ceil(sampleRate)));
-  previewBuffer->clear();
+  {
+    auto scratch = std::make_shared<juce::AudioBuffer<float>>(
+        numChannels, static_cast<int>(std::ceil(sampleRate)));
+    scratch->clear();
+    previewBuffer = std::move(scratch);
+  }
   previousPreviewBuffer.reset();
-  lastAuditionBuffer.reset();
+  lastAuditionClip.reset();
   previousPreviewLoopPosition = 0;
+  previousPreviewLoopSeamless = true;
+  previewLoopRange = {};
+  previewLoopPosition = 0;
   previewTransitionRemaining = 0;
   previewTransitionTotal = 0;
+  previewReleaseRemaining = 0;
   lastPreviewStartTime = -1.0;
   lastPreviewEndTime = -1.0;
   lastPreviewRegion = nullptr;
@@ -61,8 +68,6 @@ void PitchNetEditorRenderer::prepareToPlay(
   wasPreviewing = false;
   if (auto *docCtrl = getDocController())
     docCtrl->getPreviewState().editorRendererSampleRate.store(sampleRate);
-  previewLoopRange = {};
-  previewLoopPosition = 0;
 
   readers.clear();
   mayCreateReadersWhileRendering = (alwaysNonRealtime == AlwaysNonRealtime::yes);
@@ -224,20 +229,16 @@ bool PitchNetEditorRenderer::readPlaybackRangeIntoBuffer(
 void PitchNetEditorRenderer::renderPreviewBuffer(
     juce::ARAPlaybackRegion *region, double previewStartTime,
     double previewEndTime) {
-  if (!previewBuffer) {
-    if (region == nullptr || region->getAudioModification() == nullptr)
-      return;
+  if (region == nullptr || region->getAudioModification() == nullptr)
+    return;
 
+  if (!previewBuffer) {
     if (auto *source = region->getAudioModification()->getAudioSource()) {
       if (source->getSampleRate() > 0.0)
         sampleRate = source->getSampleRate();
       if (source->getChannelCount() > 0)
         numChannels = source->getChannelCount();
     }
-
-    previewBuffer = std::make_shared<juce::AudioBuffer<float>>(
-        std::max(1, numChannels),
-        static_cast<int>(std::ceil(std::max(1.0, sampleRate))));
     previewLoopRange = {};
     previewLoopPosition = 0;
   }
@@ -254,10 +255,8 @@ void PitchNetEditorRenderer::renderPreviewBuffer(
   const auto previewSamples = static_cast<int>(
       std::max<juce::int64>(1, std::llround(previewRange.getLength() *
                                             sampleRate)));
-  previewBuffer->setSize(numChannels, previewSamples, false, false, true);
-  previewBuffer->clear();
 
-  juce::AudioBuffer<float> input(numChannels, previewBuffer->getNumSamples());
+  juce::AudioBuffer<float> input(numChannels, previewSamples);
   input.clear();
 
   bool renderedPreview = false;
@@ -287,7 +286,10 @@ void PitchNetEditorRenderer::renderPreviewBuffer(
     return;
   }
 
-  previewBuffer->makeCopyOf(input);
+  auto rendered = std::make_shared<juce::AudioBuffer<float>>(numChannels,
+                                                             previewSamples);
+  rendered->makeCopyOf(input);
+  previewBuffer = std::move(rendered);
 
   previewLoopRange = juce::Range<juce::int64>::withStartAndLength(
       0, previewBuffer->getNumSamples());
@@ -513,7 +515,7 @@ bool PitchNetEditorRenderer::processBlock(
       return false;
     }();
 
-    auto audition = std::atomic_load(&previewState.auditionBuffer);
+    auto audition = std::atomic_load(&previewState.auditionClip);
     if (previewState.auditionActive.load() && audition) {
       auto *claimedRenderer = previewState.previewClaimedRenderer.load();
       // With several instances (a lead track and its duplicated harmony
@@ -538,53 +540,75 @@ bool PitchNetEditorRenderer::processBlock(
         buffer.clear();
         return true;
       }
-      if (audition != lastAuditionBuffer) {
-        // Allocated storage is not necessarily rendered audio. Only crossfade
-        // from a preview that is still playing, never the initial scratch
-        // buffer or a completed/stopped preview.
+      if (audition != lastAuditionClip) {
+        // Allocated storage is not necessarily rendered audio. Only hand off
+        // from an audition that is still playing.
         const bool hasActivePreview = wasPreviewing && previewBuffer &&
                                       !previewLoopRange.isEmpty();
+        const AuditionKind previousKind =
+            lastAuditionClip ? lastAuditionClip->kind : AuditionKind::None;
+        const int previousLength =
+            previousPreviewBuffer && hasActivePreview
+                ? previousPreviewBuffer->getNumSamples()
+                : 0;
         previousPreviewBuffer = hasActivePreview ? std::move(previewBuffer)
                                                  : nullptr;
         previousPreviewLoopPosition = hasActivePreview ? previewLoopPosition : 0;
         previousPreviewLoopSeamless = previewLoopSeamless;
+        // 0.4.1 (V1): only a drag rendering replaced by another drag rendering
+        // keeps the repetition point and crossfades. A new key, a new selection
+        // or a voice<->key switch starts at the first sample with no mix from
+        // the audition it replaces.
+        const bool keepDragContinuity =
+            hasActivePreview &&
+            previousKind == AuditionKind::DraggedSegment &&
+            audition->kind == AuditionKind::DraggedSegment;
         previewTransitionTotal = 4096;
-        previewTransitionRemaining = previousPreviewBuffer ? previewTransitionTotal : 0;
-        previewBuffer = audition;
+        previewTransitionRemaining =
+            keepDragContinuity ? previewTransitionTotal : 0;
+        previewBuffer = std::shared_ptr<const juce::AudioBuffer<float>>(
+            audition, &audition->buffer);
         previewLoopRange = juce::Range<juce::int64>::withStartAndLength(
             0, previewBuffer->getNumSamples());
-        previewLoopSeamless = previewState.auditionSeamless.load();
-        previewLoopPosition = previewLoopRange.getStart();
-        if (!previewLoopSeamless && previousPreviewBuffer &&
-            previousPreviewBuffer->getNumSamples() > 0) {
-          // Drag feedback: a pitch change swaps the rendering but keeps the
-          // repetition going at the same point of the segment.
-          const double relative =
-              static_cast<double>(previousPreviewLoopPosition) /
-              static_cast<double>(previousPreviewBuffer->getNumSamples());
-          previewLoopPosition = juce::jlimit<juce::int64>(
-              0, previewBuffer->getNumSamples() - 1,
-              static_cast<juce::int64>(relative * previewBuffer->getNumSamples()));
-        }
-        lastAuditionBuffer = audition;
+        previewLoopSeamless = audition->seamless;
+        previewLoopPosition =
+            keepDragContinuity
+                ? auditionStartCursor(previousKind, audition->kind,
+                                      previousPreviewLoopPosition,
+                                      previousLength,
+                                      previewBuffer->getNumSamples())
+                : 0;
+        previewReleaseRemaining = 0;
+        lastAuditionClip = audition;
       }
       writePreviewLoop(buffer);
       previewState.auditionBlocksWritten.fetch_add(1);
       if (!std::exchange(wasPreviewing, true))
-        buffer.applyGainRamp(0, std::min(50, buffer.getNumSamples()), 0.0f,
-                             1.0f);
+        buffer.applyGainRamp(0, std::min(
+                                      static_cast<int>(std::round(0.001 * sampleRate)),
+                                      buffer.getNumSamples()),
+                              0.0f, 1.0f);
       return true;
     }
     if (!previewRegion || !previewRegionIsAssigned) {
       buffer.clear();
+      const bool wasSounding = std::exchange(wasPreviewing, false);
+      // 0.4.1 (V1): short release. Keep the last rendered audition for a few
+      // milliseconds and fade it out instead of cutting it at the block edge.
+      if (wasSounding && previewBuffer && !previewLoopRange.isEmpty()) {
+        writePreviewOnce(buffer);
+        const int release = std::min(
+            buffer.getNumSamples(), auditionReleaseSamples(sampleRate));
+        buffer.applyGainRamp(0, release, 1.0f, 0.0f);
+        if (release < buffer.getNumSamples())
+          buffer.clear(release, buffer.getNumSamples() - release);
+      }
+      lastAuditionClip.reset();
       lastPreviewStartTime = -1.0;
       lastPreviewEndTime = -1.0;
       lastPreviewRegion = nullptr;
       previewLoopRange = {};
       previewLoopPosition = 0;
-      if (std::exchange(wasPreviewing, false))
-        buffer.applyGainRamp(0, std::min(50, buffer.getNumSamples()), 1.0f,
-                             0.0f);
       return true;
     }
 

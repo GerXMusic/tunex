@@ -186,8 +186,15 @@ public:
     auditionOutput.setStopHostPreview(std::move(callback));
   }
   void setOnRequestDragAudition(
-      std::function<void(const juce::AudioBuffer<float> &, double, bool)> callback) override {
-    auditionOutput.setPlayHostLoop(std::move(callback));
+      std::function<void(const juce::AudioBuffer<float> &, double, bool, int)>
+          callback) override {
+    auditionOutput.setPlayHostLoop(
+        [callback = std::move(callback)](
+            const juce::AudioBuffer<float> &buffer, double sampleRate,
+            bool wholeSegment, AuditionOutput::Source source) {
+          callback(buffer, sampleRate, wholeSegment,
+                   static_cast<int>(source));
+        });
   }
   void setOnStopDragAudition(std::function<void()> callback) override {
     auditionOutput.setStopHostLoop(std::move(callback));

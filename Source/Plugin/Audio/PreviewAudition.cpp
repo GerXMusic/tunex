@@ -7,6 +7,43 @@
 #include <cmath>
 #include <limits>
 
+namespace {
+// Renders one sample of an audition buffer following the same wrap rule as the
+// ARA editor renderer: seamless survives crossfade the tail into the head, a
+// whole-segment repeat wraps straight back to the start.
+float renderAuditionLoopSample(const juce::AudioBuffer<float> &source,
+                               juce::int64 cursor, int channel, bool seamless) {
+  const int length = source.getNumSamples();
+  if (length <= 0 || channel < 0 || channel >= source.getNumChannels())
+    return 0.0f;
+  juce::int64 position = cursor % length;
+  if (position < 0)
+    position += length;
+  const int overlap = seamless ? std::min(8192, std::max(1, length / 2)) : 0;
+  const int overlapStart = length - overlap;
+  float value = source.getSample(channel, static_cast<int>(position));
+  if (overlap > 0 && position >= overlapStart) {
+    const float t = static_cast<float>(position - overlapStart) / overlap;
+    value = value * std::cos(t * juce::MathConstants<float>::halfPi) +
+            source.getSample(channel, static_cast<int>(position - overlapStart)) *
+                std::sin(t * juce::MathConstants<float>::halfPi);
+  }
+  return value;
+}
+
+void advanceAuditionLoopCursor(const juce::AudioBuffer<float> &source,
+                               juce::int64 &cursor, bool seamless) {
+  const int length = source.getNumSamples();
+  if (length <= 0) {
+    cursor = 0;
+    return;
+  }
+  const int overlap = seamless ? std::min(8192, std::max(1, length / 2)) : 0;
+  if (++cursor >= length)
+    cursor -= length - overlap;
+}
+} // namespace
+
 void PitchNetAudioProcessor::startPluginPreview(double startSeconds,
                                                 double endSeconds) {
   pluginPreview.startSeconds.store(std::max(0.0, startSeconds));
@@ -21,7 +58,7 @@ void PitchNetAudioProcessor::stopPluginPreview() {
 
 void PitchNetAudioProcessor::startPluginAudition(
     const juce::AudioBuffer<float> &buffer, double sampleRate,
-    bool wholeSegment) {
+    bool wholeSegment, AuditionKind kind) {
   if (buffer.getNumSamples() <= 0)
     return;
 
@@ -37,22 +74,22 @@ void PitchNetAudioProcessor::startPluginAudition(
       std::isfinite(hostSampleRate) && hostSampleRate > 0.0
           ? hostSampleRate
           : sourceRate;
-  auto preview = std::make_shared<juce::AudioBuffer<float>>();
 
+  auto preview = std::make_shared<AuditionClip>();
   if (juce::approximatelyEqual(sourceRate, targetRate)) {
-    preview->makeCopyOf(buffer);
+    preview->buffer.makeCopyOf(buffer);
   } else {
     const int sourceSamples = buffer.getNumSamples();
     const auto scaledLength = static_cast<juce::int64>(std::llround(
         static_cast<double>(sourceSamples) * targetRate / sourceRate));
     const int outputSamples = static_cast<int>(juce::jlimit<juce::int64>(
         1, std::numeric_limits<int>::max(), scaledLength));
-    preview->setSize(buffer.getNumChannels(), outputSamples);
+    preview->buffer.setSize(buffer.getNumChannels(), outputSamples);
 
     const double sourceStep = sourceRate / targetRate;
     for (int channel = 0; channel < buffer.getNumChannels(); ++channel) {
       const auto *source = buffer.getReadPointer(channel);
-      auto *output = preview->getWritePointer(channel);
+      auto *output = preview->buffer.getWritePointer(channel);
       for (int sample = 0; sample < outputSamples; ++sample) {
         const double sourcePosition = std::min(
             static_cast<double>(sourceSamples - 1), sample * sourceStep);
@@ -65,59 +102,115 @@ void PitchNetAudioProcessor::startPluginAudition(
     }
   }
 
-  pluginAuditionSeamless.store(!wholeSegment);
-  std::atomic_store(&pluginAuditionBuffer, std::move(preview));
+  preview->sampleRate = targetRate;
+  preview->seamless = !wholeSegment;
+  preview->kind = kind;
+  static std::atomic<std::uint64_t> nextSerial{0};
+  preview->serial = ++nextSerial;
+
+  pluginAuditionReleaseRequested.store(false);
+  // One coherent publication for the render thread.
+  std::atomic_store(&pluginAuditionClip,
+                    AuditionClipPtr(std::move(preview)));
   pluginPreview.restart.store(true);
   pluginPreview.active.store(true);
 }
 
 void PitchNetAudioProcessor::stopPluginAudition() {
-  std::atomic_store(&pluginAuditionBuffer,
-                    std::shared_ptr<juce::AudioBuffer<float>>{});
+  // The audio thread writes a short release from the still-published clip and
+  // then clears it. Dropping the buffer here would cut the voice at the block
+  // edge and click.
+  pluginAuditionReleaseRequested.store(true);
   stopPluginPreview();
 }
 
 bool PitchNetAudioProcessor::processPluginPreview(
     juce::AudioBuffer<float> &buffer) {
+  const int numSamples = buffer.getNumSamples();
+  const int numChannels = buffer.getNumChannels();
+
+  // 0.4.1 (V1): short release after a held audition stops.
   if (!pluginPreview.active.load()) {
+    if (pluginAuditionReleaseRequested.exchange(false) &&
+        pluginAuditionSounding && activePluginAuditionBuffer) {
+      buffer.clear();
+      const int sourceSamples = activePluginAuditionBuffer->getNumSamples();
+      const int sourceChannels = activePluginAuditionBuffer->getNumChannels();
+      const int channels = sourceChannels == 1
+                               ? numChannels
+                               : std::min(numChannels, sourceChannels);
+      const int release = std::min(numSamples,
+                                   auditionReleaseSamples(hostSampleRate));
+      for (int sample = 0; sample < release; ++sample) {
+        const float gain = 1.0f - static_cast<float>(sample) /
+                                       static_cast<float>(release);
+        for (int ch = 0; ch < channels; ++ch) {
+          const int sourceChannel = sourceChannels == 1 ? 0 : ch;
+          buffer.setSample(
+              ch, sample,
+              gain * renderAuditionLoopSample(*activePluginAuditionBuffer,
+                                              pluginAuditionCursor,
+                                              sourceChannel,
+                                              activePluginAuditionSeamless));
+        }
+        advanceAuditionLoopCursor(*activePluginAuditionBuffer,
+                                  pluginAuditionCursor,
+                                  activePluginAuditionSeamless);
+      }
+      pluginAuditionSounding = false;
+      activePluginAuditionBuffer.reset();
+      previousPluginAuditionBuffer.reset();
+      lastPluginAuditionClip.reset();
+      std::atomic_store(&pluginAuditionClip, AuditionClipPtr{});
+      return true;
+    }
     pluginAuditionSounding = false;
     return false;
   }
-
-  const int numSamples = buffer.getNumSamples();
-  const int numChannels = buffer.getNumChannels();
 
   // A fresh preview request restarts playback from the start of the range.
   if (pluginPreview.restart.exchange(false))
     pluginPreviewCursor = 0;
 
-  if (auto audition = std::atomic_load(&pluginAuditionBuffer)) {
+  auto audition = std::atomic_load(&pluginAuditionClip);
+  if (audition) {
     buffer.clear();
-    if (audition != activePluginAuditionBuffer) {
-      // Only hand off from a buffer that is still sounding, never from one
-      // left over from a stopped audition.
+    if (audition != lastPluginAuditionClip) {
+      // Only hand off from an audition that is still sounding.
+      const bool hasActivePreview = pluginAuditionSounding &&
+                                    activePluginAuditionBuffer != nullptr;
+      const AuditionKind previousKind =
+          lastPluginAuditionClip ? lastPluginAuditionClip->kind
+                                 : AuditionKind::None;
+      const int previousLength =
+          hasActivePreview ? activePluginAuditionBuffer->getNumSamples() : 0;
       previousPluginAuditionBuffer =
-          pluginAuditionSounding ? activePluginAuditionBuffer : nullptr;
-      previousPluginAuditionCursor = pluginAuditionCursor;
+          hasActivePreview ? activePluginAuditionBuffer : nullptr;
+      previousPluginAuditionCursor = hasActivePreview ? pluginAuditionCursor : 0;
       previousPluginAuditionSeamless = activePluginAuditionSeamless;
-      activePluginAuditionBuffer = audition;
-      activePluginAuditionSeamless = pluginAuditionSeamless.load();
-      pluginAuditionCursor = 0;
-      if (!activePluginAuditionSeamless && previousPluginAuditionBuffer &&
-          previousPluginAuditionBuffer->getNumSamples() > 0 &&
-          audition->getNumSamples() > 0) {
-        // Drag feedback: a pitch change swaps the rendering but keeps the
-        // repetition going at the same point of the segment.
-        const double relative =
-            static_cast<double>(previousPluginAuditionCursor) /
-            static_cast<double>(previousPluginAuditionBuffer->getNumSamples());
-        pluginAuditionCursor = juce::jlimit<juce::int64>(
-            0, audition->getNumSamples() - 1,
-            static_cast<juce::int64>(relative * audition->getNumSamples()));
-      }
+
+      // 0.4.1 (V1): only drag feedback replaced by another drag rendering keeps
+      // the repetition point and crossfades. Every other request starts at the
+      // first sample with no inherited cursor and no long mix.
+      const bool keepDragContinuity =
+          hasActivePreview && previousKind == AuditionKind::DraggedSegment &&
+          audition->kind == AuditionKind::DraggedSegment;
+      activePluginAuditionBuffer =
+          std::shared_ptr<const juce::AudioBuffer<float>>(
+              audition, &audition->buffer);
+      activePluginAuditionSeamless = audition->seamless;
+      pluginAuditionCursor =
+          keepDragContinuity
+              ? auditionStartCursor(previousKind, audition->kind,
+                                    previousPluginAuditionCursor,
+                                    previousLength,
+                                    activePluginAuditionBuffer->getNumSamples())
+              : 0;
       pluginAuditionTransitionTotal = 4096;
       pluginAuditionTransitionRemaining =
-          previousPluginAuditionBuffer ? pluginAuditionTransitionTotal : 0;
+          keepDragContinuity ? pluginAuditionTransitionTotal : 0;
+      pluginAuditionReleaseRemaining = 0;
+      lastPluginAuditionClip = audition;
     }
 
     const int sourceSamples = activePluginAuditionBuffer->getNumSamples();
@@ -125,51 +218,27 @@ bool PitchNetAudioProcessor::processPluginPreview(
     if (sourceSamples <= 0 || sourceChannels <= 0)
       return true;
 
-    // Audition snippets are normally mono.  A host still supplies a stereo
+    // Audition snippets are normally mono. A host still supplies a stereo
     // (or wider) output buffer, so mirror a mono snippet to every output
-    // channel instead of leaving everything after channel 0 silent.
+    // channel; a stereo snippet keeps its L/R pair with one common gain.
     const int channels = sourceChannels == 1
                              ? numChannels
                              : std::min(numChannels, sourceChannels);
 
-    // A seamless loop crossfades its tail into its head; drag feedback
-    // (seamless == false) wraps straight back to the start.
-    auto renderLoopSample = [](const juce::AudioBuffer<float> &source,
-                               juce::int64 cursor, int channel, bool seamless) {
-      const int length = source.getNumSamples();
-      const int overlap = seamless ? std::min(8192, std::max(1, length / 2)) : 0;
-      const int overlapStart = length - overlap;
-      const int position = static_cast<int>(cursor);
-      float value = source.getSample(channel, position);
-      if (overlap > 0 && position >= overlapStart) {
-        const float t = static_cast<float>(position - overlapStart) / overlap;
-        value = value * std::cos(t * juce::MathConstants<float>::halfPi) +
-                source.getSample(channel, position - overlapStart) *
-                    std::sin(t * juce::MathConstants<float>::halfPi);
-      }
-      return value;
-    };
-    auto advanceLoopCursor = [](const juce::AudioBuffer<float> &source,
-                                juce::int64 &cursor, bool seamless) {
-      const int length = source.getNumSamples();
-      const int overlap = seamless ? std::min(8192, std::max(1, length / 2)) : 0;
-      if (++cursor >= length)
-        cursor -= length - overlap;
-    };
-
+    const bool firstBlock = !pluginAuditionSounding;
     for (int sample = 0; sample < numSamples; ++sample) {
       for (int ch = 0; ch < channels; ++ch) {
         const int sourceChannel = sourceChannels == 1 ? 0 : ch;
-        float value = renderLoopSample(*activePluginAuditionBuffer,
-                                       pluginAuditionCursor, sourceChannel,
-                                       activePluginAuditionSeamless);
+        float value = renderAuditionLoopSample(
+            *activePluginAuditionBuffer, pluginAuditionCursor, sourceChannel,
+            activePluginAuditionSeamless);
         if (pluginAuditionTransitionRemaining > 0 &&
             previousPluginAuditionBuffer &&
             (previousPluginAuditionBuffer->getNumChannels() == 1 ||
              ch < previousPluginAuditionBuffer->getNumChannels())) {
           const int previousSourceChannel =
               previousPluginAuditionBuffer->getNumChannels() == 1 ? 0 : ch;
-          const float oldValue = renderLoopSample(
+          const float oldValue = renderAuditionLoopSample(
               *previousPluginAuditionBuffer, previousPluginAuditionCursor,
               previousSourceChannel, previousPluginAuditionSeamless);
           const float t = 1.0f - static_cast<float>(pluginAuditionTransitionRemaining) /
@@ -179,14 +248,22 @@ bool PitchNetAudioProcessor::processPluginPreview(
         }
         buffer.setSample(ch, sample, value);
       }
-      advanceLoopCursor(*activePluginAuditionBuffer, pluginAuditionCursor,
-                        activePluginAuditionSeamless);
+      advanceAuditionLoopCursor(*activePluginAuditionBuffer,
+                                pluginAuditionCursor,
+                                activePluginAuditionSeamless);
       if (pluginAuditionTransitionRemaining > 0 && previousPluginAuditionBuffer)
-        advanceLoopCursor(*previousPluginAuditionBuffer,
-                          previousPluginAuditionCursor,
-                          previousPluginAuditionSeamless);
+        advanceAuditionLoopCursor(*previousPluginAuditionBuffer,
+                                  previousPluginAuditionCursor,
+                                  previousPluginAuditionSeamless);
       if (pluginAuditionTransitionRemaining > 0)
         --pluginAuditionTransitionRemaining;
+    }
+    // Short attack on the first block of a new request, so a steady tone has
+    // clean edges without a per-loop fade.
+    if (firstBlock) {
+      const int attack =
+          std::min(numSamples, auditionReleaseSamples(hostSampleRate));
+      buffer.applyGainRamp(0, attack, 0.0f, 1.0f);
     }
     pluginAuditionSounding = true;
     return true;

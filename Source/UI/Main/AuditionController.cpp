@@ -7,6 +7,7 @@
 #include "AuditionController.h"
 
 #include "../MainComponent.h"
+#include "../../Audio/AuditionPublication.h"
 #include "../../Utils/Core/Constants.h"
 
 void AuditionController::previewNoteRegion(int startFrame, int endFrame)
@@ -309,20 +310,28 @@ void AuditionController::auditionSelectedNote(const Note &note)
   // A short silent tail keeps the single pass audible once even though the
   // shared audition output loops; the timer stops the output inside the tail.
   const int tailSamples = juce::jmax(1, static_cast<int>(0.30 * sampleRate));
-  juce::AudioBuffer<float> fragment(1, fragmentSamples + tailSamples);
+  // 0.4.1 (V1): keep the vocal fragment's stereo image. A mono take is copied
+  // to both output channels by the render path; a stereo take keeps its L/R
+  // pair with one common, stable gain instead of collapsing to channel 0.
+  const int fragmentChannels = juce::jlimit(1, 2, source->getNumChannels());
+  juce::AudioBuffer<float> fragment(fragmentChannels, fragmentSamples + tailSamples);
   fragment.clear();
-  fragment.copyFrom(0, 0, *source, 0, startSample, fragmentSamples);
+  for (int ch = 0; ch < fragmentChannels; ++ch)
+    fragment.copyFrom(ch, 0, *source, ch, startSample, fragmentSamples);
 
   const int fadeSamples =
       juce::jlimit(1, fragmentSamples / 2, static_cast<int>(0.005 * sampleRate));
-  for (int i = 0; i < fadeSamples; ++i)
+  for (int ch = 0; ch < fragmentChannels; ++ch)
   {
-    const float gain =
-        0.5f - 0.5f * std::cos(juce::MathConstants<float>::pi *
-                              static_cast<float>(i) / static_cast<float>(fadeSamples));
-    fragment.setSample(0, i, fragment.getSample(0, i) * gain);
-    fragment.setSample(0, fragmentSamples - 1 - i,
-                       fragment.getSample(0, fragmentSamples - 1 - i) * gain);
+    for (int i = 0; i < fadeSamples; ++i)
+    {
+      const float gain =
+          0.5f - 0.5f * std::cos(juce::MathConstants<float>::pi *
+                                static_cast<float>(i) / static_cast<float>(fadeSamples));
+      fragment.setSample(ch, i, fragment.getSample(ch, i) * gain);
+      fragment.setSample(ch, fragmentSamples - 1 - i,
+                         fragment.getSample(ch, fragmentSamples - 1 - i) * gain);
+    }
   }
 
   constexpr auto sourceTag = AuditionOutput::Source::NoteSelection;
@@ -331,7 +340,11 @@ void AuditionController::auditionSelectedNote(const Note &note)
   owner.auditionOutput.claim(sourceTag);
   if (owner.isPluginMode())
   {
-    owner.auditionOutput.startHostPreview(sourceTag, *project, 0, 1);
+    // 0.4.1 (V1): bind the request to the region and range it actually came
+    // from. The old fixed 0..1 range could resolve to a different region (or
+    // none) when the modification did not start at timeline zero, so the
+    // preview owner renderer was wrong and the pass could be inaudible.
+    owner.auditionOutput.startHostPreview(sourceTag, *project, startFrame, endFrame);
     if (!owner.auditionOutput.playLoop(sourceTag, fragment, sampleRate,
                                        /*wholeSegment*/ true))
       return;
@@ -378,18 +391,19 @@ void AuditionController::cancelSelectionAudition()
 
 void AuditionController::auditionPianoKey(int midiNote)
 {
+  // 0.4.1 (V1): a dry, phase-continuous tone tuned to the active reference.
+  // The buffer holds a whole number of cycles, so looping it keeps the phase
+  // and the amplitude steady for as long as the key is held (no per-loop fades
+  // and no periodic tremolo). The render path supplies the short attack and
+  // release. No reverb, no repeat.
   constexpr double bufferDurationSeconds = 1.0;
   constexpr double fallbackSampleRate = 44100.0;
   constexpr float amplitude = 0.18f;
-  constexpr int fadeSamples = 256;
 
   const double sampleRate =
       owner.getProject() && owner.getProject()->getAudioData().sampleRate > 0
           ? static_cast<double>(owner.getProject()->getAudioData().sampleRate)
           : fallbackSampleRate;
-  const int samples =
-      juce::jmax(2, juce::roundToInt(bufferDurationSeconds * sampleRate));
-  juce::AudioBuffer<float> tone(1, samples);
   // 0.4.0 (V3): the key follows the active tuning reference (A4 = 440 Hz by
   // default), not a fixed 440. The same clamp as ScaleUtils keeps a corrupt
   // stored value inside the supported range.
@@ -400,17 +414,10 @@ void AuditionController::auditionPianoKey(int midiNote)
   const double frequency =
       static_cast<double>(referenceHz) * std::pow(2.0, (midiNote - 69) / 12.0);
 
-  for (int sample = 0; sample < samples; ++sample)
-  {
-    const float fadeIn =
-        juce::jmin(1.0f, static_cast<float>(sample) / fadeSamples);
-    const float fadeOut = juce::jmin(
-        1.0f, static_cast<float>(samples - 1 - sample) / fadeSamples);
-    const float value = amplitude * fadeIn * fadeOut *
-                        std::sin(juce::MathConstants<double>::twoPi * frequency *
-                                 static_cast<double>(sample) / sampleRate);
-    tone.setSample(0, sample, value);
-  }
+  const int toneSamples =
+      dryToneLengthSamples(frequency, sampleRate, bufferDurationSeconds);
+  juce::AudioBuffer<float> tone(1, juce::jmax(2, toneSamples));
+  writeDryTone(tone, frequency, sampleRate, amplitude);
 
   // The key's tone replaces a still-sounding segment audition; take over its
   // transport state rather than reading the audition's own "playing" flag.
@@ -423,16 +430,48 @@ void AuditionController::auditionPianoKey(int midiNote)
   {
     // ARA starts the host preview signal flow for a range; the temporary tone
     // buffer then replaces that source in the established audition path.
+    // 0.4.1 (V1): bind the request to the active region's own modification
+    // span instead of the old fixed 0..1 range. With a region trimmed at its
+    // start the fixed range fell outside the region, so no editor renderer
+    // owned the preview and the key could be silent or come out of another
+    // track.
+    int startFrame = 0;
+    int endFrame = 1;
     if (auto *project = owner.getProject())
-      owner.auditionOutput.startHostPreview(source, *project, 0, 1);
-    owner.auditionOutput.playLoop(source, tone, sampleRate, /*wholeSegment*/ false);
+    {
+      const auto &audio = project->getAudioData();
+      const double projectRate =
+          audio.sampleRate > 0 ? static_cast<double>(audio.sampleRate)
+                               : fallbackSampleRate;
+      auto frameForSeconds = [projectRate](double seconds) {
+        return juce::roundToInt(seconds * projectRate /
+                                static_cast<double>(HOP_SIZE));
+      };
+      if (!audio.playbackRegionRanges.empty())
+      {
+        startFrame = frameForSeconds(audio.playbackRegionRanges.front().first);
+        endFrame = juce::jmax(startFrame + 1,
+                              frameForSeconds(audio.playbackRegionRanges.front().second));
+      }
+      else
+      {
+        const int totalFrames =
+            audio.waveform.getNumSamples() > 0
+                ? audio.waveform.getNumSamples() / HOP_SIZE
+                : audio.originalWaveform.getNumSamples() / HOP_SIZE;
+        endFrame = juce::jmax(1, totalFrames);
+      }
+    }
+    owner.auditionOutput.startHostPreview(source, *owner.getProject(), startFrame,
+                                          endFrame);
+    owner.auditionOutput.playLoop(source, tone, sampleRate, /*wholeSegment*/ true);
   }
   else if (auto *engine = owner.editorController ? owner.editorController->getAudioEngine()
                                                   : nullptr)
   {
     owner.pianoKeyAuditionWasPlaying = takeOverDrag ? dragWasPlaying : engine->isPlaying();
     owner.pianoKeyAuditionReturnTime = engine->getPosition();
-    owner.auditionOutput.playLoop(source, tone, sampleRate, /*wholeSegment*/ false);
+    owner.auditionOutput.playLoop(source, tone, sampleRate, /*wholeSegment*/ true);
   }
   else
   {

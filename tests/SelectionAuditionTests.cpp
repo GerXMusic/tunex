@@ -93,6 +93,7 @@ struct MainComponentTestAccess
     Source owner() const { return mc.auditionOutput.owner(); }
     bool active() const { return mc.selectionAuditionActive; }
     void enable(bool on) { mc.selectionAuditionEnabled = on; }
+    bool enabled() const { return mc.selectionAuditionEnabled; }
     void setPlaying(bool playing) { mc.isPlaying = playing; }
     void select(const Note &note) { mc.auditionSelectedNote(note); }
     void cancel() { mc.cancelSelectionAudition(); }
@@ -208,7 +209,7 @@ int main()
             { calls.push_back("preview " + std::to_string(start) + "-" + std::to_string(end)); });
         mc.setOnStopBackendPreview([] { calls.push_back("preview stop"); });
         mc.setOnRequestDragAudition(
-            [](const juce::AudioBuffer<float> &buffer, double, bool whole)
+            [](const juce::AudioBuffer<float> &buffer, double, bool whole, int)
             {
                 calls.push_back(whole ? "loop whole" : "loop seamless");
                 auditionBuffers.push_back(buffer);
@@ -254,6 +255,7 @@ int main()
     // ---- Controller: opt-in, transport and material exclusions ----
     run("opt-in and exclusions", [](MainComponentTestAccess &a, Project &project)
     {
+        a.enable(false);
         Note &note = project.getNotes().front();
         a.select(note);
         CHECK(calls.empty() && a.owner() == Source::None);
@@ -284,7 +286,7 @@ int main()
         a.enable(true);
         Note &note = project.getNotes().front();
         a.select(note);
-        CHECK(count("preview 0-1") == 1 && count("loop whole") == 1);
+        CHECK(count("preview 100-140") == 1 && count("loop whole") == 1);
         CHECK(a.owner() == Source::NoteSelection && a.active());
         CHECK(auditionBuffers.size() == 1);
         const auto &fallback = auditionBuffers.back();
@@ -309,6 +311,36 @@ int main()
         CHECK(edited.getSample(0, edited.getNumSamples() - 1) == 0.0f);
         a.cancel();
         CHECK(a.owner() == Source::None && !a.active());
+    });
+
+    // ---- Controller: a stereo take keeps its L/R pair ----
+    run("stereo fallback keeps channels", [](MainComponentTestAccess &a, Project &project)
+    {
+        auto &audio = project.getAudioData();
+        const int samples = audio.originalWaveform.getNumSamples();
+        audio.originalWaveform.setSize(2, samples);
+        for (int i = 0; i < samples; ++i)
+        {
+            const float wave = static_cast<float>(std::sin(
+                juce::MathConstants<double>::twoPi * 261.6 * i / SAMPLE_RATE));
+            audio.originalWaveform.setSample(0, i, 0.30f * wave);
+            audio.originalWaveform.setSample(1, i, 0.10f * wave);
+        }
+        a.enable(true);
+        a.select(project.getNotes().front());
+        CHECK(auditionBuffers.size() == 1);
+        const auto &fragment = auditionBuffers.back();
+        CHECK(fragment.getNumChannels() == 2);
+        float leftPeak = 0.0f, rightPeak = 0.0f;
+        for (int i = 0; i < fragment.getNumSamples(); ++i)
+        {
+            leftPeak = std::max(leftPeak, std::abs(fragment.getSample(0, i)));
+            rightPeak = std::max(rightPeak, std::abs(fragment.getSample(1, i)));
+        }
+        CHECK(leftPeak > 0.29f && leftPeak < 0.31f);
+        CHECK(rightPeak > 0.09f && rightPeak < 0.11f);
+        CHECK(fragment.getSample(0, 0) < 0.05f);
+        a.cancel();
     });
 
     // ---- Controller: one pass cap, replacement and transport ----

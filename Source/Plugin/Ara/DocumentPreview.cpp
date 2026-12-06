@@ -64,6 +64,13 @@ void PitchNetDocumentController::startPreviewRange(
   if (!currentDocument)
     return;
 
+  // 0.4.1 (V1): a new explicit request supersedes any buffer audition still
+  // sounding. Clearing it here (message thread) means the render thread never
+  // plays a block of the previous voice/key over the region this request is
+  // about to bind.
+  if (previewState.auditionActive.exchange(false))
+    std::atomic_store(&previewState.auditionClip, AuditionClipPtr{});
+
   // No time-stretching is supported, so a region's modification span and its
   // playback span have the same length.
   const auto regionSpanInModification = [](const juce::ARAPlaybackRegion *r) {
@@ -193,18 +200,25 @@ void PitchNetDocumentController::startPreviewRange(
 }
 
 void PitchNetDocumentController::startPreviewAudio(
-    const juce::AudioBuffer<float> &buffer, double sampleRate, bool wholeSegment) {
-  previewState.auditionSeamless.store(!wholeSegment);
+    const juce::AudioBuffer<float> &buffer, double sampleRate, bool wholeSegment,
+    AuditionKind kind) {
   if (buffer.getNumSamples() <= 0)
     return;
   const double sourceRate = sampleRate > 0.0 ? sampleRate : 44100.0;
   const double rendererRate = previewState.editorRendererSampleRate.load();
-  auto preview = std::make_shared<juce::AudioBuffer<float>>(
-      resampleAuditionBuffer(buffer, sourceRate,
-                             rendererRate > 0.0 ? rendererRate : sourceRate));
-  if (preview->getNumSamples() <= 0 || preview->getNumChannels() <= 0)
+  auto preview = std::make_shared<AuditionClip>();
+  preview->buffer = resampleAuditionBuffer(
+      buffer, sourceRate, rendererRate > 0.0 ? rendererRate : sourceRate);
+  if (preview->buffer.getNumSamples() <= 0 ||
+      preview->buffer.getNumChannels() <= 0)
     return;
-  std::atomic_store(&previewState.auditionBuffer, std::move(preview));
+  preview->sampleRate = rendererRate > 0.0 ? rendererRate : sourceRate;
+  preview->seamless = !wholeSegment;
+  preview->kind = kind;
+  preview->serial = auditionSerial.fetch_add(1) + 1;
+  // One publication: buffer, mode, kind and identity reach the render thread
+  // together. A render block cannot mix the new buffer with the old mode.
+  std::atomic_store(&previewState.auditionClip, AuditionClipPtr(std::move(preview)));
   // startPreviewRange() has already selected a region and caused the host's
   // normal preview signal flow to run. Keep that selection intact while the
   // editor renderer substitutes this temporary resampled audition buffer.
@@ -230,8 +244,7 @@ void PitchNetDocumentController::stopPreview() {
   previewState.auditionBlocksWritten.store(0);
   previewState.auditionBlocksSkippedNotOwner.store(0);
   previewState.auditionActive.store(false);
-  std::atomic_store(&previewState.auditionBuffer,
-                    std::shared_ptr<juce::AudioBuffer<float>>{});
+  std::atomic_store(&previewState.auditionClip, AuditionClipPtr{});
   previewState.previewStartTime.store(0.0);
   previewState.previewEndTime.store(0.0);
   previewState.previewedRegion.store(nullptr);

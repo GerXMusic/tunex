@@ -1463,8 +1463,10 @@ void PitchNetAudioProcessorEditor::setupNonARAMode() {
       [this]() { audioProcessor.stopPluginPreview(); });
   mainView->setOnRequestDragAudition(
       [this](const juce::AudioBuffer<float> &buffer, double sampleRate,
-             bool wholeSegment) {
-        audioProcessor.startPluginAudition(buffer, sampleRate, wholeSegment);
+             bool wholeSegment, int source) {
+        audioProcessor.startPluginAudition(
+            buffer, sampleRate, wholeSegment,
+            static_cast<AuditionKind>(source));
       });
   mainView->setOnStopDragAudition(
       [this]() { audioProcessor.stopPluginAudition(); });

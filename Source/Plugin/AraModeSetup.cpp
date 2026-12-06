@@ -312,8 +312,10 @@ void PitchNetAudioProcessorEditor::setupARAMode() {
       [pitchDocController]() { pitchDocController->stopPreview(); });
   mainView->setOnRequestDragAudition(
       [pitchDocController](const juce::AudioBuffer<float> &buffer,
-                           double sampleRate, bool wholeSegment) {
-        pitchDocController->startPreviewAudio(buffer, sampleRate, wholeSegment);
+                           double sampleRate, bool wholeSegment, int source) {
+        pitchDocController->startPreviewAudio(
+            buffer, sampleRate, wholeSegment,
+            static_cast<AuditionKind>(source));
       });
   mainView->setOnStopDragAudition(
       [pitchDocController]() { pitchDocController->stopPreview(); });

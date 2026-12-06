@@ -5,6 +5,7 @@
 #pragma once
 
 #include "../../JuceHeader.h"
+#include "../../Audio/AuditionPublication.h"
 
 #include <atomic>
 #include <cstdint>
@@ -123,8 +124,8 @@ private:
   // Offline rendering intentionally starts with no readers and does not run on
   // a realtime thread, so it may still create one on demand mid-render.
   bool mayCreateReadersWhileRendering = false;
-  std::shared_ptr<juce::AudioBuffer<float>> previewBuffer;
-  std::shared_ptr<juce::AudioBuffer<float>> previousPreviewBuffer;
+  std::shared_ptr<const juce::AudioBuffer<float>> previewBuffer;
+  std::shared_ptr<const juce::AudioBuffer<float>> previousPreviewBuffer;
   juce::Range<juce::int64> previewLoopRange;
   juce::int64 previewLoopPosition = 0;
   // Seamless sustain loop (tail crossfaded into head) or a plain repeat of
@@ -148,7 +149,9 @@ private:
   double lastPreviewEndTime = -1.0;
   juce::ARAPlaybackRegion *lastPreviewRegion = nullptr;
   bool wasPreviewing = false;
-  std::shared_ptr<juce::AudioBuffer<float>> lastAuditionBuffer;
+  // Samples of the 0.4.1 short release still to write after the audition stops.
+  int previewReleaseRemaining = 0;
+  std::shared_ptr<const AuditionClip> lastAuditionClip;
   double sampleRate = 44100.0;
   int numChannels = 2;
 };

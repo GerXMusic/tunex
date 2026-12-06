@@ -129,7 +129,7 @@ int main()
                                       { calls.push_back("preview " + std::to_string(start) +
                                                         "-" + std::to_string(end)); });
         mc.setOnStopBackendPreview([] { calls.push_back("preview stop"); });
-        mc.setOnRequestDragAudition([](const juce::AudioBuffer<float> &, double, bool whole)
+        mc.setOnRequestDragAudition([](const juce::AudioBuffer<float> &, double, bool whole, int)
                                     { calls.push_back(whole ? "loop whole" : "loop seamless"); });
         mc.setOnStopDragAudition([] { calls.push_back("loop stop"); });
         calls.clear();
@@ -177,7 +177,7 @@ int main()
             a.drag(n[0], 0.3f);
             a.key(69);
             CHECK(count("loop stop") == 0); // replaced, not stopped
-            CHECK(count("preview 0-1") == 1 && count("loop seamless") == 1);
+            CHECK(count("preview 0-800") == 1);
             CHECK(a.owner() == Source::PianoKey && !a.dragActive() && a.keyActive());
             a.keyUp();
             CHECK(count("loop stop") == 1 && a.owner() == Source::None && !a.keyActive());
@@ -225,7 +225,7 @@ int main()
         {
             a.region(200, 290);
             a.key(69);
-            CHECK(calls.size() >= 3 && calls[1] == "preview stop" && calls[2] == "preview 0-1");
+            CHECK(calls.size() >= 3 && calls[1] == "preview stop" && calls[2] == "preview 0-800");
             CHECK(!a.regionActive() && a.keyActive());
             a.keyUp();
         });

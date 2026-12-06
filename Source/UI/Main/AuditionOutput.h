@@ -53,9 +53,13 @@ public:
     {
         stopHostPreviewRange = std::move(stop);
     }
-    // (buffer, sample rate, wholeSegment): true repeats the whole buffer from
-    // its start (drag feedback), false loops it seamlessly (key tone).
-    void setPlayHostLoop(std::function<void(const juce::AudioBuffer<float> &, double, bool)> play)
+    // (buffer, sample rate, wholeSegment, source): true repeats the whole
+    // buffer from its start (drag feedback and a one-pass selection), false
+    // loops it seamlessly (key tone). The source travels with the buffer so the
+    // render path can start a new request at sample zero and only keep the
+    // drag's own repetition cursor.
+    void setPlayHostLoop(std::function<void(const juce::AudioBuffer<float> &, double,
+                                            bool, Source)> play)
     {
         playHostLoop = std::move(play);
     }
@@ -130,7 +134,7 @@ public:
         {
             if (!playHostLoop)
                 return false;
-            playHostLoop(buffer, sampleRate, wholeSegment);
+            playHostLoop(buffer, sampleRate, wholeSegment, source);
             return true;
         }
         if (auto *audioEngine = engine ? engine() : nullptr)
@@ -180,7 +184,7 @@ private:
     std::array<TakenOver, sourceCount> handlers;
     std::function<void(const Project &, int, int)> startHostPreviewRange;
     std::function<void()> stopHostPreviewRange;
-    std::function<void(const juce::AudioBuffer<float> &, double, bool)> playHostLoop;
+    std::function<void(const juce::AudioBuffer<float> &, double, bool, Source)> playHostLoop;
     std::function<void()> stopHostLoop;
     std::function<AudioEngine *()> engine;
     std::function<bool()> isPluginMode;

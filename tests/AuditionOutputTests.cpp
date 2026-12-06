@@ -46,8 +46,15 @@ void usePluginBackends(AuditionOutput &output, Recorder &log)
                                { log.add("host:preview " + std::to_string(start) + "-" +
                                          std::to_string(end)); });
     output.setStopHostPreview([&log] { log.add("host:preview stop"); });
-    output.setPlayHostLoop([&log](const juce::AudioBuffer<float> &, double, bool whole)
-                           { log.add(whole ? "host:loop whole" : "host:loop seamless"); });
+    output.setPlayHostLoop([&log](const juce::AudioBuffer<float> &, double, bool whole,
+                                  AuditionOutput::Source source)
+                           { log.add(std::string(whole ? "host:loop whole"
+                                                      : "host:loop seamless") +
+                                     (source == AuditionOutput::Source::PianoKey
+                                          ? " key"
+                                          : source == AuditionOutput::Source::NoteSelection
+                                                ? " selection"
+                                                : " drag")); });
     output.setStopHostLoop([&log] { log.add("host:loop stop"); });
 }
 } // namespace
@@ -149,7 +156,7 @@ int main()
         CHECK(output.owner() == Source::DraggedSegment);
         CHECK(log.has("host:preview 10-20"));
         CHECK(output.playLoop(Source::DraggedSegment, buffer, 44100.0, true));
-        CHECK(log.has("host:loop whole"));
+        CHECK(log.has("host:loop whole drag"));
 
         log.calls.clear();
         output.startHostPreview(Source::PianoKey, project, 0, 1);
@@ -157,7 +164,7 @@ int main()
         CHECK(log.calls[0] == "drag:replaced"); // handed over before the host call
         CHECK(log.calls[1] == "host:preview 0-1");
         CHECK(output.playLoop(Source::PianoKey, buffer, 44100.0, false));
-        CHECK(log.has("host:loop seamless"));
+        CHECK(log.has("host:loop seamless key"));
 
         output.stopLoop();
         CHECK(log.has("host:loop stop"));

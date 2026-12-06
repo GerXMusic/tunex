@@ -151,7 +151,7 @@ int main()
             { calls.push_back("preview " + std::to_string(start) + "-" + std::to_string(end)); });
         mc.setOnStopBackendPreview([] { calls.push_back("preview stop"); });
         mc.setOnRequestDragAudition(
-            [](const juce::AudioBuffer<float> &buffer, double, bool whole)
+            [](const juce::AudioBuffer<float> &buffer, double, bool whole, int)
             {
                 calls.push_back(whole ? "loop whole" : "loop seamless");
                 auditionBuffers.push_back(buffer);
@@ -173,7 +173,7 @@ int main()
             calls.clear();
             auditionBuffers.clear();
             a.key(midi);
-            CHECK(count("loop seamless") == 1 && auditionBuffers.size() == 1);
+            CHECK(count("loop whole") == 1 && auditionBuffers.size() == 1);
             const double expected =
                 static_cast<double>(refHz) * std::pow(2.0, (midi - 69) / 12.0);
             const double measured = measureFrequency(auditionBuffers.back(), SAMPLE_RATE);

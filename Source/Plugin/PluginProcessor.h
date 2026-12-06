@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../Audio/AuditionPublication.h"
 #include "../Audio/Engine/PluginTransportController.h"
 #include "../Audio/RealtimePitchProcessor.h"
 #include "../JuceHeader.h"
@@ -311,7 +312,8 @@ public:
   // wholeSegment: drag feedback that repeats the buffer from its start (with
   // its own silent gap) instead of a seamless sustain loop.
   void startPluginAudition(const juce::AudioBuffer<float> &buffer,
-                           double sampleRate, bool wholeSegment = false);
+                           double sampleRate, bool wholeSegment = false,
+                           AuditionKind kind = AuditionKind::None);
   void stopPluginAudition();
 
   // Non-ARA mode: capture control
@@ -580,20 +582,23 @@ private:
   };
   PluginPreviewState pluginPreview;
   juce::int64 pluginPreviewCursor = 0;
-  std::shared_ptr<juce::AudioBuffer<float>> pluginAuditionBuffer;
-  std::atomic<bool> pluginAuditionSeamless{true};
+  // 0.4.1 (V1): one immutable publication (buffer, mode, kind, identity).
+  std::shared_ptr<const AuditionClip> pluginAuditionClip;
+  std::atomic<bool> pluginAuditionReleaseRequested{false};
   // Audio-thread-only handoff state for crossfading new audition renders.
   bool activePluginAuditionSeamless = true;
   bool previousPluginAuditionSeamless = true;
   // The audition was rendered in the previous preview block, so a new
   // buffer continues it rather than starting over.
   bool pluginAuditionSounding = false;
-  std::shared_ptr<juce::AudioBuffer<float>> activePluginAuditionBuffer;
-  std::shared_ptr<juce::AudioBuffer<float>> previousPluginAuditionBuffer;
+  std::shared_ptr<const AuditionClip> lastPluginAuditionClip;
+  std::shared_ptr<const juce::AudioBuffer<float>> activePluginAuditionBuffer;
+  std::shared_ptr<const juce::AudioBuffer<float>> previousPluginAuditionBuffer;
   juce::int64 pluginAuditionCursor = 0;
   juce::int64 previousPluginAuditionCursor = 0;
   int pluginAuditionTransitionRemaining = 0;
   int pluginAuditionTransitionTotal = 0;
+  int pluginAuditionReleaseRemaining = 0;
 
   // Plugin state version for forward/backward compatibility
   static constexpr int PLUGIN_STATE_VERSION = 1;

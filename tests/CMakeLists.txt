@@ -103,6 +103,8 @@ set(PITCHNET_TEST_SOURCES
     NonAraLifecycleTests.cpp
     OriginalWaveformRestoreTests.cpp
     PitchCurveRoundTripTests.cpp
+    # 0.4.1 (V1): entrega de audiciones (cursor, tono seco, liberación).
+    AuditionDeliveryTests.cpp
     # 0.4.0 (V2): audicion vocal al seleccionar una nota.
     SelectionAuditionTests.cpp
     # 0.4.0 (V3): teclado afinado con la referencia activa.
