@@ -30,6 +30,7 @@ namespace
 std::vector<std::string> calls;
 std::vector<juce::AudioBuffer<float>> auditionBuffers;
 std::vector<int> keyMidis;
+double lastPublicationMs = 0.0;
 
 int count(const std::string &call)
 {
@@ -122,6 +123,34 @@ struct MainComponentTestAccess
         mc.pianoRoll.setProject(nullptr);
         mc.pianoRoll.setProject(project);
     }
+    void sizeRoll(int width, int height)
+    {
+        mc.pianoRoll.setSize(width, height);
+        mc.pianoRoll.resized();
+    }
+    void scrollToMidi(int midi)
+    {
+        mc.pianoRoll.setScrollY(
+            (MAX_MIDI_NOTE - midi) * mc.pianoRoll.getPixelsPerSemitone() +
+            mc.pianoRoll.getPixelsPerSemitone() * 0.5f -
+            (mc.pianoRoll.getHeight() - PianoRollComponent::headerHeight) * 0.5);
+    }
+    juce::Point<float> keyPoint(int midi, float rowFraction) const
+    {
+        const float worldY =
+            (MAX_MIDI_NOTE - midi) * mc.pianoRoll.getPixelsPerSemitone() +
+            rowFraction * mc.pianoRoll.getPixelsPerSemitone();
+        return {10.0f, worldY + PianoRollComponent::headerHeight -
+                           static_cast<float>(mc.pianoRoll.getScrollY())};
+    }
+    void pressAt(juce::Point<float> at)
+    {
+        mc.pianoRoll.mouseDown(makeEvent(mc.pianoRoll, at));
+    }
+    void releaseAt(juce::Point<float> at)
+    {
+        mc.pianoRoll.mouseUp(makeEvent(mc.pianoRoll, at));
+    }
 
     static void wire(MainComponent &mc, EditorController &controller,
                      PitchUndoManager &history)
@@ -155,6 +184,7 @@ int main()
             {
                 calls.push_back(whole ? "loop whole" : "loop seamless");
                 auditionBuffers.push_back(buffer);
+                lastPublicationMs = juce::Time::getMillisecondCounterHiRes();
             });
         mc.setOnStopDragAudition([] { calls.push_back("loop stop"); });
         calls.clear();
@@ -185,6 +215,45 @@ int main()
         expectKey(60, 440);
         expectKey(69, 442);
         expectKey(60, 427);
+    });
+
+    // ---- 0.4.2 (V1.2): no repeated route prep, press to publication ----
+    run("repeated key reuses the route", [](MainComponentTestAccess &a, Project &)
+    {
+        a.key(69);
+        CHECK(count("preview 0-800") == 1 && count("loop whole") == 1);
+        calls.clear();
+        const double before = juce::Time::getMillisecondCounterHiRes();
+        a.key(72); // a second key while the first still owns the output
+        CHECK(count("loop whole") == 1);
+        // The route (region + owner + readers) is already bound: the press only
+        // publishes the new tone instead of scanning the document again.
+        CHECK(count("preview 0-800") == 0);
+        CHECK(lastPublicationMs >= before);
+        CHECK(lastPublicationMs - before < 50.0); // no fixed 300 ms wait
+        a.keyUp();
+        CHECK(a.owner() == Source::None && !a.keyActive());
+    });
+
+    run("mouse down to publication", [](MainComponentTestAccess &a, Project &)
+    {
+        a.sizeRoll(900, 420);
+        a.scrollToMidi(69);
+        const auto at = a.keyPoint(69, 0.5f);
+        calls.clear();
+        auditionBuffers.clear();
+        const double before = juce::Time::getMillisecondCounterHiRes();
+        a.pressAt(at);
+        CHECK(count("loop whole") == 1);
+        CHECK(lastPublicationMs >= before && lastPublicationMs - before < 50.0);
+        // The tone is published on mouse down and starts at its first sample.
+        CHECK(auditionBuffers.size() == 1);
+        CHECK(a.owner() == Source::PianoKey && a.keyActive());
+        const auto frequency =
+            measureFrequency(auditionBuffers.back(), SAMPLE_RATE);
+        CHECK(std::abs(frequency - 440.0) < 0.2);
+        a.releaseAt(at);
+        CHECK(a.owner() == Source::None && !a.keyActive());
     });
 
     // ---- Convivencia with the selection preview ----

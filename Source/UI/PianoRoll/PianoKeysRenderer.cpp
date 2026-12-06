@@ -97,8 +97,11 @@ void PianoKeysRenderer::draw(juce::Graphics &g,
         juce::String(noteNames[noteInOctave]) + juce::String(octave);
 
     // C labels carry the octave; the rest stay unlabelled like Melodyne's
-    // keyboard. Small strips still show every row through the colour.
-    if (noteInOctave != 0)
+    // keyboard. 0.4.2 (V1.1): the marked tonic (manual root and/or detected
+    // tonic) is named too, black keys included, so the reference is readable
+    // on every visible octave. Manual root and estimate that differ stay two
+    // distinct labels because they are two distinct pitch classes.
+    if (!keyLabelVisible(noteInOctave == 0, look))
       noteName.clear();
 
     juce::Colour textColour = pianoRollView::isBlackKey(noteInOctave)

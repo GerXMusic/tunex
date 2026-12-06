@@ -409,12 +409,15 @@ bool SelectHandler::mouseDrag(const juce::MouseEvent &e, float worldX,
     if (std::abs(worldY - mouseDownWorldY) < kDragThreshold)
       return true;
     dragThresholdPassed = true;
-    // 0.4.1 (V2): the gesture is a drag now; hand the voice's short exit back
-    // to the selected note and let the drag feedback take over.
+    // 0.4.1 (V2), 0.4.2 (V1.3): the gesture is a drag now. The editor decides
+    // whether the click voice hands the single output over to the drag feedback
+    // or is cancelled; without the vocal audition it is cancelled as before.
     if (selectionAuditionStarted)
     {
       selectionAuditionStarted = false;
-      if (owner_.onProjectAuditionCancelRequested)
+      if (owner_.onSelectionAuditionDragStarted)
+        owner_.onSelectionAuditionDragStarted();
+      else if (owner_.onProjectAuditionCancelRequested)
         owner_.onProjectAuditionCancelRequested();
     }
   }

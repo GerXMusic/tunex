@@ -1446,6 +1446,31 @@ void MainComponent::cancelDraggedNoteAudition()
   AuditionController(*this).cancelDraggedNoteAudition();
 }
 
+void MainComponent::auditionDragStartedFromSelection()
+{
+  // 0.4.2 (V1.3): the gesture crossed the drag threshold. With the vocal
+  // audition on, the click voice keeps the output until the first drag
+  // rendering is ready and replaces it (single audible source). With it off,
+  // cancel as before so the key/selection never outlives the press.
+  if (selectionAuditionEnabled && selectionAuditionActive)
+  {
+    selectionAuditionHoldsForDrag = true;
+    return;
+  }
+  cancelSelectionAudition();
+  finishPianoKeyAudition();
+}
+
+void MainComponent::suppressPendingDragAudition()
+{
+  // A drag whose rendering is still in flight does not own the output yet, so
+  // the transport/region takeover cannot see it. Drop it silently; the mouse
+  // up clears the suppression.
+  if (noteDragAuditionActive &&
+      auditionOutput.owner() != AuditionOutput::Source::DraggedSegment)
+    abandonDragAudition(true);
+}
+
 void MainComponent::auditionPianoKey(int midiNote)
 {
   AuditionController(*this).auditionPianoKey(midiNote);

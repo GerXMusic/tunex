@@ -188,6 +188,31 @@ int main()
         const auto none = Keys::appearanceFor(0, ScaleMode::Chromatic, -1, -1);
         CHECK(!none.isEstimatedTonic && !none.isManualRoot);
 
+        // 0.4.2 (V1.1): the keys name the marked tonic too, black keys
+        // included; C keeps the octave reference and nothing else appears.
+        CHECK(Keys::noteNameForMidi(60) == "C4");
+        CHECK(Keys::noteNameForMidi(62) == "D4");
+        CHECK(Keys::noteNameForMidi(30) == "F#1");
+        CHECK(Keys::noteNameForMidi(59) == "B3");
+        CHECK(Keys::keyLabelVisible(true, none));
+        CHECK(!Keys::keyLabelVisible(false, none));
+        const auto tonicDLabel =
+            Keys::appearanceFor(2, ScaleMode::Chromatic, -1, 2);
+        CHECK(Keys::keyLabelVisible(false, tonicDLabel));
+        CHECK(!Keys::keyLabelVisible(
+            false, Keys::appearanceFor(4, ScaleMode::Chromatic, -1, 2)));
+        const auto manualDLabel = Keys::appearanceFor(2, ScaleMode::Major, 2, 6);
+        const auto estimatedFSharpLabel =
+            Keys::appearanceFor(6, ScaleMode::Major, 2, 6);
+        // Different manual root and estimate keep two distinct labels.
+        CHECK(Keys::keyLabelVisible(false, manualDLabel));
+        CHECK(Keys::keyLabelVisible(false, estimatedFSharpLabel));
+        CHECK(!Keys::keyLabelVisible(
+            false, Keys::appearanceFor(4, ScaleMode::Major, 2, 6)));
+        // A manual scale with no estimate stays a manual scale, not a detection.
+        const auto manualOnly = Keys::appearanceFor(2, ScaleMode::Major, 2, -1);
+        CHECK(!manualOnly.isEstimatedTonic && manualOnly.isManualRoot);
+
         // Black-key tonic.
         CHECK(Keys::appearanceFor(6, ScaleMode::Chromatic, -1, 6)
                   .isEstimatedTonic);

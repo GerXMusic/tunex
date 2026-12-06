@@ -12,6 +12,7 @@
 void HostTransportController::play()
 {
   owner.auditionOutput.yieldToTransport(); // the user's transport choice wins
+  owner.suppressPendingDragAudition(); // a drag rendering still in flight
   auto *project = owner.getProject();
 
   // In plugin mode, playback is controlled by the host. Update immediately for
@@ -60,6 +61,7 @@ void HostTransportController::play()
 void HostTransportController::pause()
 {
   owner.auditionOutput.yieldToTransport(); // the user's transport choice wins
+  owner.suppressPendingDragAudition();
   if (owner.previewRegionActive)
   {
     owner.finishPreviewRegion(true);
@@ -90,6 +92,7 @@ void HostTransportController::pause()
 void HostTransportController::stop()
 {
   owner.auditionOutput.yieldToTransport(); // the user's transport choice wins
+  owner.suppressPendingDragAudition();
   if (owner.previewRegionActive)
   {
     owner.finishPreviewRegion(false);

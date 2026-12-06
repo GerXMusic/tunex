@@ -40,6 +40,9 @@ int count(const std::string &call)
     return n;
 }
 
+juce::MouseEvent makeEvent(const juce::Component &c, juce::Point<float> at,
+                           bool dragged, juce::ModifierKeys mods);
+
 void pump(int ms)
 {
     const auto end = juce::Time::getMillisecondCounterHiRes() + ms;
@@ -64,6 +67,30 @@ void fillSine(juce::AudioBuffer<float> &buffer, float amplitude)
                          amplitude * static_cast<float>(std::sin(
                                          juce::MathConstants<double>::twoPi * 261.6 * i /
                                          SAMPLE_RATE)));
+}
+
+// 0.4.2 (V1.3): frequency over the first ~0.2 s of an audition buffer. The
+// drag preview carries a silent 0.3 s tail, so the central half of the buffer
+// is already silence for these short notes.
+double auditionFrequency(const juce::AudioBuffer<float> &buffer)
+{
+    const int start = std::min(1000, buffer.getNumSamples() / 4);
+    const int end = std::min(9000, buffer.getNumSamples() - 1);
+    std::vector<double> crossings;
+    for (int i = start + 1; i < end; ++i)
+    {
+        const float previous = buffer.getSample(0, i - 1);
+        const float current = buffer.getSample(0, i);
+        if (previous <= 0.0f && current > 0.0f)
+            crossings.push_back((static_cast<double>(i - 1) +
+                                 static_cast<double>(-previous) /
+                                     static_cast<double>(current - previous)) /
+                                SAMPLE_RATE);
+    }
+    if (crossings.size() < 2)
+        return 0.0;
+    return static_cast<double>(crossings.size() - 1) /
+           (crossings.back() - crossings.front());
 }
 
 void setUpProject(Project &project)
@@ -95,10 +122,60 @@ struct MainComponentTestAccess
     bool active() const { return mc.selectionAuditionActive; }
     void enable(bool on) { mc.selectionAuditionEnabled = on; }
     bool enabled() const { return mc.selectionAuditionEnabled; }
+    void enableLive(bool on) { mc.dragAuditionEnabled = on; }
+    bool live() const { return mc.dragAuditionEnabled; }
+    bool dragActive() const { return mc.noteDragAuditionActive; }
+    bool holdsForDrag() const { return mc.selectionAuditionHoldsForDrag; }
     void setPlaying(bool playing) { mc.isPlaying = playing; }
     void select(const Note &note) { mc.auditionSelectedNote(note); }
     void cancel() { mc.cancelSelectionAudition(); }
     void play() { mc.play(); }
+
+    // 0.4.2 (V1.3): drive the real piano-roll gesture on the MainComponent.
+    void sizeRoll(int width, int height)
+    {
+        mc.pianoRoll.setSize(width, height);
+        mc.pianoRoll.resized();
+    }
+    void scrollToMidi(int midi)
+    {
+        mc.pianoRoll.setScrollY(
+            (MAX_MIDI_NOTE - midi) * mc.pianoRoll.getPixelsPerSemitone() +
+            mc.pianoRoll.getPixelsPerSemitone() * 0.5f -
+            (mc.pianoRoll.getHeight() - PianoRollComponent::headerHeight) * 0.5);
+    }
+    float pixelsPerSemitone() const { return mc.pianoRoll.getPixelsPerSemitone(); }
+    juce::Point<float> notePoint(float midi) const
+    {
+        const Note *target = &mc.getProject()->getNotes().front();
+        for (const auto &candidate : mc.getProject()->getNotes())
+            if (std::abs(candidate.getAdjustedMidiNote() - midi) < 0.01f)
+                target = &candidate;
+        const float x = framesToSeconds(target->getStartFrame() +
+                                        target->getDurationFrames() / 2) *
+                        mc.pianoRoll.getPixelsPerSecond();
+        const float y = (MAX_MIDI_NOTE - midi) * mc.pianoRoll.getPixelsPerSemitone() +
+                        mc.pianoRoll.getPixelsPerSemitone() * 0.5f;
+        return {x + PianoRollComponent::pianoKeysWidth -
+                    static_cast<float>(mc.pianoRoll.getScrollX()),
+                y + PianoRollComponent::headerHeight -
+                    static_cast<float>(mc.pianoRoll.getScrollY())};
+    }
+    void pressAt(juce::Point<float> at)
+    {
+        mc.pianoRoll.mouseDown(
+            makeEvent(mc.pianoRoll, at, false, juce::ModifierKeys::leftButtonModifier));
+    }
+    void dragAt(juce::Point<float> at)
+    {
+        mc.pianoRoll.mouseDrag(
+            makeEvent(mc.pianoRoll, at, true, juce::ModifierKeys::leftButtonModifier));
+    }
+    void releaseAt(juce::Point<float> at)
+    {
+        mc.pianoRoll.mouseUp(
+            makeEvent(mc.pianoRoll, at, false, juce::ModifierKeys::leftButtonModifier));
+    }
 
     static void wire(MainComponent &mc, EditorController &controller,
                      PitchUndoManager &history)
@@ -387,6 +464,61 @@ int main()
         calls.clear();
         a.play();
         CHECK(count("loop stop") == 1 && a.owner() == Source::None && !a.active());
+    });
+
+    // ---- 0.4.2 (V1.3): the vocal audition survives a simple drag ----
+    run("selection audition keeps sounding across a drag", [](MainComponentTestAccess &a, Project &)
+    {
+        // Reported saved configuration: vocal audition on, drag-only opt-in off.
+        a.enable(true);
+        a.enableLive(false);
+        CHECK(a.enabled() && !a.live());
+
+        a.sizeRoll(900, 420);
+        a.scrollToMidi(60);
+        const auto at = a.notePoint(60.0f);
+        calls.clear();
+        auditionBuffers.clear();
+
+        a.pressAt(at);
+        CHECK(a.owner() == Source::NoteSelection && a.active());
+        const size_t clickBuffers = auditionBuffers.size();
+        CHECK(clickBuffers == 1);
+
+        // Continuous movement with events closer than 20 ms: the defect was
+        // that the voice was cut at the 3 px threshold and no preview followed.
+        const float pps = a.pixelsPerSemitone();
+        for (int step = 1; step <= 12; ++step)
+        {
+            a.dragAt(at.translated(0.0f, -pps * (0.7f * static_cast<float>(step))));
+            pump(8);
+            if (step == 1)
+            {
+                // The click voice is still the only owner (or the first drag
+                // rendering already replaced it): never silence.
+                CHECK(a.owner() == Source::NoteSelection ||
+                      a.owner() == Source::DraggedSegment);
+                CHECK(a.active() || a.dragActive() || a.holdsForDrag());
+            }
+        }
+        pump(40);
+        CHECK(a.owner() == Source::DraggedSegment);
+        CHECK(a.dragActive());
+        // A newer pitch was published before releasing the mouse.
+        CHECK(auditionBuffers.size() > clickBuffers);
+        double highest = 0.0;
+        for (size_t i = clickBuffers; i < auditionBuffers.size(); ++i)
+            highest = std::max(highest, auditionFrequency(auditionBuffers[i]));
+        CHECK(highest > 261.6 * 1.05);
+
+        const size_t beforeRelease = auditionBuffers.size();
+        calls.clear();
+        a.releaseAt(at);
+        CHECK(count("loop stop") == 1);
+        CHECK(a.owner() == Source::None && !a.active() && !a.dragActive());
+        pump(100);
+        // No rendering arrives after the gesture ends.
+        CHECK(auditionBuffers.size() == beforeRelease);
     });
 
     // ---- The selected preview stops by itself inside the silent tail ----

@@ -51,6 +51,23 @@ public:
     return look;
   }
 
+  // 0.4.2 (V1.1): full name and octave of a key, e.g. "D4" or "F#4". The
+  // octave is the MIDI convention (C4 = 60, matching the old C labels).
+  static juce::String noteNameForMidi(int midi)
+  {
+    static const char *noteNames[] = {"C",  "C#", "D",  "D#", "E",  "F",
+                                      "F#", "G",  "G#", "A",  "A#", "B"};
+    const int pc = (midi % 12 + 12) % 12;
+    return juce::String(noteNames[pc]) + juce::String(midi / 12 - 1);
+  }
+
+  // C rows keep the octave reference. A marked tonic (manual root or detected
+  // tonic) is also named, including a black key, in every visible octave.
+  static bool keyLabelVisible(bool isOctaveC, const Appearance &look)
+  {
+    return isOctaveC || look.isManualRoot || look.isEstimatedTonic;
+  }
+
   void draw(juce::Graphics &g,
             int componentHeight,
             int scrollBarSize,

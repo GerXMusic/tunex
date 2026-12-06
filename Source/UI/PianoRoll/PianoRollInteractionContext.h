@@ -63,6 +63,8 @@ public:
   Note *&selectionAuditionCandidate;
   std::function<void(const Note &)> &onNoteSelectedAudition;
   std::function<void()> &onProjectAuditionCancelRequested;
+  // 0.4.2 (V1.3): a selection audition became a drag.
+  std::function<void()> &onSelectionAuditionDragStarted;
   std::function<void(const LoopRange &)> &onLoopRangeChanged;
   std::function<void(int, int)> &onReinterpolateUV;
 

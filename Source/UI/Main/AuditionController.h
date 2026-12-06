@@ -19,7 +19,7 @@ public:
   void previewNoteRegion(int startFrame, int endFrame);
   void finishPreviewRegion(bool restorePosition);
   void auditionDraggedNote(const Note &note);
-  void dispatchPendingDragAudition();
+  void dispatchPendingDragAudition(bool force = false);
   void abandonDragAudition(bool stopSound);
   void finishDraggedNoteAudition();
   void cancelDraggedNoteAudition();

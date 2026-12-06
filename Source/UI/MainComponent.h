@@ -396,6 +396,8 @@ private:
   // silences it (transport commands); a new audition replaces it instead.
   void abandonDragAudition(bool stopSound);
   void dispatchPendingDragAudition();
+  void auditionDragStartedFromSelection();
+  void suppressPendingDragAudition();
   void auditionPianoKey(int midiNote);
   void finishPianoKeyAudition();
   // 0.4.0 (V2): explicit single-note selection preview (opt-in setting).
@@ -655,14 +657,24 @@ private:
   bool noteDragAuditionBackendPreviewStarted = false;
   bool noteDragAuditionPending = false;
   bool noteDragAuditionWasPlaying = false;
+  // 0.4.2 (V1.3): the click voice stays the owner until the first drag
+  // rendering is ready. This flag lets the drag path sound while the drag-only
+  // opt-in (liveAuditionEnabled) stays off, and only for the gesture that began
+  // as a selection audition.
+  bool selectionAuditionHoldsForDrag = false;
+  // A rendering went out for this gesture; later updates are throttled instead
+  // of waiting for the mouse to rest.
+  bool noteDragAuditionDispatchedThisGesture = false;
   double noteDragAuditionReturnTime = 0.0;
   int noteDragAuditionStartFrame = 0;
   int noteDragAuditionEndFrame = 0;
-  juce::int64 noteDragAuditionLastInputMs = 0;
+  juce::int64 noteDragAuditionLastDispatchMs = 0;
   float pendingNoteDragAuditionShift = 0.0f;
   float pendingNoteDragAuditionMidiNote = 60.0f;
   std::vector<float> pendingNoteDragAuditionSource;
-  static constexpr juce::int64 noteDragAuditionDebounceMs = 20;
+  // 0.4.2 (V1.3): bounded cadence between drag renderings (not a debounce:
+  // a continuously moving mouse must still reach the last pitch).
+  static constexpr juce::int64 noteDragAuditionCadenceMs = 20;
   // Segment and pitch of the current rendering (compared, never read).
   const Note *lastAuditionedNote = nullptr;
   float lastAuditionedMidi = 0.0f;
@@ -720,6 +732,12 @@ private:
   bool pianoKeyAuditionActive = false;
   bool pianoKeyAuditionWasPlaying = false;
   double pianoKeyAuditionReturnTime = 0.0;
+  // 0.4.2 (V1.2): last dry tone; rebuilt only when key, reference or rate
+  // changes.
+  juce::AudioBuffer<float> pianoKeyToneCache;
+  int pianoKeyToneCacheMidi = -1;
+  int pianoKeyToneCacheReferenceHz = -1;
+  double pianoKeyToneCacheSampleRate = 0.0;
   // 0.4.0 (V2): selection preview state. The generation token invalidates an
   // in-flight stop timer when a new click or a transport command takes over.
   bool selectionAuditionEnabled = false;

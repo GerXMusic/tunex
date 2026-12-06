@@ -424,6 +424,8 @@ void MainComponent::constructWireCallbacks() {
     cancelSelectionAudition();
     finishPianoKeyAudition();
   };
+  pianoRoll.onSelectionAuditionDragStarted = [this]()
+  { auditionDragStartedFromSelection(); };
   pianoRoll.onPianoKeyAudition = [this](int midiNote)
   { auditionPianoKey(midiNote); };
   pianoRoll.onPianoKeyAuditionFinished = [this]()

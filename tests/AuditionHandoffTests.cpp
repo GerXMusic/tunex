@@ -85,7 +85,7 @@ struct MainComponentTestAccess
     {
         note.setPitchOffset(shift);
         mc.auditionDraggedNote(note);
-        mc.noteDragAuditionLastInputMs -= 1000; // skip the input debounce
+        mc.noteDragAuditionLastDispatchMs -= 1000; // skip the dispatch cadence
         mc.dispatchPendingDragAudition();
         pump(250);
     }

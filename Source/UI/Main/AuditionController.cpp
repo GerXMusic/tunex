@@ -14,6 +14,12 @@ void AuditionController::previewNoteRegion(int startFrame, int endFrame)
 {
   if (endFrame <= startFrame)
     return;
+  // 0.4.2 (V1.3): a drag rendering still in flight does not own the output, so
+  // the claim below cannot stop it; drop it instead of letting it start later
+  // over the region preview.
+  if (owner.noteDragAuditionActive &&
+      owner.auditionOutput.owner() != AuditionOutput::Source::DraggedSegment)
+    owner.abandonDragAudition(true);
   owner.auditionOutput.claim(AuditionOutput::Source::RegionPreview);
 
   const double startTime = framesToSeconds(startFrame);
@@ -95,8 +101,13 @@ void AuditionController::finishPreviewRegion(bool restorePosition)
 
 void AuditionController::auditionDraggedNote(const Note &note)
 {
-  if (!owner.dragAuditionEnabled || owner.noteDragAuditionSuppressed ||
-      !owner.resampledLoopAudition || note.isRest())
+  // 0.4.2 (V1.3): a simple drag that began as a selection audition may sound
+  // even with the drag-only opt-in off. The click voice stays the output owner
+  // until the first rendering is ready (the ready callback claims it).
+  const bool handoff = owner.selectionAuditionHoldsForDrag;
+  if ((!owner.dragAuditionEnabled && !handoff) ||
+      owner.noteDragAuditionSuppressed || !owner.resampledLoopAudition ||
+      note.isRest())
     return;
 
   // VariAudio acoustic feedback: while a segment is dragged its whole audio
@@ -144,14 +155,17 @@ void AuditionController::auditionDraggedNote(const Note &note)
   {
     owner.noteDragAuditionActive = true;
     owner.noteDragAuditionBackendPreviewStarted = false;
-    owner.auditionOutput.claim(AuditionOutput::Source::DraggedSegment);
+    owner.noteDragAuditionDispatchedThisGesture = false;
+    owner.noteDragAuditionLastDispatchMs = 0;
+    // 0.4.2 (V1.3): do not claim the output yet. The click voice must remain
+    // the one audible source until the first drag rendering is ready; the
+    // ready callback claims, binds the range and plays the buffer together.
     if (!owner.isPluginMode())
     {
       auto *engine = owner.editorController ? owner.editorController->getAudioEngine() : nullptr;
       if (!engine)
       {
         owner.noteDragAuditionActive = false;
-        owner.auditionOutput.release(AuditionOutput::Source::DraggedSegment);
         return;
       }
       owner.noteDragAuditionWasPlaying = engine->isPlaying();
@@ -165,21 +179,33 @@ void AuditionController::auditionDraggedNote(const Note &note)
   owner.pendingNoteDragAuditionSource = std::move(source);
   owner.pendingNoteDragAuditionShift = shift;
   owner.pendingNoteDragAuditionMidiNote = note.getAdjustedMidiNote();
-  owner.noteDragAuditionLastInputMs = juce::Time::currentTimeMillis();
   owner.noteDragAuditionPending = true;
+
+  // 0.4.2 (V1.3): the first update of a gesture goes out immediately, without
+  // waiting for the mouse to rest. Later updates are bounded by the timer.
+  if (!owner.noteDragAuditionDispatchedThisGesture)
+  {
+    owner.noteDragAuditionDispatchedThisGesture = true;
+    dispatchPendingDragAudition(/*force*/ true);
+  }
 }
 
-void AuditionController::dispatchPendingDragAudition()
+void AuditionController::dispatchPendingDragAudition(bool force)
 {
   if (!owner.noteDragAuditionActive || !owner.noteDragAuditionPending ||
       !owner.resampledLoopAudition)
     return;
 
   const auto now = juce::Time::currentTimeMillis();
-  if (now - owner.noteDragAuditionLastInputMs < owner.noteDragAuditionDebounceMs)
+  // A cadence, not a debounce: a moving mouse must not starve the update. The
+  // latest pending pitch is what goes out, so no progress is lost.
+  if (!force &&
+      now - owner.noteDragAuditionLastDispatchMs <
+          owner.noteDragAuditionCadenceMs)
     return;
 
   owner.noteDragAuditionPending = false;
+  owner.noteDragAuditionLastDispatchMs = now;
   owner.resampledLoopAudition->request(std::move(owner.pendingNoteDragAuditionSource),
                                        owner.pendingNoteDragAuditionShift,
                                        owner.pendingNoteDragAuditionMidiNote,
@@ -203,6 +229,7 @@ void AuditionController::abandonDragAudition(bool stopSound)
   owner.noteDragAuditionPending = false;
   owner.noteDragAuditionBackendPreviewStarted = false;
   owner.noteDragAuditionWasPlaying = false;
+  owner.noteDragAuditionDispatchedThisGesture = false;
   owner.lastAuditionedNote = nullptr;
   owner.pendingNoteDragAuditionSource.clear();
 }
@@ -211,7 +238,16 @@ void AuditionController::finishDraggedNoteAudition()
 {
   // Mouse up ends the feedback, as in VariAudio.
   owner.noteDragAuditionSuppressed = false;
+  const bool dragWasSounding =
+      owner.auditionOutput.owner() == AuditionOutput::Source::DraggedSegment;
+  const bool handoffNeverSounded =
+      owner.selectionAuditionHoldsForDrag && !dragWasSounding;
+  owner.selectionAuditionHoldsForDrag = false;
   cancelDraggedNoteAudition();
+  // The gesture ended as a drag before its first rendering could replace the
+  // click voice: do not leave that pass running after the mouse.
+  if (handoffNeverSounded)
+    cancelSelectionAudition();
 }
 
 void AuditionController::cancelDraggedNoteAudition()
@@ -224,6 +260,7 @@ void AuditionController::cancelDraggedNoteAudition()
   if (owner.resampledLoopAudition)
     owner.resampledLoopAudition->cancel();
   owner.noteDragAuditionPending = false;
+  owner.noteDragAuditionDispatchedThisGesture = false;
   owner.pendingNoteDragAuditionSource.clear();
 
   owner.auditionOutput.stopLoop();
@@ -378,15 +415,30 @@ void AuditionController::auditionSelectedNote(const Note &note)
 
 void AuditionController::cancelSelectionAudition()
 {
+  // 0.4.2 (V1.3): while a selection-driven drag holds the stage, its first
+  // rendering has not necessarily replaced the click voice yet. Being taken
+  // over by that drag keeps the gesture alive; any other cancel (transport,
+  // region, project, close) also drops the pending drag.
+  const bool dragOwnsOutput =
+      owner.auditionOutput.owner() == AuditionOutput::Source::DraggedSegment;
+  if (!dragOwnsOutput)
+    owner.selectionAuditionHoldsForDrag = false;
+  const bool cancelPendingDrag =
+      !dragOwnsOutput && owner.noteDragAuditionActive;
+
   if (!owner.selectionAuditionActive)
   {
     owner.auditionOutput.release(AuditionOutput::Source::NoteSelection);
+    if (cancelPendingDrag)
+      cancelDraggedNoteAudition();
     return;
   }
   ++owner.selectionAuditionGeneration; // invalidates a pending stop timer
   owner.selectionAuditionActive = false;
   owner.auditionOutput.release(AuditionOutput::Source::NoteSelection);
   owner.auditionOutput.stopLoop();
+  if (cancelPendingDrag)
+    cancelDraggedNoteAudition();
 }
 
 void AuditionController::auditionPianoKey(int midiNote)
@@ -416,14 +468,34 @@ void AuditionController::auditionPianoKey(int midiNote)
 
   const int toneSamples =
       dryToneLengthSamples(frequency, sampleRate, bufferDurationSeconds);
-  juce::AudioBuffer<float> tone(1, juce::jmax(2, toneSamples));
-  writeDryTone(tone, frequency, sampleRate, amplitude);
+  // 0.4.2 (V1.2): the tone is deterministic for a (key, reference, rate) pair.
+  // Keep the last one so a repeated or alternating key press does not rebuild
+  // a second of samples on the press path.
+  const bool toneCached =
+      owner.pianoKeyToneCacheMidi == midiNote &&
+      owner.pianoKeyToneCacheReferenceHz == referenceHz &&
+      juce::approximatelyEqual(owner.pianoKeyToneCacheSampleRate, sampleRate) &&
+      owner.pianoKeyToneCache.getNumSamples() == juce::jmax(2, toneSamples);
+  if (!toneCached)
+  {
+    owner.pianoKeyToneCache.setSize(1, juce::jmax(2, toneSamples));
+    writeDryTone(owner.pianoKeyToneCache, frequency, sampleRate, amplitude);
+    owner.pianoKeyToneCacheMidi = midiNote;
+    owner.pianoKeyToneCacheReferenceHz = referenceHz;
+    owner.pianoKeyToneCacheSampleRate = sampleRate;
+  }
+  const auto &tone = owner.pianoKeyToneCache;
 
   // The key's tone replaces a still-sounding segment audition; take over its
   // transport state rather than reading the audition's own "playing" flag.
   const bool takeOverDrag = owner.noteDragAuditionActive;
   const bool dragWasPlaying = owner.noteDragAuditionWasPlaying;
   constexpr auto source = AuditionOutput::Source::PianoKey;
+  // 0.4.2 (V1.2): a key replacing another key already owns the bound preview
+  // range. Re-running the region scan and the reader reconfiguration on every
+  // press only delays the first block; publish the new tone on the existing
+  // route instead.
+  const bool routeAlreadyBound = owner.auditionOutput.owner() == source;
   owner.auditionOutput.claim(source);
 
   if (owner.isPluginMode())
@@ -462,8 +534,9 @@ void AuditionController::auditionPianoKey(int midiNote)
         endFrame = juce::jmax(1, totalFrames);
       }
     }
-    owner.auditionOutput.startHostPreview(source, *owner.getProject(), startFrame,
-                                          endFrame);
+    if (!routeAlreadyBound)
+      owner.auditionOutput.startHostPreview(source, *owner.getProject(), startFrame,
+                                            endFrame);
     owner.auditionOutput.playLoop(source, tone, sampleRate, /*wholeSegment*/ true);
   }
   else if (auto *engine = owner.editorController ? owner.editorController->getAudioEngine()

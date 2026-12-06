@@ -633,6 +633,9 @@ public:
   std::function<void(const Note &)> onNoteSelectedAudition;
   // The active project is about to change: silence any preview tied to it.
   std::function<void()> onProjectAuditionCancelRequested;
+  // 0.4.2 (V1.3): the press became a drag after a selection audition. The
+  // editor decides whether the click voice hands over to the drag feedback.
+  std::function<void()> onSelectionAuditionDragStarted;
   // 0.4.0 (V6): the canvas menu can be observed/intercepted by the gesture
   // test, so "right click outside the drawing" is verifiable without opening a
   // real popup window.
