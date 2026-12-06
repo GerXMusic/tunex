@@ -20,6 +20,7 @@ struct SilenceGate
 {
   float absoluteFloor = 0.0f; // envelope units (RMS * 1.75), <= 0 disables
   float relativeFloor = 0.0f; // fraction of the note peak, <= 0 disables
+  int taperPoints = 0;        // short linear ramp at each silence edge
   bool isActive() const
   {
     return absoluteFloor > 0.0f || relativeFloor > 0.0f;
@@ -28,9 +29,10 @@ struct SilenceGate
 
 constexpr float kSilenceAbsoluteFloor = 0.005f;
 constexpr float kSilenceRelativeFloor = 0.20f;
+// The gate must not end in a vertical wall: the last non-zero points before a
+// silent run (and the first ones after it) get a short linear ramp.
+constexpr int kSilenceTaperPoints = 6;
 constexpr float kSibilantZcrThreshold = 0.18f;
-// Height of the vertical-lines band, as a fraction of the note wave height.
-constexpr float kSibilantBarScale = 0.72f;
 
 enum class PointClass
 {
@@ -52,11 +54,48 @@ inline float silenceThreshold(float absoluteFloor, float relativeFloor,
   return std::max(absoluteFloor, relativeFloor * peak);
 }
 
+// Ramps the edges that touch a zeroed run, so the silence gate never leaves a
+// vertical wall. Purely a drawing aid: it multiplies the neighbouring points by
+// k/(taperPoints+1), approaching zero at the gap.
+inline void taperSilenceEdges(std::vector<float> &values, int taperPoints)
+{
+  if (taperPoints <= 0 || values.size() < 3)
+    return;
+
+  const int count = static_cast<int>(values.size());
+  int index = 0;
+  while (index < count)
+  {
+    if (values[static_cast<size_t>(index)] != 0.0f)
+    {
+      ++index;
+      continue;
+    }
+
+    const int zeroStart = index;
+    while (index < count && values[static_cast<size_t>(index)] == 0.0f)
+      ++index;
+    const int zeroEnd = index - 1;
+
+    for (int step = 1; step <= taperPoints; ++step)
+    {
+      const float factor = static_cast<float>(step) /
+                           static_cast<float>(taperPoints + 1);
+      const int before = zeroStart - step;
+      const int after = zeroEnd + step;
+      if (before >= 0 && values[static_cast<size_t>(before)] != 0.0f)
+        values[static_cast<size_t>(before)] *= factor;
+      if (after < count && values[static_cast<size_t>(after)] != 0.0f)
+        values[static_cast<size_t>(after)] *= factor;
+    }
+  }
+}
+
 // Zeroes every point below the gate. Applied before and after the attack/
 // release smoothing, and again after per-note normalisation, so a release tail
 // can never be lifted back over the floor.
 inline void applySilenceGate(std::vector<float> &values, float absoluteFloor,
-                             float relativeFloor)
+                             float relativeFloor, int taperPoints = 0)
 {
   if (values.empty() || (absoluteFloor <= 0.0f && relativeFloor <= 0.0f))
     return;
@@ -69,6 +108,8 @@ inline void applySilenceGate(std::vector<float> &values, float absoluteFloor,
   for (auto &value : values)
     if (value < threshold)
       value = 0.0f;
+
+  taperSilenceEdges(values, taperPoints);
 }
 
 // A sibilant is unvoiced high-frequency noise: the detector did not find F0
@@ -88,15 +129,6 @@ inline PointClass classifyPoint(bool voiced, float zeroCrossingRate,
   return amplitude < silenceThreshold(absoluteFloor, relativeFloor, notePeak)
              ? PointClass::Silent
              : PointClass::Normal;
-}
-
-// Vertical band (top/bottom) of the sibilant style, centred on the note.
-inline void sibilantBand(float centreY, float waveHeight, float &top,
-                         float &bottom)
-{
-  const float halfHeight = waveHeight * kSibilantBarScale * 0.5f;
-  top = centreY - halfHeight;
-  bottom = centreY + halfHeight;
 }
 
 inline float calculateRms(const std::vector<double> &sumSquares,
@@ -255,8 +287,12 @@ inline std::vector<float> build(const float *samples, int totalSamples,
   rejectSinglePointSpikes(values);
   smoothAttackRelease(values);
 
+  // The taper goes only on the last gate: applying it before and after the
+  // smoothing (and again after normalisation) would compound the ramp into
+  // another hard step.
   if (gate.isActive())
-    applySilenceGate(values, gate.absoluteFloor, gate.relativeFloor);
+    applySilenceGate(values, gate.absoluteFloor, gate.relativeFloor,
+                     gate.taperPoints);
 
   return values;
 }

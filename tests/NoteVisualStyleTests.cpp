@@ -48,10 +48,17 @@ Project makeSibilantProject()
                             std::sin(2.0 * 3.14159265358979323846 * 220.0 *
                                      static_cast<double>(i) / SAMPLE_RATE));
 
-  std::mt19937 generator(450);
-  std::uniform_real_distribution<float> noise(-0.15f, 0.15f);
+  std::mt19937 generator(451);
+  std::uniform_real_distribution<float> noise(-1.0f, 1.0f);
   for (int i = half; i < kSamples; ++i)
-    samples[i] = noise(generator);
+  {
+    // D-451: the noise grows across the sibilant, so the drawing must follow
+    // that shape (a fixed rectangle would hide the slope).
+    const float position =
+        static_cast<float>(i - half) / static_cast<float>(kSamples - half);
+    const float amplitude = 0.05f + 0.25f * position;
+    samples[i] = amplitude * noise(generator);
+  }
 
   audio.f0.assign(kFrames, 220.0f);
   audio.voicedMask.assign(kFrames, false);
@@ -80,7 +87,8 @@ int main()
     CHECK(!noteSource.empty());
     CHECK(noteSource.find("note.getSrcStartFrame()") != std::string::npos);
     CHECK(noteSource.find("classifyPoint(") != std::string::npos);
-    CHECK(noteSource.find("sibilantBands") != std::string::npos);
+    CHECK(noteSource.find("sibilantLines") != std::string::npos);
+    CHECK(noteSource.find("kSilenceTaperPoints") != std::string::npos);
     const auto sampleWindow =
         noteSource.find("const float sampleStartFrame");
     CHECK(sampleWindow != std::string::npos);
@@ -123,6 +131,17 @@ int main()
     canvas.renderer = &renderer;
     canvas.setSize(340, 500);
     image = canvas.createComponentSnapshot(canvas.getLocalBounds(), true, 1.0f);
+    {
+      // Evidence for the human pass: the sibilant silhouette and its strokes.
+      const auto dir = juce::File::getSpecialLocation(
+                           juce::File::tempDirectory)
+                           .getChildFile("opencode")
+                           .getChildFile("v046");
+      dir.createDirectory();
+      juce::FileOutputStream stream(dir.getChildFile("note-sibilant.png"));
+      if (stream.openedOk())
+        juce::PNGImageFormat().writeImageToStream(image, stream);
+    }
     const int noteY = static_cast<int>(MAX_MIDI_NOTE - 60) *
                       static_cast<int>(mapper.getPixelsPerSemitone());
     const int centreRow = noteY + 8;
@@ -142,6 +161,20 @@ int main()
     CHECK(voicedDark <= 2);       // normal half: white envelope fill
     CHECK(sibilantDark >= 20);    // vertical lines every 2.5 px
     CHECK(sibilantDark > voicedDark + 15);
+
+    // D-451: the sibilant silhouette follows the noise envelope instead of a
+    // fixed rectangle. The synthetic noise grows from left to right.
+    auto topNonBlack = [&](int x)
+    {
+      for (int y = 455; y <= 490; ++y)
+        if (image.getPixelAt(x, y).getBrightness() > 0.15f)
+          return y;
+      return 999;
+    };
+    const int topEarly = topNonBlack(175);
+    const int topLate = topNonBlack(280);
+    CHECK(topEarly > topLate); // taller later => smaller y
+    CHECK(topLate < 999);
   }
 
   std::cout << "Note visual style tests passed\n";

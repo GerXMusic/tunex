@@ -151,12 +151,22 @@ int main()
     CHECK(classifyPoint(true, 0.4f, 0.4f, kSilenceAbsoluteFloor,
                         kSilenceRelativeFloor, 0.5f) == PointClass::Normal);
 
-    float top = 0.0f;
-    float bottom = 0.0f;
-    sibilantBand(100.0f, 10.0f, top, bottom);
-    CHECK(std::abs(top - 96.4f) < 1e-4f);
-    CHECK(std::abs(bottom - 103.6f) < 1e-4f);
-    CHECK(std::abs((bottom - top) - 10.0f * kSibilantBarScale) < 1e-4f);
+    // D-451: the gate tapers into the zero run instead of cutting a wall.
+    std::vector<float> shaped{0.5f, 0.5f, 0.5f, 0.0f, 0.0f, 0.0f, 0.5f,
+                              0.5f, 0.5f};
+    taperSilenceEdges(shaped, 2);
+    CHECK(shaped[0] == 0.5f);
+    CHECK(shaped[1] < 0.5f);
+    CHECK(shaped[2] < shaped[1]);
+    CHECK(shaped[3] == 0.0f);
+    CHECK(shaped[6] < shaped[7]);
+    CHECK(shaped[7] < shaped[8]);
+    CHECK(shaped[8] == 0.5f);
+
+    std::vector<float> allSilent(8, 0.0f);
+    taperSilenceEdges(allSilent, 4);
+    for (const float value : allSilent)
+      CHECK(value == 0.0f);
   }
 
   std::cout << "Visual waveform envelope tests passed\n";
