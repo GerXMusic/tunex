@@ -110,14 +110,22 @@ Set-ReaperIniValue -Path $ini -Section 'REAPER' -Key 'vstpath64' -Value $BundleD
 $bridgeDir = Join-Path $profile 'mcp_bridge'
 New-Item -ItemType Directory -Path $bridgeDir -Force | Out-Null
 
-# REAPER 6.80+ ejecuta un .lua pasado en la linea de comandos. Se usa el puente
-# explicito en vez de depender de __startup.lua: asi el canal del agente existe
-# en cualquier perfil, con o sin extensiones.
-$bridgeScript = Join-Path $profile 'Scripts\pitchcore_mcp_bridge.lua'
-if (-not (Test-Path -LiteralPath $bridgeScript)) {
-    throw ("No encuentro el puente en $bridgeScript. Instalalo con: " +
+# Scripts propio del perfil, con SOLO el puente. No se copia __startup.lua: los
+# scripts del usuario (GridBox, ReaPack UE...) abren modales por extensiones que
+# el perfil no carga y bloquean el arranque antes del puente.
+$profileScripts = Join-Path $profile 'Scripts'
+New-Item -ItemType Directory -Path $profileScripts -Force | Out-Null
+$bridgeSource = Join-Path $env:APPDATA 'REAPER\Scripts\pitchcore_mcp_bridge.lua'
+if (-not (Test-Path -LiteralPath $bridgeSource)) {
+    $bridgeSource = Join-Path $workspace 'Pitchcore\tools\pitchcore_mcp_bridge.lua'
+}
+if (-not (Test-Path -LiteralPath $bridgeSource)) {
+    throw ("No encuentro el puente. Instalalo con: " +
         "python Pitchcore\tools\reaper_mcp.py --install-bridge")
 }
+$bridgeScript = Join-Path $profileScripts 'pitchcore_mcp_bridge.lua'
+Copy-Item -LiteralPath $bridgeSource -Destination $bridgeScript -Force
+Remove-Item -LiteralPath (Join-Path $profileScripts '__startup.lua') -Force -ErrorAction SilentlyContinue
 
 # --- arranque -----------------------------------------------------------------
 $proc = Start-Process -FilePath $reaper -ArgumentList @(

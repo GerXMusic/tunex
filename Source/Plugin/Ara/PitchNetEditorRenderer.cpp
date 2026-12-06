@@ -314,7 +314,8 @@ void PitchNetEditorRenderer::writePreviewOnce(
         static_cast<int>(previewLoopRange.getEnd() - previewLoopPosition);
     const int toCopy = std::min(buffer.getNumSamples() - written, available);
     for (int ch = 0; ch < channelsToCopy; ++ch) {
-      const int sourceChannel = sourceChannels == 1 ? 0 : ch;
+      const int sourceChannel =
+          auditionSourceChannelForOutput(sourceChannels, ch);
       buffer.copyFrom(ch, written, *previewBuffer, sourceChannel,
                       static_cast<int>(previewLoopPosition), toCopy);
     }
@@ -390,7 +391,8 @@ void PitchNetEditorRenderer::writePreviewLoop(
     const float tailGain = std::cos(t * juce::MathConstants<float>::halfPi);
     const float headGain = std::sin(t * juce::MathConstants<float>::halfPi);
     for (int ch = 0; ch < channelsToCopy; ++ch) {
-      const int sourceChannel = sourceChannels == 1 ? 0 : ch;
+      const int sourceChannel =
+          auditionSourceChannelForOutput(sourceChannels, ch);
       float value = previewBuffer->getSample(sourceChannel, position);
       if (inCrossfade)
         value = value * tailGain +
@@ -401,7 +403,8 @@ void PitchNetEditorRenderer::writePreviewLoop(
           (previousPreviewBuffer->getNumChannels() == 1 ||
            ch < previousPreviewBuffer->getNumChannels())) {
         const int previousSourceChannel =
-            previousPreviewBuffer->getNumChannels() == 1 ? 0 : ch;
+            auditionSourceChannelForOutput(
+                previousPreviewBuffer->getNumChannels(), ch);
         const float oldValue = renderLoopSample(
             *previousPreviewBuffer, previousPreviewLoopPosition,
             previousSourceChannel, previousPreviewLoopSeamless);

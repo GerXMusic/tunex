@@ -145,7 +145,8 @@ bool PitchNetAudioProcessor::processPluginPreview(
         const float gain = 1.0f - static_cast<float>(sample) /
                                        static_cast<float>(release);
         for (int ch = 0; ch < channels; ++ch) {
-          const int sourceChannel = sourceChannels == 1 ? 0 : ch;
+          const int sourceChannel =
+              auditionSourceChannelForOutput(sourceChannels, ch);
           buffer.setSample(
               ch, sample,
               gain * renderAuditionLoopSample(*activePluginAuditionBuffer,
@@ -228,7 +229,8 @@ bool PitchNetAudioProcessor::processPluginPreview(
     const bool firstBlock = !pluginAuditionSounding;
     for (int sample = 0; sample < numSamples; ++sample) {
       for (int ch = 0; ch < channels; ++ch) {
-        const int sourceChannel = sourceChannels == 1 ? 0 : ch;
+        const int sourceChannel =
+            auditionSourceChannelForOutput(sourceChannels, ch);
         float value = renderAuditionLoopSample(
             *activePluginAuditionBuffer, pluginAuditionCursor, sourceChannel,
             activePluginAuditionSeamless);
@@ -237,7 +239,8 @@ bool PitchNetAudioProcessor::processPluginPreview(
             (previousPluginAuditionBuffer->getNumChannels() == 1 ||
              ch < previousPluginAuditionBuffer->getNumChannels())) {
           const int previousSourceChannel =
-              previousPluginAuditionBuffer->getNumChannels() == 1 ? 0 : ch;
+              auditionSourceChannelForOutput(
+                  previousPluginAuditionBuffer->getNumChannels(), ch);
           const float oldValue = renderAuditionLoopSample(
               *previousPluginAuditionBuffer, previousPluginAuditionCursor,
               previousSourceChannel, previousPluginAuditionSeamless);

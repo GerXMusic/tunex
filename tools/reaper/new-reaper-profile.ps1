@@ -5,11 +5,15 @@ cache de plugins. Asi la instancia de prueba arranca registrada (nunca en
 evaluacion) y se comporta como el REAPER del usuario, pero:
 
   - escribe solo dentro del perfil (el resource path es la carpeta del .ini);
-  - enlaza (junction) las subcarpetas de recursos del usuario: Scripts
-    (__startup.lua y el puente MCP), Effects (JSFX), ColorThemes, Data,
-    presets, FXChains, KeyMaps, OSC, sentidos de nombre MIDI, MouseMaps,
-    LangPack, ReaImGui y plantillas; sin ellas el proyecto pierde sus JS, el
-    tema y el canal del agente;
+  - enlaza (junction) las subcarpetas de recursos del usuario: Effects (JSFX),
+    ColorThemes, Data, presets, FXChains, KeyMaps, OSC, sentidos de nombre MIDI,
+    MouseMaps, LangPack, ReaImGui y plantillas; sin ellas el proyecto pierde sus
+    JS y el tema;
+  - NO enlaza Scripts por defecto: con Scripts llega tambien __startup.lua, y
+    GridBox / adaptive grid piden js_ReaScriptAPI, abren un modal y bloquean el
+    resto del arranque (incluido el puente MCP). El lanzador siembra una carpeta
+    Scripts real con solo el puente. -LinkScripts lo enlaza si un arnes lo
+    necesita;
   - NO enlaza UserPlugins (ReaPack, SWS, drivers csurf) ni reaper-extstate.ini:
     ReaPack sin su estado abre «Manage repositories» encima del proyecto y no
     hace falta para nada (REAPER ejecuta Scripts\__startup.lua nativamente);
@@ -81,7 +85,8 @@ function New-ReaperTestProfile {
         [int]$AudioMode = 4,
         [int]$DummySampleRate = 48000,
         [int]$DummyBlockSize = 256,
-        [string[]]$ForgetVst = @('TuneX', 'TuneX_MIDI_Guide')
+        [string[]]$ForgetVst = @('TuneX', 'TuneX_MIDI_Guide'),
+        [switch]$LinkScripts
     )
 
     $source = Join-Path $env:APPDATA 'REAPER'
@@ -113,9 +118,17 @@ function New-ReaperTestProfile {
     # JSFX, temas, iconos, presets y plantillas viven en subcarpetas del resource
     # path. Sin ellas el proyecto pierde sus JS (p. ej. JS: DC Filter) y el tema.
     # Se enlazan (junction) para no copiar cientos de MB por prueba.
-    $linked = @('Scripts', 'Effects', 'ColorThemes', 'Data', 'presets', 'FXChains', 'KeyMaps',
+    $linked = @('Effects', 'ColorThemes', 'Data', 'presets', 'FXChains', 'KeyMaps',
         'OSC', 'MIDINoteNames', 'MouseMaps', 'LangPack', 'ReaImGui',
         'ProjectTemplates', 'TrackTemplates', 'AutomationItems', 'Cursors')
+    if ($LinkScripts) {
+        # Solo para arneses que necesiten los scripts del usuario. OJO: enlazar
+        # Scripts arrastra tambien __startup.lua: GridBox y otros scripts piden
+        # js_ReaScriptAPI, abren un modal y bloquean el resto del arranque (por
+        # eso el puente no llegaba a cargar). Por defecto NO se enlaza; el
+        # lanzador siembra solo el puente en una carpeta Scripts real.
+        $linked = @('Scripts') + $linked
+    }
     foreach ($name in $linked) {
         $target = Join-Path $source $name
         if (-not (Test-Path -LiteralPath $target)) { continue }

@@ -102,3 +102,13 @@ inline int auditionReleaseSamples(double sampleRate) {
   const double rate = sampleRate > 0.0 ? sampleRate : 44100.0;
   return juce::jlimit(1, 4096, static_cast<int>(std::round(0.005 * rate)));
 }
+
+// Source channel for an output channel. A mono fragment is copied to L/R
+// equally; a stereo fragment keeps its own pair. Wider sources clamp to the
+// last channel available (the output is at most stereo in these paths).
+inline int auditionSourceChannelForOutput(int sourceChannels,
+                                          int outputChannel) {
+  if (sourceChannels <= 1)
+    return 0;
+  return juce::jlimit(0, sourceChannels - 1, outputChannel);
+}

@@ -169,6 +169,27 @@ int main()
         CHECK(maximum > 0.0 && minimum / maximum < 0.9);
     }
 
+    // ---- L/R mapping of the fragment ----
+    {
+        CHECK(auditionSourceChannelForOutput(1, 0) == 0);
+        CHECK(auditionSourceChannelForOutput(1, 1) == 0);
+        CHECK(auditionSourceChannelForOutput(2, 0) == 0);
+        CHECK(auditionSourceChannelForOutput(2, 1) == 1);
+        CHECK(auditionSourceChannelForOutput(3, 2) == 2);
+        juce::AudioBuffer<float> mono(1, 4);
+        mono.setSample(0, 0, 0.25f);
+        for (int ch : {0, 1})
+            CHECK(mono.getSample(auditionSourceChannelForOutput(1, ch), 0) ==
+                  0.25f);
+        juce::AudioBuffer<float> stereo(2, 4);
+        stereo.setSample(0, 0, 0.3f);
+        stereo.setSample(1, 0, 0.1f);
+        CHECK(stereo.getSample(auditionSourceChannelForOutput(2, 0), 0) ==
+              0.3f);
+        CHECK(stereo.getSample(auditionSourceChannelForOutput(2, 1), 0) ==
+              0.1f);
+    }
+
     // ---- Short release ----
     {
         CHECK(auditionReleaseSamples(44100.0) ==
