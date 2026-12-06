@@ -215,7 +215,7 @@ void PitchNetDocumentController::startPreviewAudio(
   preview->sampleRate = rendererRate > 0.0 ? rendererRate : sourceRate;
   preview->seamless = !wholeSegment;
   preview->kind = kind;
-  preview->serial = auditionSerial.fetch_add(1) + 1;
+  preview->serial = previewState.auditionSerial.fetch_add(1) + 1;
   // One publication: buffer, mode, kind and identity reach the render thread
   // together. A render block cannot mix the new buffer with the old mode.
   std::atomic_store(&previewState.auditionClip, AuditionClipPtr(std::move(preview)));
