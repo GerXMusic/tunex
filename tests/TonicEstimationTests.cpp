@@ -194,8 +194,55 @@ int main()
         CHECK(Keys::noteNameForMidi(62) == "D4");
         CHECK(Keys::noteNameForMidi(30) == "F#1");
         CHECK(Keys::noteNameForMidi(59) == "B3");
-        CHECK(Keys::keyLabelVisible(true, none));
+        // 0.4.3 (V1): with no marked tonic there is no label, not even on C.
+        CHECK(!Keys::keyLabelVisible(true, none));
         CHECK(!Keys::keyLabelVisible(false, none));
+        CHECK(Keys::keyLabelForMidi(60, none).isEmpty());
+        for (int midi = 0; midi < 128; ++midi)
+        {
+            const auto noTonic = Keys::appearanceFor(
+                midi % 12, ScaleMode::Chromatic, -1, -1);
+            CHECK(Keys::keyLabelForMidi(midi, noTonic).isEmpty());
+        }
+
+        // D major manual with "Sin estimación": D3/D4/D5 are named and no C.
+        auto manualLabel = [](int midi)
+        {
+            return Keys::keyLabelForMidi(
+                midi, Keys::appearanceFor((midi % 12 + 12) % 12,
+                                          ScaleMode::Major, 2, -1));
+        };
+        CHECK(manualLabel(50) == "D3");
+        CHECK(manualLabel(62) == "D4");
+        CHECK(manualLabel(74) == "D5");
+        CHECK(manualLabel(48).isEmpty());
+        CHECK(manualLabel(60).isEmpty());
+        CHECK(manualLabel(72).isEmpty());
+
+        // A black tonic is labelled; C is labelled only when it is the tonic.
+        auto labelFor = [](int midi, ScaleMode mode, int root)
+        {
+            return Keys::keyLabelForMidi(
+                midi, Keys::appearanceFor((midi % 12 + 12) % 12, mode, root,
+                                          -1));
+        };
+        CHECK(labelFor(30, ScaleMode::Major, 6) == "F#1");
+        CHECK(labelFor(66, ScaleMode::Major, 6) == "F#4");
+        CHECK(labelFor(60, ScaleMode::Major, 0) == "C4");
+        CHECK(labelFor(72, ScaleMode::Major, 0) == "C5");
+        CHECK(labelFor(61, ScaleMode::Major, 0).isEmpty());
+
+        // Manual and estimated distinct: both pitch classes stay labelled.
+        auto bothLabel = [](int midi)
+        {
+            return Keys::keyLabelForMidi(
+                midi, Keys::appearanceFor((midi % 12 + 12) % 12,
+                                          ScaleMode::Major, 2, 6));
+        };
+        CHECK(bothLabel(62) == "D4");
+        CHECK(bothLabel(66) == "F#4");
+        CHECK(bothLabel(64).isEmpty());
+
         const auto tonicDLabel =
             Keys::appearanceFor(2, ScaleMode::Chromatic, -1, 2);
         CHECK(Keys::keyLabelVisible(false, tonicDLabel));

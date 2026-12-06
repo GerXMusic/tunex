@@ -29,8 +29,6 @@ void PianoKeysRenderer::draw(juce::Graphics &g,
   g.setColour(APP_COLOR_SURFACE_ALT);
   g.fillRect(keyArea);
 
-  static const char *noteNames[] = {"C", "C#", "D", "D#", "E", "F",
-                                    "F#", "G", "G#", "A", "A#", "B"};
   // 0.4.1 (V4): the estimated tonic is its own accent and never defaults to C.
   const juce::Colour estimatedTonicColour(0xFFE0B64A); // gold
   const juce::Colour manualRootColour(0xFF6FC3FF);     // cyan
@@ -92,9 +90,9 @@ void PianoKeysRenderer::draw(juce::Graphics &g,
       g.fillRect(x, markTop, 3.0f, markHeight);
     }
 
-    int octave = midi / 12 - 1;
-    juce::String noteName =
-        juce::String(noteNames[noteInOctave]) + juce::String(octave);
+    // 0.4.3 (V1): the row text is decided by the same public rule the tests
+    // measure (keyLabelForMidi), so the keyboard cannot drift from the model.
+    juce::String noteName = keyLabelForMidi(midi, look);
 
     // C labels carry the octave; the rest stay unlabelled like Melodyne's
     // keyboard. 0.4.2 (V1.1): the marked tonic (manual root and/or detected

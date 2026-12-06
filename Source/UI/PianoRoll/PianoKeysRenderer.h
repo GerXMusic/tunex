@@ -61,11 +61,22 @@ public:
     return juce::String(noteNames[pc]) + juce::String(midi / 12 - 1);
   }
 
-  // C rows keep the octave reference. A marked tonic (manual root or detected
-  // tonic) is also named, including a black key, in every visible octave.
+  // 0.4.3 (V1): only a marked tonic is named. C is no longer a label of its
+  // own: with no manual/estimated tonic the keyboard stays unlabelled.
   static bool keyLabelVisible(bool isOctaveC, const Appearance &look)
   {
-    return isOctaveC || look.isManualRoot || look.isEstimatedTonic;
+    juce::ignoreUnused(isOctaveC);
+    return look.isManualRoot || look.isEstimatedTonic;
+  }
+
+  // 0.4.3 (V1): the single rule `draw` uses to decide the text of a row.
+  // Public so a test can prove the label rule without reading pixels.
+  static juce::String keyLabelForMidi(int midi, const Appearance &look)
+  {
+    const int pc = (midi % 12 + 12) % 12;
+    if (!keyLabelVisible(pc == 0, look))
+      return {};
+    return noteNameForMidi(midi);
   }
 
   void draw(juce::Graphics &g,
