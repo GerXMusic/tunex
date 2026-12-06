@@ -288,6 +288,94 @@ void crossNoteAndSeams()
                 paintedRuns);
     CHECK(paintedRuns <= controlRuns);
 }
+// Two different pitches joined by an active transition: one drawn ramp
+// crosses the join and must beat the transition control around it.
+void crossNoteTransition()
+{
+    synthetic::Score score;
+    score.totalFrames = 300;
+    score.notes = {{40, 140, 60.0f}, {140, 240, 64.0f}};
+    auto expected = [](int global)
+    {
+        const float t = static_cast<float>(global - 100) / 80.0f;
+        return 61.0f + 2.0f * juce::jlimit(0.0f, 1.0f, t);
+    };
+
+    Project control = makeScore(score);
+    control.getNotes()[0].setTransitionOutMs(120);
+    PitchCurveProcessor::rebuildBaseFromNotes(control);
+    CHECK(render(control, SynthesisEngineType::Psola, "transition control"));
+
+    Project painted = makeScore(score);
+    painted.getNotes()[0].setTransitionOutMs(120);
+    for (int index = 0; index < 2; ++index)
+    {
+        Note &note = painted.getNotes()[static_cast<size_t>(index)];
+        const int frames = note.getDurationFrames();
+        std::vector<float> pitch(static_cast<size_t>(frames), 0.0f);
+        std::vector<std::uint8_t> mask(static_cast<size_t>(frames), 0);
+        for (int local = 0; local < frames; ++local)
+        {
+            const int global = note.getStartFrame() + local;
+            if (global < 100 || global >= 180)
+                continue;
+            pitch[static_cast<size_t>(local)] =
+                expected(global) - note.getRenderMidiNote();
+            mask[static_cast<size_t>(local)] = 1;
+        }
+        note.setPencil(std::move(pitch), std::move(mask));
+    }
+    PitchCurveProcessor::rebuildBaseFromNotes(painted);
+    CHECK(render(painted, SynthesisEngineType::Psola, "transition pencil"));
+
+    // Outside the stroke the delivered F0 is bit-identical to the control.
+    for (int frame = 0; frame < 220; frame += 7)
+    {
+        if (frame >= 100 && frame < 180)
+            continue;
+        CHECK(painted.getAudioData().f0[static_cast<size_t>(frame)] ==
+              control.getAudioData().f0[static_cast<size_t>(frame)]);
+    }
+
+    std::vector<double> controlError;
+    std::vector<double> paintedError;
+    for (int frame = 104; frame < 176; frame += 2)
+    {
+        const int sample = frame * kHop;
+        const double targetHz = synthetic::midiHz(expected(frame));
+        const double c =
+            estimateF0(control.getAudioData().waveform, sample, 2048);
+        const double p =
+            estimateF0(painted.getAudioData().waveform, sample, 2048);
+        controlError.push_back(std::abs(centsBetween(c, targetHz)));
+        paintedError.push_back(std::abs(centsBetween(p, targetHz)));
+    }
+    const double controlMedian = median(controlError);
+    const double paintedMedian = median(paintedError);
+    std::printf("transicion: control %.1f c, lapiz %.1f c en la union\n",
+                controlMedian, paintedMedian);
+    CHECK(paintedMedian < controlMedian);
+    CHECK(paintedMedian < 25.0);
+
+    auto zeroRuns = [](const juce::AudioBuffer<float> &buffer, int from, int to)
+    {
+        int runs = 0;
+        bool inside = false;
+        for (int i = std::max(0, from); i < std::min(to, buffer.getNumSamples());
+             ++i)
+        {
+            const bool zero = std::abs(buffer.getSample(0, i)) < 1.0e-6f;
+            if (zero && !inside)
+                ++runs;
+            inside = zero;
+        }
+        return runs;
+    };
+    const int seamFrom = 138 * kHop;
+    const int seamTo = 142 * kHop;
+    CHECK(zeroRuns(painted.getAudioData().waveform, seamFrom, seamTo) <=
+          zeroRuns(control.getAudioData().waveform, seamFrom, seamTo));
+}
 } // namespace
 
 int main()
@@ -298,6 +386,7 @@ int main()
     sustainedCorrection(SynthesisEngineType::Pitchcore, "pitchcore sostenida");
     shortFallAndVibrato();
     crossNoteAndSeams();
+    crossNoteTransition();
     std::cout << "PencilAudioTests: ok\n";
     return 0;
 }

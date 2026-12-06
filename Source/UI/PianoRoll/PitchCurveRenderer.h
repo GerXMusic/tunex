@@ -59,6 +59,17 @@ public:
                                   int currentRegion,
                                   float toleranceFrames = 0.5f);
 
+  // 0.4.1 (V3): the 0.75 st outlier filter must not cut a line the user drew.
+  static bool shouldBreakForJump(float previousMidi, float finalMidi,
+                                 bool previousCoveredByPencil,
+                                 bool currentCoveredByPencil)
+  {
+    if (previousCoveredByPencil || currentCoveredByPencil)
+      return false;
+    return previousMidi > 0.0f &&
+           std::abs(finalMidi - previousMidi) > 0.75f;
+  }
+
   void beginMacroPreview(const std::vector<Note*>& notes);
   void endMacroPreview() { macroPreview.clear(); macroNotes.clear(); }
 

@@ -198,6 +198,18 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
     bool hasPreviousNote = false;
     float previousVisualEndFrame = -1.0f;
     int previousRegion = -1;
+    // 0.4.1 (V3): inside a pencil run the user's own contour is never broken
+    // by the 0.75 st outlier filter, not even across a note join.
+    auto pencilCoversFrame = [this](int frame)
+    {
+      const Note *note = project->getNoteAtFrame(frame);
+      if (note == nullptr)
+        return false;
+      const int local = frame - note->getStartFrame();
+      const auto &mask = note->getPencilMask();
+      return local >= 0 && local < static_cast<int>(mask.size()) &&
+             mask[static_cast<size_t>(local)] != 0;
+    };
     // D-304: una sola polilinea mientras las notas sean contiguas y de la misma
     // region. previousFinalMidi sobrevive a la frontera para que el filtro de
     // saltos (>0,75 st) tambien actue ahi.
@@ -318,8 +330,10 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
           // detector outlier, not vibrato. Break the line instead of painting
           // a tall vertical stroke inside the note. A drawn preview is the
           // user's own contour and must never be broken this way.
-          if (!drawingPreview && pathStarted && previousFinalMidi > 0.0f &&
-              std::abs(finalMidi - previousFinalMidi) > 0.75f)
+          if (!drawingPreview &&
+              shouldBreakForJump(previousFinalMidi, finalMidi,
+                                 pencilCoversFrame(i - 1),
+                                 pencilCoversFrame(i)))
             strokeCurrentPath();
           previousFinalMidi = finalMidi;
 

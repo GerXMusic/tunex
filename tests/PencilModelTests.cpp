@@ -13,6 +13,7 @@
 #include "../Source/Domain/PitchCurveProcessor.h"
 #include "../Source/Models/Project.h"
 #include "../Source/Models/ProjectSerializer.h"
+#include "../Source/UI/PianoRoll/PitchCurveRenderer.h"
 #include "../Source/UI/PianoRoll/States/NoteEditState.h"
 #include "../Source/UI/PianoRoll/NoteSplitter.h"
 #include "../Source/Undo/PencilAction.h"
@@ -20,6 +21,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <tuple>
 #include <vector>
 
 namespace
@@ -187,6 +189,106 @@ int main()
         const auto after = targets(project);
         for (int i = 0; i < kFrames; ++i)
             CHECK(std::abs(after[i] - before[i]) < 1.0e-3f);
+    }
+
+    // ---- Pencil over an active transition join (V3) ----
+    {
+        std::cout << "transition join\n";
+        auto makeJoin = []
+        {
+            Project project;
+            auto &audio = project.getAudioData();
+            audio.sampleRate = SAMPLE_RATE;
+            audio.f0.assign(kFrames, midiToFreq(60.0f));
+            audio.basePitch.assign(kFrames, 60.0f);
+            audio.baseF0.assign(kFrames, midiToFreq(60.0f));
+            audio.deltaPitch.assign(kFrames, 0.0f);
+            audio.voicedMask.assign(kFrames, true);
+            audio.melSpectrogram.assign(kFrames, std::vector<float>(NUM_MELS, 0.0f));
+            for (auto [start, end, midi] :
+                 {std::tuple<int, int, float>{40, 140, 60.0f},
+                  std::tuple<int, int, float>{140, 240, 64.0f}})
+            {
+                Note note(start, end, midi);
+                note.setSrcStartFrame(start);
+                note.setSrcEndFrame(end);
+                note.setOriginalMidiNote(midi);
+                note.setDeltaPitch(std::vector<float>(
+                    static_cast<size_t>(end - start), 0.0f));
+                note.setOriginalDeltaPitch(std::vector<float>(
+                    static_cast<size_t>(end - start), 0.0f));
+                project.addNote(std::move(note));
+            }
+            project.getNotes()[0].setTransitionOutMs(100);
+            PitchCurveProcessor::rebuildBaseFromNotes(project);
+            return project;
+        };
+        auto expectedTarget = [](int global)
+        {
+            const float t = static_cast<float>(global - 100) / 80.0f;
+            return 61.0f + 2.0f * juce::jlimit(0.0f, 1.0f, t);
+        };
+        auto paintAbsoluteRamp = [&](Note &note, int firstLocal, int lastLocal)
+        {
+            const int frames = note.getDurationFrames();
+            std::vector<float> pitch(static_cast<size_t>(frames), 0.0f);
+            std::vector<std::uint8_t> mask(static_cast<size_t>(frames), 0);
+            for (int local = firstLocal; local < lastLocal && local < frames;
+                 ++local)
+            {
+                const int global = note.getStartFrame() + local;
+                pitch[static_cast<size_t>(local)] =
+                    expectedTarget(global) - note.getRenderMidiNote();
+                mask[static_cast<size_t>(local)] = 1;
+            }
+            note.setPencil(std::move(pitch), std::move(mask));
+        };
+
+        Project control = makeJoin();
+        Project painted = makeJoin();
+        paintAbsoluteRamp(painted.getNotes()[0], 60, 100);
+        paintAbsoluteRamp(painted.getNotes()[1], 0, 40);
+        PitchCurveProcessor::rebuildBaseFromNotes(painted);
+        const auto t = targets(painted);
+        const auto c = targets(control);
+
+        // The joined run keeps the drawn line through the boundary: no
+        // internal ramp and no step between the two notes.
+        for (int global = 104; global < 176; ++global)
+            CHECK(std::abs(t[global] - expectedTarget(global)) < 1.0e-3f);
+        CHECK(std::abs((t[140] - t[139]) - 0.025f) < 1.0e-3f);
+        CHECK(std::abs(t[140] - expectedTarget(140)) < 1.0e-3f);
+        // The active transition really moved the control away from the drawn
+        // line somewhere in its window.
+        float controlDifference = 0.0f;
+        for (int global = 130; global <= 150; ++global)
+            controlDifference = std::max(
+                controlDifference,
+                std::abs(c[global] - expectedTarget(global)));
+        CHECK(controlDifference > 0.1f);
+
+        // The visual outlier filter never cuts a line the user drew, on either
+        // side of the join.
+        CHECK(!PitchCurveRenderer::shouldBreakForJump(60.0f, 62.0f, true, true));
+        CHECK(!PitchCurveRenderer::shouldBreakForJump(60.0f, 62.0f, true, false));
+        CHECK(!PitchCurveRenderer::shouldBreakForJump(60.0f, 62.0f, false, true));
+        CHECK(PitchCurveRenderer::shouldBreakForJump(60.0f, 62.0f, false, false));
+        CHECK(!PitchCurveRenderer::shouldBreakForJump(60.0f, 60.2f, false, false));
+        // Outside coverage the F0 is bit-identical to the control.
+        for (int global = 0; global < kFrames; ++global)
+        {
+            if (global >= 100 && global < 180)
+                continue;
+            CHECK(t[global] == c[global]);
+        }
+
+        // Erasing both sides of the stroke reveals the original transition.
+        painted.getNotes()[0].clearPencil();
+        painted.getNotes()[1].clearPencil();
+        PitchCurveProcessor::rebuildBaseFromNotes(painted);
+        const auto erased = targets(painted);
+        for (int global = 0; global < kFrames; ++global)
+            CHECK(std::abs(erased[global] - c[global]) < 1.0e-4f);
     }
 
     // ---- Undo/redo is exact ----

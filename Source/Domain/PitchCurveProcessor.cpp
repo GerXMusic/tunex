@@ -41,9 +41,75 @@ namespace
     // underlying value: the pencil never invents voice.
     constexpr int kPencilEdgeRampFrames = 3;
 
-    void applyPencilLayer(const Note& note, const AudioData& audioData,
-                          int startFrame, std::vector<float>& delta)
+    // 0.4.1 (V3): two sides of the same covered join are one stroke. The ramp
+    // at the stroke's own ends stays, but a run that ends exactly at a note
+    // boundary whose neighbour continues the covered run must not fade to the
+    // underlying transition there.
+    bool notePencilCoversLeftEdge(const Note& note)
     {
+        const auto& mask = note.getPencilMask();
+        return !mask.empty() && mask.front() != 0;
+    }
+
+    bool notePencilCoversRightEdge(const Note& note)
+    {
+        const auto& mask = note.getPencilMask();
+        return !mask.empty() && mask.back() != 0;
+    }
+
+    int noteRegionIndex(const AudioData& audioData, const Note& note)
+    {
+        if (audioData.segmentChunkRanges.empty())
+            return 0;
+        const int midpoint =
+            note.getSrcStartFrame() + std::max(0, note.getSrcDurationFrames()) / 2;
+        for (size_t i = 0; i < audioData.segmentChunkRanges.size(); ++i)
+            if (midpoint >= audioData.segmentChunkRanges[i].first &&
+                midpoint < audioData.segmentChunkRanges[i].second)
+                return static_cast<int>(i);
+        return -1;
+    }
+
+    std::pair<bool, bool> pencilJoinFlags(const Project& project,
+                                          const Note& note)
+    {
+        bool joinedLeft = false;
+        bool joinedRight = false;
+        const auto& audioData = project.getAudioData();
+        const auto& voiced = audioData.voicedMask;
+        const int start = note.getStartFrame();
+        const int end = note.getEndFrame();
+        const int region = noteRegionIndex(audioData, note);
+        const auto voicedAt = [&voiced](int frame)
+        {
+            return voiced.empty() || (frame >= 0 &&
+                                      frame < static_cast<int>(voiced.size()) &&
+                                      voiced[static_cast<size_t>(frame)]);
+        };
+        if (!voicedAt(start - 1) || !voicedAt(start) || !voicedAt(end - 1) ||
+            !voicedAt(end))
+            return {false, false};
+
+        for (const auto& other : project.getNotes())
+        {
+            if (&other == &note || other.isRest())
+                continue;
+            if (noteRegionIndex(audioData, other) != region)
+                continue;
+            if (other.getEndFrame() == start &&
+                notePencilCoversRightEdge(other))
+                joinedLeft = true;
+            if (other.getStartFrame() == end && notePencilCoversLeftEdge(other))
+                joinedRight = true;
+        }
+        return {joinedLeft, joinedRight};
+    }
+
+    void applyPencilLayer(const Project& project, const Note& note,
+                          int startFrame, std::vector<float>& delta,
+                          bool joinedLeft = false, bool joinedRight = false)
+    {
+        const auto& audioData = project.getAudioData();
         if (!note.hasPencilFrames() || delta.empty())
             return;
 
@@ -109,13 +175,19 @@ namespace
             const int runLength = runEnd - runStart;
             const int ramp = juce::jlimit(1, juce::jmax(1, runLength / 2),
                                           kPencilEdgeRampFrames);
+            // A covered run that continues into the adjacent note is interior
+            // at that shared edge: no fade to the transition underneath.
+            const bool rampLeft = !(joinedLeft && runStart == 0);
+            const bool rampRight = !(joinedRight && runEnd == frames);
             for (int i = runStart; i < runEnd; ++i)
             {
                 const int fromLeft = i - runStart;
                 const int fromRight = runEnd - 1 - i;
                 const int edge = juce::jmin(fromLeft, fromRight);
                 float factor = 1.0f;
-                if (edge < ramp)
+                const bool onLeftEdge = fromLeft < ramp && rampLeft;
+                const bool onRightEdge = fromRight < ramp && rampRight;
+                if (onLeftEdge || onRightEdge)
                     factor = 0.5f - 0.5f * std::cos(
                                                 juce::MathConstants<float>::pi *
                                                 static_cast<float>(edge + 1) /
@@ -124,6 +196,54 @@ namespace
                 const float pencil = pencilDeltaAt(i);
                 delta[static_cast<size_t>(i)] =
                     underlying + (pencil - underlying) * factor;
+            }
+        }
+    }
+
+    // 0.4.1 (V3): the join continuity and boundary glide run after
+    // writeNoteDeltas and overwrite the frames around a join. Re-apply the
+    // pencil over the same window so the user's trace wins over the transition
+    // inside its coverage; erasing its mask reveals the glided transition.
+    void applyPencilOverWindow(Project& project, int rangeStart, int rangeEnd)
+    {
+        auto& audioData = project.getAudioData();
+        const int totalFrames = audioData.getNumFrames();
+        const int from = juce::jmax(0, rangeStart);
+        const int to = juce::jmin(totalFrames, rangeEnd);
+        if (totalFrames <= 0 || from >= to)
+            return;
+
+        for (auto& note : project.getNotes())
+        {
+            if (note.isRest() || !note.hasPencilFrames())
+                continue;
+            const int startFrame = note.getStartFrame();
+            const int endFrame = note.getEndFrame();
+            if (endFrame <= from || startFrame >= to)
+                continue;
+            const int frames = endFrame - startFrame;
+            if (frames <= 0)
+                continue;
+
+            std::vector<float> local(static_cast<size_t>(frames), 0.0f);
+            for (int i = 0; i < frames; ++i)
+            {
+                const int global = startFrame + i;
+                if (global >= from && global < to &&
+                    global < static_cast<int>(audioData.deltaPitch.size()))
+                    local[static_cast<size_t>(i)] =
+                        audioData.deltaPitch[static_cast<size_t>(global)];
+            }
+            const auto flags = pencilJoinFlags(project, note);
+            applyPencilLayer(project, note, startFrame, local, flags.first,
+                             flags.second);
+            for (int i = 0; i < frames; ++i)
+            {
+                const int global = startFrame + i;
+                if (global >= from && global < to &&
+                    global < static_cast<int>(audioData.deltaPitch.size()))
+                    audioData.deltaPitch[static_cast<size_t>(global)] =
+                        local[static_cast<size_t>(i)];
             }
         }
     }
@@ -859,7 +979,9 @@ namespace PitchCurveProcessor
                     local[static_cast<size_t>(i)] =
                         audioData.deltaPitch[static_cast<size_t>(globalIdx)];
             }
-            applyPencilLayer(note, audioData, startFrame, local);
+            const auto flags = pencilJoinFlags(project, note);
+            applyPencilLayer(project, note, startFrame, local, flags.first,
+                             flags.second);
             for (int i = 0; i < numFrames; ++i)
             {
                 const int globalIdx = startFrame + i;
@@ -960,7 +1082,9 @@ namespace PitchCurveProcessor
                 }
 
                 // 0.4.0 (V5): pencil on top of the underlying contour.
-                applyPencilLayer(note, audioData, startFrame, transformedDelta);
+                const auto flags = pencilJoinFlags(project, note);
+                applyPencilLayer(project, note, startFrame, transformedDelta,
+                                 flags.first, flags.second);
 
                 for (int i = 0;
                      i < numFrames && i < static_cast<int>(transformedDelta.size());
@@ -1008,6 +1132,8 @@ namespace PitchCurveProcessor
 
         // D-182: smooth the edited note boundaries before caching F0.
         applyEditedBoundaryGlide(project, totalFrames);
+        // 0.4.1 (V3): the pencil wins over the glide/transition inside its run.
+        applyPencilOverWindow(project, 0, totalFrames);
 
         // Update cached baseF0
         audioData.baseF0.resize(static_cast<size_t>(totalFrames));
@@ -1087,6 +1213,8 @@ namespace PitchCurveProcessor
         // D-182: smooth the edited note boundaries before caching F0. D-189:
         // limited to this padded window so the next drag step is exact.
         applyEditedBoundaryGlide(project, totalFrames, minFrame, maxFrame);
+        // 0.4.1 (V3): re-apply the pencil over the same rebuilt window.
+        applyPencilOverWindow(project, minFrame, maxFrame);
 
         // 3. Update baseF0 only for the affected range
         audioData.baseF0.resize(static_cast<size_t>(totalFrames));
@@ -1161,6 +1289,8 @@ namespace PitchCurveProcessor
         // affected notes, so recompose with padding. D-189 limits the glide to
         // this rebuilt window so the preview is idempotent.
         applyEditedBoundaryGlide(project, totalFrames, windowStart, windowEnd);
+        // 0.4.1 (V3): re-apply the pencil over the rebuilt window.
+        applyPencilOverWindow(project, windowStart, windowEnd);
 
         // Recompose f0 only for the rebuilt window.
         {

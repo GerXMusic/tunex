@@ -161,6 +161,28 @@ struct Fixture
     }
 
     Note &note(size_t index) { return project.getNotes()[index]; }
+
+    // 0.4.1 (V3): two different pitches joined by an active transition.
+    void loadTransitionProject()
+    {
+        project = Project{};
+        auto &audio = project.getAudioData();
+        audio.sampleRate = SAMPLE_RATE;
+        audio.f0.assign(kFrames, midiToFreq(60.0f));
+        audio.basePitch.assign(kFrames, 60.0f);
+        audio.baseF0.assign(kFrames, midiToFreq(60.0f));
+        audio.deltaPitch.assign(kFrames, 0.0f);
+        audio.voicedMask.assign(kFrames, true);
+        audio.melSpectrogram.assign(kFrames, std::vector<float>(NUM_MELS, 0.0f));
+        project.addNote(makeNote(40, 100, 60.0f));
+        project.addNote(makeNote(100, 180, 64.0f));
+        project.getNotes()[0].setTransitionOutMs(120);
+        PitchCurveProcessor::rebuildBaseFromNotes(project);
+        roll.setProject(&project);
+        roll.setScrollY((MAX_MIDI_NOTE - 62.0f) * roll.getPixelsPerSemitone() +
+                        roll.getPixelsPerSemitone() * 0.5f -
+                        (roll.getHeight() - PianoRollComponent::headerHeight) * 0.5);
+    }
     float paintedMidi(size_t index, int frame)
     {
         const Note &n = note(index);
@@ -312,6 +334,54 @@ int main()
         CHECK(!f.note(0).hasPencilFrames());
         CHECK(!f.history.canUndo());
         CHECK(f.renderRequests == 0);
+    }
+
+    // ---- Pencil across an active transition (V3) ----
+    {
+        std::cout << "transition join gesture\n";
+        Fixture f;
+        f.loadTransitionProject();
+        const Project control = f.project;
+        f.leftDown(70, 61.0f);
+        f.leftDrag(120, 62.5f);
+        // Preview during the drag is the target the commit will leave.
+        const float previewAtJoin = targetAt(f.project, 100);
+        f.leftUp(120, 62.5f);
+        const float paintedLeft = f.paintedMidi(0, 99);
+        const float paintedRight = f.paintedMidi(1, 100);
+        CHECK(f.renderRequests == 1);
+        CHECK(f.history.canUndo());
+        CHECK(f.note(0).hasPencilFrames() && f.note(1).hasPencilFrames());
+        CHECK(std::abs(targetAt(f.project, 100) - previewAtJoin) < 1.0e-4f);
+        CHECK(std::abs(targetAt(f.project, 99) - paintedLeft) < 1.0e-3f);
+        CHECK(std::abs(targetAt(f.project, 100) - paintedRight) < 1.0e-3f);
+        // The join follows the stroke instead of fading to the transition.
+        CHECK(std::abs((paintedRight - paintedLeft) -
+                       (control.getAudioData().basePitch[100] -
+                        control.getAudioData().basePitch[99])) > 0.5f);
+
+        // Undo removes both sides in one step.
+        CHECK(f.history.undo());
+        CHECK(!f.note(0).hasPencilFrames() && !f.note(1).hasPencilFrames());
+        CHECK(std::abs(targetAt(f.project, 100) - targetAt(control, 100)) <
+              1.0e-4f);
+        CHECK(f.history.redo());
+
+        // The eraser at the join reveals the original transition on both
+        // sides and still counts as one gesture and one render.
+        const float drawnJoin = targetAt(f.project, 100);
+        f.rightDown(100, drawnJoin);
+        f.rightUp(100, drawnJoin);
+        CHECK(f.renderRequests == 2);
+        CHECK(f.note(0).getPencilMask()[59] == 0);
+        CHECK(f.note(1).getPencilMask()[0] == 0);
+        // With the whole stroke erased the join is the original transition
+        // again (the local brush only removed the covered frames it touched).
+        f.note(0).clearPencil();
+        f.note(1).clearPencil();
+        PitchCurveProcessor::rebuildBaseFromNotes(f.project);
+        CHECK(std::abs(targetAt(f.project, 100) - targetAt(control, 100)) <
+              1.0e-4f);
     }
 
     std::cout << "PencilGestureTests: ok\n";
