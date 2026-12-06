@@ -69,6 +69,8 @@ private:
   // Pitch drags start only after the pointer moves a few pixels.
   float mouseDownWorldY = 0.0f;
   bool dragThresholdPassed = false;
+  // 0.4.1 (V2): the selection voice starts on mouse down; a drag cancels it.
+  bool selectionAuditionStarted = false;
   Note *draggedNote = nullptr;
   float dragStartY = 0.0f;
   float originalPitchOffset = 0.0f;

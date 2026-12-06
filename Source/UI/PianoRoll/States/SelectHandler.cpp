@@ -46,6 +46,7 @@ bool SelectHandler::mouseDown(const juce::MouseEvent &e, float worldX,
 
   mouseDownWorldY = worldY;
   dragThresholdPassed = false;
+  selectionAuditionStarted = false;
 
   // Glue smart controls act on click (splitting is Alt-click only).
   if (owner_.handleSmartControlClick(worldX, worldY, e.mods))
@@ -74,9 +75,13 @@ bool SelectHandler::mouseDown(const juce::MouseEvent &e, float worldX,
 
   // 0.4.0 (V2): a plain left click with the Main tool may become a selection
   // preview. Drags, multi-selections and modifier clicks discard it.
-  if (note != nullptr && e.mods.isLeftButtonDown() && !e.mods.isShiftDown() &&
+  // 0.4.1 (V2): the voice starts here, on mouse down, once the click has left
+  // exactly one note selected. Mouse up no longer triggers or restarts it.
+  const bool plainSelectionClick =
+      note != nullptr && e.mods.isLeftButtonDown() && !e.mods.isShiftDown() &&
       !selectionModifier && !e.mods.isAltDown() && !e.mods.isPopupMenu() &&
-      owner_.currentEditorTool == EditorTool::Main)
+      owner_.currentEditorTool == EditorTool::Main;
+  if (plainSelectionClick)
     owner_.selectionAuditionCandidate = note;
 
   // D-285: sobre un corte ya hecho la franja superior no corta otra vez. El
@@ -138,6 +143,16 @@ bool SelectHandler::mouseDown(const juce::MouseEvent &e, float worldX,
       !(note != nullptr && owner_.isNoteTopZone(*note, worldY)) &&
       owner_.beginPointerTimingStretchAt(worldX, worldY))
     return true;
+
+  // 0.4.1 (V2): start the single short pass as soon as the press leaves one
+  // note selected. A drag that passes the threshold cancels it below.
+  const bool singleSelected = project->getSelectedNotes().size() == 1;
+  if (plainSelectionClick && singleSelected && note->isSelected() &&
+      owner_.onNoteSelectedAudition)
+  {
+    owner_.onNoteSelectedAudition(*note);
+    selectionAuditionStarted = true;
+  }
 
   if (note)
   {
@@ -394,6 +409,14 @@ bool SelectHandler::mouseDrag(const juce::MouseEvent &e, float worldX,
     if (std::abs(worldY - mouseDownWorldY) < kDragThreshold)
       return true;
     dragThresholdPassed = true;
+    // 0.4.1 (V2): the gesture is a drag now; hand the voice's short exit back
+    // to the selected note and let the drag feedback take over.
+    if (selectionAuditionStarted)
+    {
+      selectionAuditionStarted = false;
+      if (owner_.onProjectAuditionCancelRequested)
+        owner_.onProjectAuditionCancelRequested();
+    }
   }
 
   // Multi-note drag
@@ -786,16 +809,10 @@ bool SelectHandler::mouseUp(const juce::MouseEvent &e, float worldX,
   dragBasePitchSnapshot.clear();
   dragF0Snapshot.clear();
 
-  // 0.4.0 (V2): only a click that never became a drag, with exactly one note
-  // selected and the Main tool active, asks for the short vocal pass.
-  Note *auditionNote = owner_.selectionAuditionCandidate;
+  // 0.4.1 (V2): the single pass was already started on mouse down and runs on
+  // its own; mouse up neither restarts nor cuts it.
   owner_.selectionAuditionCandidate = nullptr;
-  if (auditionNote != nullptr && !dragThresholdPassed &&
-      !e.mods.isShiftDown() && !e.mods.isCommandDown() && !e.mods.isCtrlDown() &&
-      owner_.currentEditorTool == EditorTool::Main &&
-      project->getSelectedNotes().size() == 1 && auditionNote->isSelected() &&
-      owner_.onNoteSelectedAudition)
-    owner_.onNoteSelectedAudition(*auditionNote);
+  selectionAuditionStarted = false;
   return true;
 }
 

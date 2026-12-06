@@ -17,6 +17,7 @@
 #include "../Source/Audio/EditorController.h"
 #include "../Source/UI/MainComponent.h"
 #include "../Source/UI/PianoRollComponent.h"
+#include "../Source/UI/PianoRoll/PianoRollInteractionContext.h"
 #include "../Source/Undo/PitchUndoManager.h"
 #include "../Source/Utils/Core/OnnxRuntime.h"
 #include "TestAssert.h"
@@ -129,6 +130,7 @@ struct RollFixture
     PianoRollComponent roll;
     PitchUndoManager history;
     int auditionCalls = 0;
+    int cancelCalls = 0;
     float auditionMidi = 0.0f;
 
     RollFixture()
@@ -148,6 +150,7 @@ struct RollFixture
             ++auditionCalls;
             auditionMidi = note.getAdjustedMidiNote();
         };
+        roll.onProjectAuditionCancelRequested = [this]() { ++cancelCalls; };
     }
 
     Note &note() { return project.getNotes().front(); }
@@ -171,10 +174,19 @@ struct RollFixture
 
     void click(float midi, juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
     {
-        const auto at = pointForNote(midi);
-        const auto down = makeEvent(roll, at, false, mods);
+        mouseDown(midi, mods);
+        mouseUp(midi, mods);
+    }
+
+    void mouseDown(float midi, juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
+    {
+        const auto down = makeEvent(roll, pointForNote(midi), false, mods);
         roll.mouseDown(down);
-        const auto up = makeEvent(roll, at, false, mods);
+    }
+
+    void mouseUp(float midi, juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
+    {
+        const auto up = makeEvent(roll, pointForNote(midi), false, mods);
         roll.mouseUp(up);
     }
 
@@ -246,10 +258,22 @@ int main()
                            juce::ModifierKeys::shiftModifier);
         CHECK(f.auditionCalls == 0);
 
-        // Drag last: it is a pitch edit, not a click, so it never previews.
+        // 0.4.1 (V2): the pass starts on mouse down, before mouse up, and
+        // mouse up neither restarts nor cuts it.
+        f.roll.getInteractionContext().clearNoteSelection();
         f.auditionCalls = 0;
+        f.cancelCalls = 0;
+        f.mouseDown(60.0f);
+        CHECK(f.auditionCalls == 1);
+        f.mouseUp(60.0f);
+        CHECK(f.auditionCalls == 1 && f.cancelCalls == 0);
+
+        // A drag starts the voice on the press and cancels it once the
+        // threshold is passed, handing over to the drag feedback.
+        f.auditionCalls = 0;
+        f.cancelCalls = 0;
         f.drag(60.0f, -24.0f);
-        CHECK(f.auditionCalls == 0);
+        CHECK(f.auditionCalls == 1 && f.cancelCalls == 1);
     }
 
     // ---- Controller: opt-in, transport and material exclusions ----
