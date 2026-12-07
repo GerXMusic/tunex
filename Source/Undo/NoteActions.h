@@ -440,6 +440,74 @@ private:
 };
 
 /**
+ * D-459: «Separate S» over a whole selection is ONE undo step.
+ *
+ * One entry per split note: the parent as it was, and the two halves the cut
+ * left. Undo removes every tail and puts every parent back; redo writes the
+ * halves again. The notes are found by start frame, so a reallocated vector
+ * during the gesture cannot leave a stale pointer behind.
+ */
+class NoteSplitBatchAction : public UndoableAction
+{
+public:
+    struct Entry
+    {
+        Note original;
+        Note first;
+        Note second;
+    };
+
+    NoteSplitBatchAction(Project *proj, std::vector<Entry> newEntries,
+                         std::function<void()> onChanged = nullptr)
+        : project(proj), entries(std::move(newEntries)),
+          onChanged(onChanged) {}
+
+    void undo() override
+    {
+        if (!project)
+            return;
+        for (const auto &entry : entries)
+            project->removeNoteByStartFrame(entry.second.getStartFrame());
+        for (const auto &entry : entries)
+            for (auto &note : project->getNotes())
+                if (note.getStartFrame() == entry.original.getStartFrame())
+                {
+                    note = entry.original;
+                    break;
+                }
+        if (onChanged)
+            onChanged();
+    }
+
+    void redo() override
+    {
+        if (!project)
+            return;
+        for (const auto &entry : entries)
+            for (auto &note : project->getNotes())
+                if (note.getStartFrame() == entry.original.getStartFrame())
+                {
+                    note = entry.first;
+                    break;
+                }
+        for (const auto &entry : entries)
+            project->addNote(entry.second);
+        if (onChanged)
+            onChanged();
+    }
+
+    juce::String getName() const override { return "Separate S"; }
+    bool requiresAudioResynthesis() const override { return true; }
+
+    int splitCount() const { return static_cast<int>(entries.size()); }
+
+private:
+    Project *project;
+    std::vector<Entry> entries;
+    std::function<void()> onChanged;
+};
+
+/**
  * Action for splitting a note into two.
  */
 class NoteSplitAction : public UndoableAction

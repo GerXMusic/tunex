@@ -52,6 +52,25 @@ int main()
   const auto reduced = envelope(0.1f);
   CHECK(std::abs(reduced[500] - 0.175f) < 1e-5f);
 
+  // --- D-458: the silhouette may exceed its row at high «Altura de onda» ----
+  // 0.4.12 capped the envelope at 1.0, so 400 % drew exactly the same as
+  // 100 % on a loud note and the wave could never spill into the next rows.
+  {
+    std::vector<float> loud = tone(48000, 220.0, 0.5f);
+    const auto atUnity = build(loud.data(), 48000, 0, 48000, 1000, 1000.0f,
+                               48000.0, 1000.0f, true, 1.0f);
+    const auto atFour = build(loud.data(), 48000, 0, 48000, 1000, 1000.0f,
+                              48000.0, 1000.0f, true, 4.0f);
+    const float peakUnity = peakOf(atUnity);
+    const float peakFour = peakOf(atFour);
+    std::printf("onda: pico 100%% %.4f | pico 400%% %.4f (sin tope)\n",
+                peakUnity, peakFour);
+    CHECK(peakUnity > 0.6f);
+    CHECK(peakUnity < 1.0f);
+    CHECK(std::abs(peakFour - 4.0f * peakUnity) < 1e-4f);
+    CHECK(peakFour > 1.0f);
+  }
+
   // --- D-452: faithful sample peaks, one gain, no normalisation ------------
   {
     const int total = 48000;

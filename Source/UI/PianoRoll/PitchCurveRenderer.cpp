@@ -245,6 +245,11 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
     // region. previousFinalMidi sobrevive a la frontera para que el filtro de
     // saltos (>0,75 st) tambien actue ahi.
     float previousFinalMidi = -1.0f;
+    // D-458: the 0.75 st outlier filter reads the DETECTOR contour, not the
+    // edited one. A legitimate jump created by modulation, tilt or a manual
+    // trace must not be hidden, and an outlier of the detector must be, even
+    // when the user moved the note.
+    float previousSourceMidi = -1.0f;
     const bool drawingPreview = params.midiCurveOverride != nullptr;
 
     // Only build path geometry for notes that can touch the viewport. Without
@@ -280,6 +285,7 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
           strokeCurrentPath();
           hasPreviousNote = false;
           previousFinalMidi = -1.0f;
+          previousSourceMidi = -1.0f;
           continue;
         }
       }
@@ -290,6 +296,25 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
       const float visualStartFrame = note.getVisualStartFrame();
       const float visualEndFrame = note.getVisualEndFrame();
       const int currentRegion = getRegionIndex(note);
+
+      // D-458: the voice mask, the energy and the detector outliers live in the
+      // SOURCE frames; the curve is drawn in destination frames. Asking the
+      // mask with the destination index made a moved or stretched note read
+      // another part of the take (valid vowels disappeared, unrelated frames
+      // showed F0). This is the same linear map the synthesis uses.
+      const int dstStart = note.getStartFrame();
+      const int dstLength = std::max(1, note.getEndFrame() - dstStart);
+      const int srcStart = note.getSrcStartFrame();
+      const int srcLength = std::max(1, note.getSrcEndFrame() - srcStart);
+      auto sourceFrameAt = [dstStart, dstLength, srcStart,
+                            srcLength](int destinationFrame)
+      {
+        const double offset = static_cast<double>(destinationFrame - dstStart);
+        const int mapped = srcStart + static_cast<int>(
+                                        std::lround(offset * srcLength /
+                                                    static_cast<double>(dstLength)));
+        return std::clamp(mapped, srcStart, srcStart + srcLength - 1);
+      };
 
       // D-304: la curva compuesta se dibuja continua entre notas contiguas
       // ("Las notas de la melodia original son continuas en la vista normal").
@@ -303,6 +328,7 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
       {
         strokeCurrentPath();
         previousFinalMidi = -1.0f;
+        previousSourceMidi = -1.0f;
       }
 
       // Clip long notes to the viewport before constructing the path.
@@ -328,15 +354,18 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
         strokeCurrentPath();
         hasPreviousNote = false;
         previousFinalMidi = -1.0f;
+        previousSourceMidi = -1.0f;
         continue;
       }
       for (int i = firstVisible; i < lastVisible; ++i)
       {
+        const int sourceFrame = sourceFrameAt(i);
         const bool voicedFrame =
             audioData.voicedMask.empty() ||
-            (i >= 0 && i < static_cast<int>(audioData.voicedMask.size()) &&
-             audioData.voicedMask[static_cast<size_t>(i)]);
-        const bool audibleFrame = frameHasEnergy(audioData, i);
+            (sourceFrame >= 0 &&
+             sourceFrame < static_cast<int>(audioData.voicedMask.size()) &&
+             audioData.voicedMask[static_cast<size_t>(sourceFrame)]);
+        const bool audibleFrame = frameHasEnergy(audioData, sourceFrame);
         float finalMidi = 0.0f;
         if (params.midiCurveOverride &&
             i < static_cast<int>(params.midiCurveOverride->size()))
@@ -364,14 +393,29 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
         {
           // A jump of most of a semitone between consecutive frames is a
           // detector outlier, not vibrato. Break the line instead of painting
-          // a tall vertical stroke inside the note. A drawn preview is the
-          // user's own contour and must never be broken this way.
-          if (!drawingPreview &&
+          // a tall vertical stroke inside the note. D-458: the decision reads
+          // the DETECTOR contour (source frames, at the frame's own pitch);
+          // a jump the user created with modulation, tilt or the pencil is
+          // legitimate and must be drawn. A drawn preview is never broken.
+          const float sourceMidi =
+              (sourceFrame >= 0 &&
+               sourceFrame < static_cast<int>(audioData.f0.size()) &&
+               audioData.f0[static_cast<size_t>(sourceFrame)] > 0.0f)
+                  ? freqToMidi(audioData.f0[static_cast<size_t>(sourceFrame)])
+                  : 0.0f;
+          const bool sourceJumps =
+              shouldBreakForJump(previousSourceMidi, sourceMidi,
+                                 pencilCoversFrame(i - 1),
+                                 pencilCoversFrame(i));
+          const bool targetJumps =
               shouldBreakForJump(previousFinalMidi, finalMidi,
                                  pencilCoversFrame(i - 1),
-                                 pencilCoversFrame(i)))
+                                 pencilCoversFrame(i));
+          if (!drawingPreview && sourceMidi > 0.0f && sourceJumps &&
+              targetJumps)
             strokeCurrentPath();
           previousFinalMidi = finalMidi;
+          previousSourceMidi = sourceMidi;
 
           const float position =
               (static_cast<float>(i - startFrame) + 0.5f) /
@@ -396,6 +440,7 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
         {
           strokeCurrentPath();
           previousFinalMidi = -1.0f;
+          previousSourceMidi = -1.0f;
         }
       }
 

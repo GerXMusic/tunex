@@ -74,16 +74,49 @@ namespace
                pitch[static_cast<size_t>(index)];
     }
 
+    // D-460: the largest step a stroke already had at its own edge. A
+    // continuous trace crossing a boundary has a step there of the same order
+    // as the steepest one it just made.
+    float pencilMaxStep(const Note& note, bool rightEdge, int frames = 4)
+    {
+        const auto& pitch = note.getPencilPitch();
+        const int count = static_cast<int>(pitch.size());
+        if (count < 2)
+            return 0.0f;
+        const int span = std::min(frames, count - 1);
+        if (span <= 0)
+            return 0.0f;
+        float worst = 0.0f;
+        if (rightEdge)
+            for (int i = count - span; i < count - 1; ++i)
+                worst = std::max(worst, std::abs(pitch[static_cast<size_t>(i + 1)] -
+                                                 pitch[static_cast<size_t>(i)]));
+        else
+            for (int i = 0; i < span; ++i)
+                worst = std::max(worst, std::abs(pitch[static_cast<size_t>(i + 1)] -
+                                                 pitch[static_cast<size_t>(i)]));
+        return worst;
+    }
+
     bool pencilTargetsContinuous(const Note& left, const Note& right)
     {
         const auto& leftPitch = left.getPencilPitch();
         const auto& rightPitch = right.getPencilPitch();
         if (leftPitch.empty() || rightPitch.empty())
             return false;
-        return std::abs(
-                   pencilDrawnTargetAt(left,
-                                       static_cast<int>(leftPitch.size()) - 1) -
-                   pencilDrawnTargetAt(right, 0)) <= kPencilJoinMaxStepSt;
+        const float step =
+            std::abs(pencilDrawnTargetAt(left,
+                                         static_cast<int>(leftPitch.size()) - 1) -
+                     pencilDrawnTargetAt(right, 0));
+        if (step <= kPencilJoinMaxStepSt)
+            return true;
+        // A steep but continuous stroke: the edge step is consistent with the
+        // steepest step the stroke just made on either side. Cutting a note in
+        // two used to break such a stroke in two and move the target up to
+        // ~85 c next to the cut.
+        const float localStep = std::max(pencilMaxStep(left, true),
+                                         pencilMaxStep(right, false));
+        return step <= std::max(kPencilJoinMaxStepSt, 1.5f * localStep);
     }
 
     int noteRegionIndex(const AudioData& audioData, const Note& note)

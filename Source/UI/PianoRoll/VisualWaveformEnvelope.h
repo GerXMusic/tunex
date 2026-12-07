@@ -163,6 +163,94 @@ inline PointClass classifyPoint(bool voiced, float zeroCrossingRate,
              : PointClass::Normal;
 }
 
+// D-458: one acoustic definition of a sibilant frame, shared by the drawing
+// (the hatch) and the «Separate S» macro. Measured over the analysis frame's
+// own samples, exactly like the detector, so the span does not move with the
+// zoom and both callers cut the same thing. The visual gain and the per-pixel
+// envelope have no say here.
+struct FrameAcoustics
+{
+  float zeroCrossingRate = 0.0f;
+  float rms = 0.0f;
+  bool valid = false;
+};
+
+constexpr float kSibilantRmsFloor = 0.005f;
+
+inline FrameAcoustics measureFrame(const float *samples, int totalSamples,
+                                   int hopSize, int frame)
+{
+  FrameAcoustics result;
+  if (samples == nullptr || totalSamples <= 0 || hopSize <= 0 || frame < 0)
+    return result;
+
+  const int first = frame * hopSize;
+  if (first >= totalSamples)
+    return result;
+  const int last = std::min(totalSamples, first + hopSize);
+  if (last - first < 3)
+    return result;
+
+  int changes = 0;
+  double sum = 0.0;
+  for (int i = first + 1; i < last; ++i)
+  {
+    if (std::signbit(samples[i - 1]) != std::signbit(samples[i]))
+      ++changes;
+    sum += static_cast<double>(samples[i]) * samples[i];
+  }
+
+  result.zeroCrossingRate =
+      static_cast<float>(changes) / static_cast<float>(last - first - 1);
+  result.rms =
+      static_cast<float>(std::sqrt(sum / static_cast<double>(last - first)));
+  result.valid = true;
+  return result;
+}
+
+inline bool isSibilantFrame(bool voiced, const FrameAcoustics &acoustics)
+{
+  return acoustics.valid && !voiced &&
+         acoustics.rms >= kSibilantRmsFloor &&
+         acoustics.zeroCrossingRate >= kSibilantZcrThreshold;
+}
+
+// D-458: the first frame of the first sibilant run with at least `minRun`
+// frames inside [from, to), or -1. The «Separate S» macro and its tests read
+// the same rule the hatch uses, frame by frame.
+inline int findSibilantRunStart(const float *samples, int totalSamples,
+                                int hopSize,
+                                const std::vector<bool> &voicedMask, int from,
+                                int to, int minRun = 3)
+{
+  if (samples == nullptr || totalSamples <= 0 || hopSize <= 0)
+    return -1;
+
+  const int first = std::max(0, from);
+  const int last = std::min(to, totalSamples / hopSize);
+  if (last - first < minRun)
+    return -1;
+
+  for (int frame = first; frame + minRun <= last; ++frame)
+  {
+    bool run = true;
+    for (int k = 0; k < minRun && run; ++k)
+    {
+      const int index = frame + k;
+      const bool voiced =
+          !voicedMask.empty() && index >= 0 &&
+          index < static_cast<int>(voicedMask.size()) &&
+          voicedMask[static_cast<size_t>(index)];
+      run = isSibilantFrame(voiced,
+                            measureFrame(samples, totalSamples, hopSize, index));
+    }
+    if (run)
+      return frame;
+  }
+
+  return -1;
+}
+
 inline float calculateRms(const std::vector<double> &sumSquares,
                           int prefixStartSample, int startSample,
                           int endSample)
@@ -293,8 +381,12 @@ inline std::vector<float> build(const float *samples, int totalSamples,
     const int windowEnd =
         std::min(prefixEndSample, centerSample + halfWindowSamples + 1);
 
+    // D-458: no ceiling at 1.0. The global scale plus «Altura de onda» may
+    // ask for more than the row height and the silhouette is allowed to spill
+    // into the neighbouring rows at 400 %. The row still decides where the note
+    // is hit and selected; only the drawing overflows.
     values[static_cast<size_t>(point)] =
-        std::min(1.0f, calculateRms(sumSquares, prefixStartSample, windowStart,
+        std::max(0.0f, calculateRms(sumSquares, prefixStartSample, windowStart,
                                     windowEnd) *
                            1.75f);
     if (zeroCrossingsOut != nullptr)

@@ -484,6 +484,13 @@ target_link_libraries(CurveFollowsNotesTests PRIVATE pitchnet_ui)
 target_compile_features(CurveFollowsNotesTests PRIVATE cxx_std_17)
 add_test(NAME CurveFollowsNotesTests COMMAND CurveFollowsNotesTests)
 
+# D-458/D-459: «Separar S» de la seleccion completa, mapeo fuente->destino,
+# un deshacer y el corte que si llega al motor.
+add_executable(SibilantSplitTests SibilantSplitTests.cpp)
+target_link_libraries(SibilantSplitTests PRIVATE pitchnet_ui)
+target_compile_features(SibilantSplitTests PRIVATE cxx_std_17)
+add_test(NAME SibilantSplitTests COMMAND SibilantSplitTests)
+
 # D-306: inclinar no mueve el cuerpo de la nota; medido con el controlador real
 # (PitchToolHandles + MouseEvent) y con la base reconstruida.
 add_executable(TiltCenterTests TiltCenterTests.cpp)

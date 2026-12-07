@@ -359,78 +359,129 @@ bool PianoRollComponent::separateSibilantsFromSelection()
   if (project == nullptr || noteSplitter == nullptr)
     return false;
 
-  auto selected = getSelectedNotes();
-  if (selected.empty())
-    return false;
-  Note *note = selected.front();
-  if (note == nullptr || note->isRest() || note->isDeleted())
-    return false;
-
   const auto &audio = project->getAudioData();
-  const auto &mask = audio.voicedMask;
-  const int start = note->getSrcStartFrame();
-  const int end = note->getSrcEndFrame();
-  const int total = audio.waveform.getNumSamples();
-  if (mask.empty() || total <= 0 || end - start < 6)
+  const int totalSamples = audio.waveform.getNumSamples();
+  if (totalSamples <= 0 || audio.voicedMask.empty())
     return false;
-
-  int voiced = 0;
-  for (int frame = start; frame < end && frame < static_cast<int>(mask.size());
-       ++frame)
-    if (mask[static_cast<size_t>(frame)])
-      ++voiced;
-  // A note that is only an "s" is not split; the macro is for vowel + s.
-  if (voiced < (end - start) / 3)
+  const float *samples = audio.waveform.getReadPointer(0);
+  if (samples == nullptr)
     return false;
+  const int totalFrames =
+      std::max(static_cast<int>(audio.voicedMask.size()),
+               std::max(static_cast<int>(audio.f0.size()),
+                        static_cast<int>(audio.basePitch.size())));
 
-  int sibilantStart = -1;
-  for (int frame = start + 2; frame < end - 2; ++frame)
+  // D-459: the macro edits the whole selection, or every note of the item when
+  // there is no selection, like the other macros. Until 0.4.12 it only looked
+  // at the first selected note, so it worked «note by note» and never as a
+  // macro. The jobs are collected first: a split inserts into the note vector
+  // and reallocates it.
+  auto candidates = getSelectedNotes();
+  if (candidates.empty())
+    for (auto &note : project->getNotes())
+      if (!note.isRest() && !note.isDeleted())
+        candidates.push_back(&note);
+
+  struct Job
   {
-    if (mask[static_cast<size_t>(frame)])
+    int noteStart;
+    int cutFrame;
+  };
+  std::vector<Job> jobs;
+  for (const Note *note : candidates)
+  {
+    if (note == nullptr || note->isRest() || note->isDeleted())
       continue;
 
-    bool run = true;
-    for (int k = 0; k < 3 && frame + k < end; ++k)
-      if (mask[static_cast<size_t>(frame + k)])
-      {
-        run = false;
-        break;
-      }
-    if (!run)
+    const int srcStart = note->getSrcStartFrame();
+    const int srcEnd = std::min(note->getSrcEndFrame(), totalFrames);
+    if (srcEnd - srcStart < 6)
       continue;
 
-    const int center = static_cast<int>(
-        std::lround(framesToSeconds(static_cast<float>(frame)) *
-                    audio.sampleRate));
-    const int half = HOP_SIZE / 2;
-    const int first = std::max(0, center - half);
-    const int last = std::min(total, center + half);
-    if (last - first < 3)
+    // A note that is only an «s» is not split; the macro is for vowel + s.
+    int voiced = 0;
+    for (int frame = srcStart; frame < srcEnd; ++frame)
+      if (frame < static_cast<int>(audio.voicedMask.size()) &&
+          audio.voicedMask[static_cast<size_t>(frame)])
+        ++voiced;
+    if (voiced < (srcEnd - srcStart) / 3)
       continue;
 
-    const float *samples = audio.waveform.getReadPointer(0);
-    int changes = 0;
-    double sum = 0.0;
-    for (int i = first + 1; i < last; ++i)
-    {
-      if (std::signbit(samples[i - 1]) != std::signbit(samples[i]))
-        ++changes;
-      sum += static_cast<double>(samples[i]) * samples[i];
-    }
-    const float zcr =
-        static_cast<float>(changes) / static_cast<float>(last - first - 1);
-    const float rms =
-        static_cast<float>(std::sqrt(sum / static_cast<double>(last - first)));
-    if (zcr >= 0.15f && rms > 0.005f)
-    {
-      sibilantStart = frame;
-      break;
-    }
+    // Same acoustic rule the hatch uses (D-458): sibilant starts frame by
+    // frame regardless of the zoom.
+    const int sibilantSource = VisualWaveformEnvelope::findSibilantRunStart(
+        samples, totalSamples, HOP_SIZE, audio.voicedMask, srcStart + 2,
+        srcEnd - 2);
+    if (sibilantSource < 0)
+      continue;
+
+    // Source frame -> destination frame with the same linear map the curve and
+    // the synthesis use. Using the source frame as a destination frame cut a
+    // moved or shortened note ~90 ms late and left a piece of the «s» in the
+    // body.
+    const int dstStart = note->getStartFrame();
+    const int dstEnd = note->getEndFrame();
+    const int dstLength = std::max(1, dstEnd - dstStart);
+    const int srcLength = std::max(1, note->getSrcEndFrame() - srcStart);
+    int cutFrame = dstStart + static_cast<int>(std::lround(
+                                static_cast<double>(sibilantSource - srcStart) *
+                                static_cast<double>(dstLength) /
+                                static_cast<double>(srcLength)));
+    if (cutFrame <= dstStart || cutFrame >= dstEnd)
+      continue;
+    jobs.push_back({dstStart, cutFrame});
   }
 
-  if (sibilantStart < start + 2 || sibilantStart > end - 2)
+  if (jobs.empty())
     return false;
-  return noteSplitter->splitNoteAtFrame(note, sibilantStart, true);
+
+  std::vector<NoteSplitBatchAction::Entry> entries;
+  for (const auto &job : jobs)
+  {
+    Note *note = nullptr;
+    for (auto &candidate : project->getNotes())
+      if (!candidate.isRest() && candidate.getStartFrame() == job.noteStart)
+      {
+        note = &candidate;
+        break;
+      }
+    if (note == nullptr)
+      continue;
+
+    Note original = *note;
+    if (!noteSplitter->splitNoteAtFrame(note, job.cutFrame, false))
+      continue;
+
+    Note *first = nullptr;
+    Note *second = nullptr;
+    for (auto &candidate : project->getNotes())
+    {
+      if (candidate.getStartFrame() == job.noteStart)
+        first = &candidate;
+      if (candidate.getStartFrame() == job.cutFrame)
+        second = &candidate;
+    }
+    if (first == nullptr || second == nullptr)
+      continue;
+    entries.push_back({original, *first, *second});
+  }
+
+  if (entries.empty())
+    return false;
+
+  // D-459: one gesture, one Ctrl+Z, one render request.
+  if (undoManager)
+    undoManager->addAction(
+        std::make_unique<NoteSplitBatchAction>(project, std::move(entries)));
+
+  invalidateBasePitchCache();
+  project->setModified(true);
+  if (onPitchEdited)
+    onPitchEdited();
+  if (onPitchEditFinished)
+    onPitchEditFinished();
+  repaint();
+  return true;
 }
 
 bool PianoRollComponent::muteSelection()

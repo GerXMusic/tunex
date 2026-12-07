@@ -387,18 +387,30 @@ bool NoteSplitter::splitNoteAtFrame(Note* note, int splitFrame,
 
     // Splitting is a structural edit, so both segments inherit the source
     // note's processing state rather than treating the new tail as clean.
-    const bool sourceIsDirty = originalNote.isDirty();
-    const bool sourceIsSynthDirty = originalNote.isSynthDirty();
+    // D-459: and both are DIRTY even when the parent was not. A cut changes
+    // the boundaries; inheriting a clean state meant the editor showed two
+    // notes while no block was re-rendered, so the audio kept the original
+    // note and the part of the «s» that had to be cut stayed audible.
     const bool sourceHasRenderedEdit = originalNote.hasRenderedEdit();
-    note->setDirty(sourceIsDirty);
-    note->setSynthDirty(sourceIsSynthDirty);
+    note->setDirty(true);
+    note->setSynthDirty(true);
     note->setRenderedEdit(sourceHasRenderedEdit);
-    secondNote.setDirty(sourceIsDirty);
-    secondNote.setSynthDirty(sourceIsSynthDirty);
+    secondNote.setDirty(true);
+    secondNote.setSynthDirty(true);
     secondNote.setRenderedEdit(sourceHasRenderedEdit);
 
     // Save first note BEFORE addNote (addNote may invalidate note pointer due to vector reallocation)
     Note firstNote = *note;
+
+    // D-459: the cut has to reach the renderer. The dirty range covers both
+    // halves (and the padding every other edit uses), and the project is
+    // marked modified so the plugin persists it.
+    {
+        const int frameCount = project->getAudioData().getNumFrames();
+        project->setF0DirtyRange(std::max(0, startFrame - 24),
+                                 std::min(frameCount, endFrame + 24));
+        project->setModified(true);
+    }
 
     // Add the second note to project
     if (Note* secondAdded = project->addNote(secondNote); secondAdded != nullptr)

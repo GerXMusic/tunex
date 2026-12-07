@@ -151,7 +151,12 @@ bool SplitHandler::mouseDown(const juce::MouseEvent &e, float worldX,
 
   Note *note = owner_.noteSplitter->findNoteAt(worldX, worldY);
   if (note) {
-    owner_.noteSplitter->splitNoteAtX(note, worldX);
+    // D-459: a cut changes the boundaries, so the block has to be re-rendered.
+    // Without the request the editor showed two notes and the audio kept the
+    // original one (the leftover «s» in the body came from this).
+    if (owner_.noteSplitter->splitNoteAtX(note, worldX) &&
+        owner_.onPitchEditFinished)
+      owner_.onPitchEditFinished();
     return true;
   }
   return false;

@@ -337,6 +337,54 @@ void testSplitWithModulationAndTilt() {
   CHECK(diff.body <= 0.5f);
 }
 
+// D-460 (0.4.13): un trazo de lapiz que cruza el corte es UN trazo.
+//
+// Criterio antes de medir: el trozo de trazo de cada mitad conserva su altura
+// objetivo; la F0 compuesta junto al corte no cambia mas de 0,5 c. En 0.4.12
+// la union exigia un salto <= 0,35 st entre los dos puntos que tocan el corte.
+// Un trazo con una caida rapida en el corte (0,5 st/trama, tipico de un
+// arrastre rapido en una vista alejada) supera ese valor: las mitades se
+// trataban como dos trazos, cada una ganaba su rampa y el objetivo se movia
+// ~85 c justo donde el usuario corto.
+void testSplitKeepsOneSteepPencilStroke() {
+  Project project = makeProject();
+  Note &parent = project.getNotes().front();
+  const int frames = parent.getEndFrame() - parent.getStartFrame();
+  std::vector<float> pitch(static_cast<size_t>(frames), -1.0f);
+  std::vector<std::uint8_t> mask(static_cast<size_t>(frames), 1);
+  for (int i = 48; i < frames; ++i) {
+    const float t = std::min(4.0f, static_cast<float>(i - 48));
+    pitch[static_cast<size_t>(i)] = -1.0f + 0.5f * t; // -1 -> +1 en 4 tramas
+  }
+  parent.setPencil(pitch, mask);
+  PitchCurveProcessor::rebuildBaseFromNotes(project);
+
+  const int joinStepCents = static_cast<int>(
+      std::lround(100.0f * std::abs(pitch[50] - pitch[49])));
+  const auto before = project.getAdjustedF0();
+
+  PitchUndoManager history(100);
+  NoteSplitter splitter;
+  splitter.setProject(&project);
+  splitter.setUndoManager(&history);
+  CHECK(splitter.splitNoteAtFrame(&project.getNotes().front(), kSplitFrame));
+  PitchCurveProcessor::rebuildBaseFromNotes(project);
+
+  const auto after = project.getAdjustedF0();
+  const auto diff = compare(before, after, kSplitFrame);
+  if (diff.seamWorstFrame >= 0)
+    std::printf("  peor trama de costura %d: %.4f -> %.4f st\n",
+                diff.seamWorstFrame,
+                freqToMidi(before[static_cast<size_t>(diff.seamWorstFrame)]),
+                freqToMidi(after[static_cast<size_t>(diff.seamWorstFrame)]));
+  std::printf("lapiz en el corte: salto %d c (0.4.12 lo veia como dos "
+              "trazos) | cuerpo %.4f c | costura %.4f c\n",
+              joinStepCents, diff.body, diff.seam);
+  CHECK(joinStepCents > 35);
+  CHECK(diff.body <= 0.5f);
+  CHECK(diff.seam <= 0.5f);
+}
+
 } // namespace
 
 int main() {
@@ -344,6 +392,7 @@ int main() {
   testControlWithoutCut();
   testSplitIsPitchNeutral();
   testSplitWithModulationAndTilt();
+  testSplitKeepsOneSteepPencilStroke();
   std::printf("SplitPitchNeutralityTests: en verde\n");
   return 0;
 }

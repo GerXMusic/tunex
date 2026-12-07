@@ -509,9 +509,10 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
               visualWaveformScale * noteVolumeGain(note),
               {}, {}, &zcrValues, &rawValues);
 
-          // D-450: classify each point from the un-gated envelope so a quiet
-          // "s" is still recognised as a sibilant even when the gate would
-          // zero it as a tail.
+          // D-458: the hatch is decided frame by frame with the same acoustic
+          // rule the «Separate S» macro cuts with, so the drawn span does not
+          // move with the zoom. The per-point envelope still classifies
+          // silence and normal audio.
           const size_t numPoints = waveValues.size();
           pointClasses.assign(numPoints, VisualWaveformEnvelope::PointClass::Normal);
           const auto &voicedMask = audioData.voicedMask;
@@ -534,9 +535,23 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
             const float zcr =
                 i < zcrValues.size() ? zcrValues[i] : 0.0f;
             const float raw = i < rawValues.size() ? rawValues[i] : 0.0f;
-            pointClasses[i] = VisualWaveformEnvelope::classifyPoint(
+            auto pointClass = VisualWaveformEnvelope::classifyPoint(
                 voiced, zcr, raw, VisualWaveformEnvelope::kSilenceAbsoluteFloor,
                 0.0f, rawPeak);
+            const auto acoustics = VisualWaveformEnvelope::measureFrame(
+                samples, totalSamples, HOP_SIZE, frame);
+            if (VisualWaveformEnvelope::isSibilantFrame(voiced, acoustics))
+              pointClass = VisualWaveformEnvelope::PointClass::Sibilant;
+            else if (pointClass == VisualWaveformEnvelope::PointClass::Sibilant)
+              // The envelope's zero-crossing rate is a display measurement; if
+              // the analysis frame does not agree, the frame wins.
+              pointClass =
+                  raw < VisualWaveformEnvelope::silenceThreshold(
+                            VisualWaveformEnvelope::kSilenceAbsoluteFloor, 0.0f,
+                            rawPeak)
+                      ? VisualWaveformEnvelope::PointClass::Silent
+                      : VisualWaveformEnvelope::PointClass::Normal;
+            pointClasses[i] = pointClass;
           }
           // D-456: cover the whole sibilant, including its quieter onset.
           VisualWaveformEnvelope::dilateSibilantClasses(pointClasses, 6);
