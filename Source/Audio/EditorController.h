@@ -125,6 +125,10 @@ public:
   bool takeGameModelsNotice(GameModelsNotice &out);
 
 private:
+  // D-466: an analysis worker loads the selected detector itself instead of
+  // relying on the editor having loaded it. It waits for a settings reload
+  // that is already running so it never analyzes with a half-loaded detector.
+  void ensureInferenceModelsForAnalysis();
   void publishGameModelsNotice(bool missing, const juce::String &summary,
                                const juce::String &detail);
   // D-292: one pass of a chain over an immutable plan. `plan` is built once at

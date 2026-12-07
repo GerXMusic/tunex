@@ -13,9 +13,11 @@
 #include "../Utils/Core/PlatformPaths.h"
 
 #include <algorithm>
+#include <chrono>
 #include <climits>
 #include <cmath>
 #include <mutex>
+#include <thread>
 
 namespace
 {
@@ -332,6 +334,20 @@ bool EditorController::isSelectedPitchDetectorLoaded() const
   return false;
 }
 
+void EditorController::ensureInferenceModelsForAnalysis()
+{
+  if (isSelectedPitchDetectorLoaded())
+    return;
+  // A settings change may be loading the detectors asynchronously. Wait for
+  // it to finish instead of calling reloadInferenceModels again: that call is
+  // a no-op while the flag is set, and analyzing without the detector ends in
+  // a "model failed" alert.
+  while (isReloadingModels.load() && !shuttingDown.load())
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  if (!isSelectedPitchDetectorLoaded() && !shuttingDown.load())
+    reloadInferenceModels(false);
+}
+
 void EditorController::requestCancelLoading()
 {
   cancelLoadingFlag = true;
@@ -440,6 +456,13 @@ void EditorController::loadAudioFileAsync(
     }
 
     updateProgress(0.17, TR("progress.analyzing_audio"));
+    ensureInferenceModelsForAnalysis();
+    if (cancelLoadingFlag.load()) {
+      isLoadingAudio = false;
+      if (onCancelled)
+        juce::MessageManager::callAsync(onCancelled);
+      return;
+    }
     analyzeAudio(*newProject, updateProgress);
 
     if (cancelLoadingFlag.load()) {
@@ -501,7 +524,7 @@ void EditorController::setHostAudioAsync(
     {
       if (onProgress)
         onProgress(0.05, TR("progress.loading"));
-      reloadInferenceModels(false);
+      ensureInferenceModelsForAnalysis();
     }
 
     if (cancelLoadingFlag.load() || hostAnalysisJobId.load() != jobId)
@@ -958,6 +981,12 @@ void EditorController::analyzeAudioAsync(
   loaderThread = std::thread([this, onProjectReady, onProjectChanged]()
                              {
     if (!project)
+      return;
+
+    // D-466: the editor no longer loads the detectors when it binds this
+    // controller, so every analysis path guarantees them on its own worker.
+    ensureInferenceModelsForAnalysis();
+    if (shuttingDown.load())
       return;
 
     auto projectCopy = std::make_shared<Project>(*project);
