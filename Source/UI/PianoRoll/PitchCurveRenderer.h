@@ -75,10 +75,18 @@ public:
   // false-positive voice mask says otherwise. The main curve ends at the last
   // vowel instead of drawing the base through it; the pencil coverage does not
   // override that.
+  //
+  // 0.4.18 (D-465): in a note edited with the pencil, the visible F0 is the
+  // pencil mask. An audible frame the gesture did not cover (a short tail, an
+  // onset below the coverage threshold) ends the line instead of drawing the
+  // underlying base and jumping back to the note centre.
   static bool isFrameVisible(bool voiced, bool audible, float midi,
                              bool pencilCovered = false,
-                             bool noisy = false)
+                             bool noisy = false,
+                             bool pencilEdited = false)
   {
+    if (pencilEdited && !pencilCovered)
+      return false;
     return (voiced || pencilCovered) && audible && !noisy && midi > 0.0f;
   }
 

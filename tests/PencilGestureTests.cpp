@@ -846,6 +846,12 @@ int main()
         CHECK(!PitchCurveRenderer::isFrameVisible(false, true, 61.5f));
         CHECK(PitchCurveRenderer::isFrameVisible(false, true, 61.5f, true));
         CHECK(!PitchCurveRenderer::isFrameVisible(false, false, 61.5f, true));
+        // 0.4.18: en una nota con lapiz, la trama audible no cubierta (la cola
+        // corta) no dibuja la base; la linea termina en la ultima cubierta.
+        CHECK(!PitchCurveRenderer::isFrameVisible(true, true, 64.7f, false,
+                                                  false, true));
+        CHECK(PitchCurveRenderer::isFrameVisible(true, true, 61.5f, true,
+                                                 false, true));
     }
 
     // ---- 0.4.16: the pencil centre is the visible one, not the render one ----

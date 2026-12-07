@@ -86,6 +86,14 @@ int main()
     CHECK(!PitchCurveRenderer::isFrameVisible(true, true, 60.0f, false, true));
     CHECK(!PitchCurveRenderer::isFrameVisible(true, true, 60.0f, true, true));
     CHECK(PitchCurveRenderer::isFrameVisible(true, true, 60.0f, false, false));
+    // D-465: en una nota con lapiz, solo se dibuja la trama cubierta. Una
+    // trama audible que el lapiz no cubrio no muestra la base.
+    CHECK(!PitchCurveRenderer::isFrameVisible(true, true, 60.0f, false, false,
+                                              true));
+    CHECK(PitchCurveRenderer::isFrameVisible(true, true, 60.0f, true, false,
+                                             true));
+    CHECK(!PitchCurveRenderer::isFrameVisible(true, true, 0.0f, true, false,
+                                              true));
   }
 
   // --- El renderizador no decide cortes por altura --------------------------
@@ -102,6 +110,7 @@ int main()
     // gate is still the only one.
     CHECK(curveSource.find("isFrameVisible(voicedFrame") != std::string::npos);
     CHECK(curveSource.find("noisyFrame") != std::string::npos);
+    CHECK(curveSource.find("pencilEdited") != std::string::npos);
 
     const std::string curveHeader =
         readFile(std::string(PITCHNET_SOURCE_DIR) +
