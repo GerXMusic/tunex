@@ -1036,6 +1036,10 @@ void EditorController::segmentIntoNotesAsync(
     if (!project)
       return;
 
+    ensureInferenceModelsForAnalysis();
+    if (shuttingDown.load())
+      return;
+
     auto projectCopy = std::make_shared<Project>(*project);
     segmentIntoNotes(*projectCopy);
 
