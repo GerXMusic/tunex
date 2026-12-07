@@ -158,8 +158,11 @@ void MainComponent::bindBackendController(EditorController *controller)
           settingsManager->getSynthesisEngineType());
       editorController->setDeviceConfig(settingsManager->getDevice(),
                                         settingsManager->getGPUDeviceId());
-      if (!editorController->isSelectedPitchDetectorLoaded())
-        editorController->reloadInferenceModels(false);
+      // 0.5.0 (D-466): no cargar aqui los detectores (FCPE + GAME, ~1 s y
+      // ~260 MB por instancia). Este controlador pinta y renderiza; el
+      // analisis corre en otro controlador que carga lo que necesita en su
+      // hilo (setHostAudioAsync), y un render con vocoder lo carga solo
+      // (D-197). Cargarlos aqui solo retrasaba la ventana del editor.
       settingsManager->applySettings();
       refreshRenderDeviceOptions();
     }
@@ -1935,6 +1938,44 @@ void MainComponent::applyProjectSynthesisEngine()
   if (editorController)
     editorController->setSynthesisEngineType(engine);
   parameterPanel.setSynthesisEngine(engine);
+}
+
+void MainComponent::applyGlobalSynthesisEngine(SynthesisEngineType type)
+{
+  const auto currentEngine = settingsManager != nullptr
+                                 ? settingsManager->getSynthesisEngineType()
+                                 : defaultSynthesisEngineType();
+  if (isPlaying)
+  {
+    LOG("engine: cambio global rechazado, el transporte esta sonando (D-288)");
+    enginePanel.setBlockNotice("Para cambiar de motor, para la reproduccion.");
+    parameterPanel.setSynthesisEngine(currentEngine);
+    enginePanel.setSynthesisEngine(currentEngine);
+    return;
+  }
+
+  if (settingsManager != nullptr)
+  {
+    settingsManager->setSynthesisEngineType(type);
+    settingsManager->saveConfig();
+  }
+  // The preference above is the default for new documents. This document
+  // records its own choice so save/reopen does not hand it the engine of
+  // whichever other audio was modified last (D-174, I-19).
+  if (auto *project = getProject())
+    project->setSynthesisEngine(type);
+  if (editorController)
+    editorController->setSynthesisEngineType(type);
+  // In plugin mode this controller writes the shared engine preference, so
+  // processor-owned ARA/background controllers observe the same global engine.
+  rerenderEditedNotes();
+  notifyProjectDataChanged();
+  parameterPanel.setSynthesisEngine(type);
+  enginePanel.setSynthesisEngine(type);
+  toolbar.setEngineSummary(type == SynthesisEngineType::Vocoder ? "Neural"
+                           : type == SynthesisEngineType::Pitchcore ? "Pitchcore"
+                                                                    : "Classic");
+  pianoRoll.repaint();
 }
 
 void MainComponent::undo()

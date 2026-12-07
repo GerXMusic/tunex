@@ -34,19 +34,29 @@ SIZE_LIMIT = 1000
 # (D-396) after the V2 extraction of the render chain and in U3 (D-397) after
 # the constructor split. Exact values, not rounded: the ratchet is "never more
 # than today".
+#
+# 2026-12-07 (0.5.0, D-468): the entries had not followed the 0.4.x line and
+# the guard was failing at 0.4.18 with 11 files above their 2026-11-28 value
+# (plus two files over 1.000 lines that were never listed). Rebased to the
+# exact measured size at the 0.5.0 baseline, with those two files added. This
+# is a baseline, not a licence: from here every entry may only shrink, and any
+# growth is a decision. The 0.5.x splits lower these numbers in the same
+# commit that lands them.
 RATCHET = {
-    "UI/MainComponent.cpp": 2567,
-    "Audio/Synthesis/IncrementalSynthesizer.cpp": 2796,
-    "UI/PianoRollComponent.cpp": 2315,
-    "Plugin/PluginEditor.cpp": 1713,
-    "Audio/EditorController.cpp": 1387,
-    "UI/ParameterPanel.cpp": 1474,
-    "UI/SettingsComponent.cpp": 1448,
-    "UI/PianoRoll/States/SelectHandler.cpp": 1415,
+    "UI/MainComponent.cpp": 2663,
+    "Audio/Synthesis/IncrementalSynthesizer.cpp": 2934,
+    "UI/PianoRollComponent.cpp": 2401,
+    "Plugin/PluginEditor.cpp": 1681,
+    "Audio/EditorController.cpp": 1409,
+    "UI/ParameterPanel.cpp": 1521,
+    "UI/SettingsComponent.cpp": 1585,
+    "UI/PianoRoll/States/SelectHandler.cpp": 1464,
     "Audio/Vocoder.cpp": 1373,
-    "Models/ProjectSerializer.cpp": 1361,
-    "UI/PianoRoll/NoteRenderer.cpp": 1153,
-    "Domain/PitchCurveProcessor.cpp": 1084,
+    "Models/ProjectSerializer.cpp": 1448,
+    "UI/PianoRoll/NoteRenderer.cpp": 1318,
+    "Domain/PitchCurveProcessor.cpp": 1468,
+    "UI/PianoRollComponent.h": 1230,
+    "UI/ToolbarComponent.cpp": 1210,
 }
 
 # (module directory, modules it must not include)

@@ -549,6 +549,7 @@ private:
   // D-174: a restored document carries its own engine; apply it to the panel
   // and to the controllers after the project lands in the canvas.
   void applyProjectSynthesisEngine();
+  void applyGlobalSynthesisEngine(SynthesisEngineType type);
   void fitAnalyzedPitchRangeToView(Project &project, bool force = false);
   // V4c: the project-explicit path, so tests and the button share one code.
   void revealMidiGuideInView(Project &project);

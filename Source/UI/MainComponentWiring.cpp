@@ -109,65 +109,15 @@ void MainComponent::constructWireCallbacks() {
   };
   parameterPanel.setSynthesisEngine(settingsManager->getSynthesisEngineType());
   parameterPanel.onSynthesisEngineChanged = [this](SynthesisEngineType type)
-  {
-    // D-288: con el transporte sonando, no.
-    if (isPlaying)
-    {
-      LOG("engine: cambio global rechazado, el transporte esta sonando (D-288)");
-      enginePanel.setBlockNotice(
-          "Para cambiar de motor, para la reproducciï¿½n.");
-      parameterPanel.setSynthesisEngine(settingsManager->getSynthesisEngineType());
-      return;
-    }
-    settingsManager->setSynthesisEngineType(type);
-    settingsManager->saveConfig();
-    // The preference above is the default for new documents. This document
-    // records its own choice so save/reopen does not hand it the engine of
-    // whichever other audio was modified last (D-174, I-19).
-    if (auto *project = getProject())
-      project->setSynthesisEngine(type);
-    if (editorController)
-      editorController->setSynthesisEngineType(type);
-    // In plugin mode this controller writes the shared engine preference, so
-    // processor-owned ARA/background controllers observe the same global engine.
-    // Otherwise the switch is only a setting: the audio already rendered by
-    // the previous engine would stay until the user happened to edit again.
-    rerenderEditedNotes();
-    notifyProjectDataChanged();
-    // D-309: "Seguir global" changes colour with the project engine.
-    pianoRoll.repaint();
-  };
+  { applyGlobalSynthesisEngine(type); };
   parameterPanel.setAiResynthesisAvailable(GpuDeviceList::hasGpuInference());
 
   // Rail engine drawer: same callbacks as the old rendering panel, plus the
-  // per-block engine in Advanced (gui-decision.md Ã‚Â§2).
+  // per-block engine in Advanced (gui-decision.md, 2). 0.5.0 (D-466): the
+  // global engine change has one implementation for both entries.
   enginePanel.setSynthesisEngine(settingsManager->getSynthesisEngineType());
   enginePanel.onSynthesisEngineChanged = [this](SynthesisEngineType type)
-  {
-    // D-288: con el transporte sonando, no. La seleccion del rail vuelve a la
-    // que manda el documento y el aviso de bloqueo sigue en el propio rail.
-    if (isPlaying)
-    {
-      LOG("engine: cambio global rechazado, el transporte esta sonando (D-288)");
-      enginePanel.setSynthesisEngine(settingsManager->getSynthesisEngineType());
-      return;
-    }
-    settingsManager->setSynthesisEngineType(type);
-    settingsManager->saveConfig();
-    if (auto *project = getProject())
-      project->setSynthesisEngine(type);
-    if (editorController)
-      editorController->setSynthesisEngineType(type);
-    rerenderEditedNotes();
-    notifyProjectDataChanged();
-    parameterPanel.setSynthesisEngine(type);
-    toolbar.setEngineSummary(type == SynthesisEngineType::Vocoder ? "Neural"
-                             : type == SynthesisEngineType::Pitchcore ? "Pitchcore"
-                                                                      : "Classic");
-    enginePanel.setSynthesisEngine(type);
-    // D-309: repaint the block colours whose note is still "Inherit".
-    pianoRoll.repaint();
-  };
+  { applyGlobalSynthesisEngine(type); };
   enginePanel.getNoteEngine = [this] { return getSelectionNoteEngine(); };
   enginePanel.onNoteEngineChanged = [this](NoteEngine engine)
   { applyNoteEngineToSelection(engine); };

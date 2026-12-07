@@ -883,28 +883,50 @@ void EditorController::analyzeAudio(
     return;
 
   onProgress(0.375, TR("progress.loading_vocoder"));
-  auto modelPath = PlatformPaths::getVocoderModelFile();
 
-  if (!modelPath.exists() && !vocoder->isLoaded())
+  // 0.5.0 (D-466): cargar el vocoder solo si el documento puede usarlo. Un
+  // proyecto PSOLA/Pitchcore no lo necesita para analizar; cargarlo costaba
+  // ~0,7 s y ~86 MB por instancia. El primer render que pida vocoder lo carga
+  // por su cuenta (EditorRenderChain, D-197) sobre el mel que ya existe.
+  bool needsVocoder =
+      getSynthesisEngineType() == SynthesisEngineType::Vocoder;
+  if (const auto documentEngine = targetProject.getSynthesisEngine())
+    needsVocoder = *documentEngine == SynthesisEngineType::Vocoder;
+  if (!needsVocoder)
   {
-    showMissingModelAndAbort(TR("error.vocoder_model_name"), modelPath);
-    return;
+    for (const auto &note : targetProject.getNotes())
+      if (note.getEngine() == NoteEngine::Vocoder)
+      {
+        needsVocoder = true;
+        break;
+      }
   }
 
-  if (modelPath.exists() && !vocoder->isLoaded())
+  if (needsVocoder)
   {
-    if (vocoder->loadModel(modelPath))
+    auto modelPath = PlatformPaths::getVocoderModelFile();
+
+    if (!modelPath.exists() && !vocoder->isLoaded())
     {
-    }
-    else
-    {
-      juce::MessageManager::callAsync([modelPath]()
-                                      { juce::AlertWindow::showMessageBoxAsync(
-                                            juce::AlertWindow::WarningIcon, TR("error.inference_failed"),
-                                            TR("error.vocoder_load_failed") + "\n" +
-                                                modelPath.getFullPathName() + "\n\n" +
-                                                TR("error.check_model_install")); });
+      showMissingModelAndAbort(TR("error.vocoder_model_name"), modelPath);
       return;
+    }
+
+    if (modelPath.exists() && !vocoder->isLoaded())
+    {
+      if (vocoder->loadModel(modelPath))
+      {
+      }
+      else
+      {
+        juce::MessageManager::callAsync([modelPath]()
+                                        { juce::AlertWindow::showMessageBoxAsync(
+                                              juce::AlertWindow::WarningIcon, TR("error.inference_failed"),
+                                              TR("error.vocoder_load_failed") + "\n" +
+                                                  modelPath.getFullPathName() + "\n\n" +
+                                                  TR("error.check_model_install")); });
+        return;
+      }
     }
   }
 

@@ -17,6 +17,9 @@ class McpCommandController
 {
 public:
   explicit McpCommandController(MainComponent &owner) : owner(owner) {}
+  // 0.5.0 (D-466): the heartbeat file belongs to this editor; remove it when
+  // the editor goes away instead of leaving one file per session in %TEMP%.
+  ~McpCommandController();
 
   void poll();
   void writeViewReport(juce::DynamicObject &out);
