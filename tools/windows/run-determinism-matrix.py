@@ -39,7 +39,8 @@ from pathlib import Path
 POLL_SECONDS = 0.25
 CONTROL_DIR = Path(tempfile.gettempdir()) / "tunex-mcp"
 START_SCRIPT = Path(__file__).resolve().parents[1] / "reaper" / "start-reaper-test.ps1"
-POWERSHELL = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
+POWERSHELL_BASE = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass"]
+POWERSHELL_FILE = POWERSHELL_BASE + ["-File"]
 
 
 def write_bridge_request(bridge_dir: Path, code: str) -> str:
@@ -126,7 +127,7 @@ def reaper_memory_mb(pid: int):
     try:
         command = (f"$p=Get-Process -Id {pid} -ErrorAction Stop;"
                    "$p.PrivateMemorySize64/1MB")
-        out = subprocess.run(POWERSHELL + ["-Command", command],
+        out = subprocess.run(POWERSHELL_BASE + ["-Command", command],
                              capture_output=True, text=True, timeout=20)
         return round(float(out.stdout.strip().replace(",", ".")), 1)
     except Exception:
@@ -220,17 +221,17 @@ def quit_reaper(bridge_dir: Path, pid: int):
     deadline = time.time() + 15
     while time.time() < deadline:
         check = subprocess.run(
-            POWERSHELL + ["-Command",
-                          f"if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) "
-                          "{ exit 1 } else { exit 0 }"],
+            POWERSHELL_BASE + ["-Command",
+                               f"if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) "
+                               "{ exit 1 } else { exit 0 }"],
             capture_output=True)
         if check.returncode == 0:
             return
         time.sleep(0.5)
     # Test instance only; the launcher would have done the same (D-445).
-    subprocess.run(POWERSHELL + ["-Command",
-                                 f"Stop-Process -Id {pid} -Force "
-                                 "-ErrorAction SilentlyContinue"],
+    subprocess.run(POWERSHELL_BASE + ["-Command",
+                                      f"Stop-Process -Id {pid} -Force "
+                                      "-ErrorAction SilentlyContinue"],
                    capture_output=True)
 
 
@@ -245,7 +246,7 @@ def run_one(cell: str, env_value: str, repeat: int, args, out_dir: Path):
     else:
         env.pop("TUNEX_ONNX_INTRA_OP", None)
 
-    command = POWERSHELL + [str(START_SCRIPT),
+    command = POWERSHELL_FILE + [str(START_SCRIPT),
                             "-BundleDir", args.bundle,
                             "-Root", str(root),
                             "-KeepOpen"]
@@ -270,9 +271,15 @@ def run_one(cell: str, env_value: str, repeat: int, args, out_dir: Path):
     data, first_note_at = wait_stable(instance_path, args.stable_seconds,
                                       args.timeout)
     instance_id = data.get("instance_id") or name[len("instance_"):-len(".json")]
-    notes = tunex_call(instance_id, "list_notes", timeout=60.0)
+    notes_response = tunex_call(instance_id, "list_notes", timeout=60.0)
+    note_list = (notes_response.get("notes")
+                 if isinstance(notes_response, dict) else notes_response) or []
+    boundaries = [[n.get("start_frame"), n.get("end_frame"), n.get("midi")]
+                  for n in note_list]
+    # The handler treats a missing end_frame as "to the end"; -1 is clamped
+    # to start_frame and returns empty arrays.
     curve = tunex_call(instance_id, "dump_curve",
-                       {"start_frame": 0, "end_frame": -1}, timeout=180.0)
+                       {"start_frame": 0}, timeout=180.0)
     memory_mb = reaper_memory_mb(pid)
     first_note_s = round(first_note_at - start, 3) if first_note_at else None
     row = {
@@ -283,7 +290,9 @@ def run_one(cell: str, env_value: str, repeat: int, args, out_dir: Path):
         "count": int(data.get("project_notes") or 0),
         "first_note_s": first_note_s,
         "memory_mb": memory_mb,
-        "notes": notes,
+        "notes": note_list,
+        "boundaries": boundaries,
+        "boundary_hash": hash_values(boundaries),
         "curve_source_hash": hash_values(curve.get("source_hz", [])),
         "curve_target_hash": hash_values(curve.get("target_hz", [])),
         "curve_frames": len(curve.get("source_hz", [])),
@@ -330,7 +339,7 @@ def main() -> int:
         "first_note_median_s": round(statistics.median(times), 3) if times else None,
         "memory_median_mb": round(statistics.median(memories), 1) if memories else None,
         "identical_count": len(set(counts)) == 1,
-        "identical_notes": len({json.dumps(r["notes"], sort_keys=True)
+        "identical_notes": len({r["boundary_hash"]
                                 for r in report["runs"]}) == 1,
         "identical_source": len({r["curve_source_hash"]
                                  for r in report["runs"]}) == 1,
