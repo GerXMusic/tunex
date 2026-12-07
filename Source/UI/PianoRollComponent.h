@@ -266,6 +266,8 @@ public:
   // (deleted + rest), undoable y con re-render por bloque. Devuelve false si
   // no hay proyecto ni notas que eliminar.
   bool deleteSelection();
+  // D-457: split the selected note at its sibilant region (one undo).
+  bool separateSibilantsFromSelection();
 
   // N3 (D-343): a batch is in force when the document selection reaches an item
   // other than the active one. Then one operation (pitch nudge, tilt, mute,

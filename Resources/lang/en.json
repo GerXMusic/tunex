@@ -416,6 +416,8 @@
   "menu.canvas_tools": "Tools…",
   "macro.correct_pitch": "Correct Pitch",
   "macro.quantize_time": "Quantize Time",
+  "macro.separate_s": "Separate S",
+  "macro.separate_s_hint": "Split the selected note at its sibilant into two editable notes.",
   "macro.quantize_time_hint": "Moves note boundaries to the grid (25-100 % strength).",
   "macro.leveling": "Leveling",
   "macro.correct_pitch_hint": "Brings every target note to its nearest semitone.",

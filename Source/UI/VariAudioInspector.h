@@ -86,6 +86,8 @@ public:
     // D-279: el menu de fuerza vive en MainComponent, para que el boton, el
     // menu contextual y el comando de teclado abran exactamente el mismo.
     std::function<void(juce::Component*)> onQuantizeTimeMenuRequested;
+    // D-457: split the selected note(s) at the sibilant region, one undo.
+    std::function<void()> onSeparateSibilantMacro;
     std::function<void()> onPitchCenterMacro;
     // M5 v1 (D-245): silenciar o reactivar las notas seleccionadas.
     std::function<void()> onMuteNotesMacro;
@@ -178,6 +180,7 @@ private:
     juce::TextButton glueRightButton;
     juce::TextButton correctPitchButton;
     juce::TextButton quantizeButton;
+    juce::TextButton separateSButton;
     juce::TextButton levelingButton;
     juce::Rectangle<int> macrosCardBounds;
     bool editingRow = false;

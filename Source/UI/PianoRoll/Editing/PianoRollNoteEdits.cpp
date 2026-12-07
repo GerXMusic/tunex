@@ -354,6 +354,85 @@ bool PianoRollComponent::deleteSelection()
   return true;
 }
 
+bool PianoRollComponent::separateSibilantsFromSelection()
+{
+  if (project == nullptr || noteSplitter == nullptr)
+    return false;
+
+  auto selected = getSelectedNotes();
+  if (selected.empty())
+    return false;
+  Note *note = selected.front();
+  if (note == nullptr || note->isRest() || note->isDeleted())
+    return false;
+
+  const auto &audio = project->getAudioData();
+  const auto &mask = audio.voicedMask;
+  const int start = note->getSrcStartFrame();
+  const int end = note->getSrcEndFrame();
+  const int total = audio.waveform.getNumSamples();
+  if (mask.empty() || total <= 0 || end - start < 6)
+    return false;
+
+  int voiced = 0;
+  for (int frame = start; frame < end && frame < static_cast<int>(mask.size());
+       ++frame)
+    if (mask[static_cast<size_t>(frame)])
+      ++voiced;
+  // A note that is only an "s" is not split; the macro is for vowel + s.
+  if (voiced < (end - start) / 3)
+    return false;
+
+  int sibilantStart = -1;
+  for (int frame = start + 2; frame < end - 2; ++frame)
+  {
+    if (mask[static_cast<size_t>(frame)])
+      continue;
+
+    bool run = true;
+    for (int k = 0; k < 3 && frame + k < end; ++k)
+      if (mask[static_cast<size_t>(frame + k)])
+      {
+        run = false;
+        break;
+      }
+    if (!run)
+      continue;
+
+    const int center = static_cast<int>(
+        std::lround(framesToSeconds(static_cast<float>(frame)) *
+                    audio.sampleRate));
+    const int half = HOP_SIZE / 2;
+    const int first = std::max(0, center - half);
+    const int last = std::min(total, center + half);
+    if (last - first < 3)
+      continue;
+
+    const float *samples = audio.waveform.getReadPointer(0);
+    int changes = 0;
+    double sum = 0.0;
+    for (int i = first + 1; i < last; ++i)
+    {
+      if (std::signbit(samples[i - 1]) != std::signbit(samples[i]))
+        ++changes;
+      sum += static_cast<double>(samples[i]) * samples[i];
+    }
+    const float zcr =
+        static_cast<float>(changes) / static_cast<float>(last - first - 1);
+    const float rms =
+        static_cast<float>(std::sqrt(sum / static_cast<double>(last - first)));
+    if (zcr >= 0.15f && rms > 0.005f)
+    {
+      sibilantStart = frame;
+      break;
+    }
+  }
+
+  if (sibilantStart < start + 2 || sibilantStart > end - 2)
+    return false;
+  return noteSplitter->splitNoteAtFrame(note, sibilantStart, true);
+}
+
 bool PianoRollComponent::muteSelection()
 {
   // N3: the whole document selection, toggled on its own notes.

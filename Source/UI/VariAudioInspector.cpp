@@ -26,7 +26,7 @@ constexpr int kPlaceholderRowHeight = 34;
 constexpr int kPlaceholderBoxHeight = 2 * kPlaceholderRowHeight + 4;
 constexpr int kActionRowHeight = 26;
 constexpr int kMacroRowHeight = 26;
-constexpr int kMacrosCardHeight = 3 * kMacroRowHeight + 2 * 4;
+constexpr int kMacrosCardHeight = 4 * kMacroRowHeight + 3 * 4;
 
 constexpr int kRowsBoxHeight = kNumRows * kValueRowHeight + 4;
 constexpr int kVariAudioCardHeight =
@@ -423,6 +423,7 @@ VariAudioInspector::VariAudioInspector()
     };
     setupMacro(correctPitchButton, true);
     setupMacro(quantizeButton, true);
+    setupMacro(separateSButton, true);
     setupMacro(levelingButton, false);
     correctPitchButton.onClick = [this]
     {
@@ -435,6 +436,11 @@ VariAudioInspector::VariAudioInspector()
     {
         if (onQuantizeTimeMenuRequested)
             onQuantizeTimeMenuRequested(&quantizeButton);
+    };
+    separateSButton.onClick = [this]
+    {
+        if (onSeparateSibilantMacro)
+            onSeparateSibilantMacro();
     };
 
     useProjectKeyToggle.onClick = [this]
@@ -558,9 +564,11 @@ void VariAudioInspector::refreshLocalisedText()
     glueRightButton.setTooltip(TR("inspector.glue_right_hint"));
     correctPitchButton.setButtonText(TR("macro.correct_pitch"));
     quantizeButton.setButtonText(TR("macro.quantize_time"));
+    separateSButton.setButtonText(TR("macro.separate_s"));
     levelingButton.setButtonText(TR("macro.leveling"));
     correctPitchButton.setTooltip(TR("macro.correct_pitch_hint"));
     quantizeButton.setTooltip(TR("macro.quantize_time_hint"));
+    separateSButton.setTooltip(TR("macro.separate_s_hint"));
     levelingButton.setTooltip(TR("macro.not_implemented"));
     for (auto& row : rows)
         row->repaint();
@@ -830,6 +838,8 @@ void VariAudioInspector::layoutContent(int width)
     correctPitchButton.setBounds(macroArea.removeFromTop(kMacroRowHeight));
     macroArea.removeFromTop(4);
     quantizeButton.setBounds(macroArea.removeFromTop(kMacroRowHeight));
+    macroArea.removeFromTop(4);
+    separateSButton.setBounds(macroArea.removeFromTop(kMacroRowHeight));
     macroArea.removeFromTop(4);
     levelingButton.setBounds(macroArea.removeFromTop(kMacroRowHeight));
     card.removeFromTop(kRowGap);
