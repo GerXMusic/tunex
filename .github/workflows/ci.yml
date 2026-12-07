@@ -46,11 +46,16 @@ jobs:
       - name: Check that Source has no network code
         run: python tools/check-no-network.py
 
-      # D-392: no file of Source passes 1.000 lines unless it is in the ratchet
-      # (and it may only shrink), and the layer rules hold (Audio != UI/Plugin,
-      # Models != Audio, Utils/Core != Models). Cheap: reads Source, no build.
-      - name: Check modularity (size ratchet and layers)
+      # D-392/D-471: no file of Source passes 1.000 lines unless it is in the
+      # ratchet (and it may only shrink), and the eight boxes of ARQUITECTURA.md
+      # hold. Cheap: reads Source, no build.
+      - name: Check modularity (size ratchet and 8 layer boxes)
         run: python tools/check-modularity.py
+
+      # D-471: the guard must fail when it has to. Builds a temporary tree, so
+      # it never touches Source/.
+      - name: Self-test the modularity guard
+        run: python tools/check-modularity.py --self-test
 
       - name: Set up sccache
         uses: Mozilla-Actions/sccache-action@v0.0.11
