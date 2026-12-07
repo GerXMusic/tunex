@@ -156,6 +156,10 @@ GAMEDetector::createSessionOptions(GPUProvider provider, int deviceId)
         const int numThreads =
             std::max(1u, std::thread::hardware_concurrency()) / 2;
         options.SetIntraOpNumThreads(std::max(numThreads, 2));
+        // D-475: the CPU arena keeps a high-water mark that is not returned to
+        // the OS after each chunk; disabling it lets the working set be freed
+        // once the run finishes. It does not change graph results.
+        options.DisableCpuMemArena();
         options.EnableMemPattern();
     }
     else
