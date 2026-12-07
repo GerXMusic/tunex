@@ -274,13 +274,10 @@ int main()
                 std::abs(c[global] - expectedTarget(global)));
         CHECK(controlDifference > 0.1f);
 
-        // The visual outlier filter never cuts a line the user drew, on either
-        // side of the join.
-        CHECK(!PitchCurveRenderer::shouldBreakForJump(60.0f, 62.0f, true, true));
-        CHECK(!PitchCurveRenderer::shouldBreakForJump(60.0f, 62.0f, true, false));
-        CHECK(!PitchCurveRenderer::shouldBreakForJump(60.0f, 62.0f, false, true));
-        CHECK(PitchCurveRenderer::shouldBreakForJump(60.0f, 62.0f, false, false));
-        CHECK(!PitchCurveRenderer::shouldBreakForJump(60.0f, 60.2f, false, false));
+        // D-462: la curva principal no tiene filtro de saltos (ni por el
+        // objetivo ni por el detector): todo tramo con voz y energia se une.
+        // Lo que se comprueba aqui es que el lapiz manda sobre la transicion
+        // en el tramo cubierto.
         // Outside coverage the F0 is bit-identical to the control.
         for (int global = 0; global < kFrames; ++global)
         {
