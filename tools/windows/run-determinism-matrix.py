@@ -250,6 +250,8 @@ def run_one(cell: str, env_value: str, repeat: int, args, out_dir: Path):
                             "-BundleDir", args.bundle,
                             "-Root", str(root),
                             "-KeepOpen"]
+    if args.project:
+        command += ["-Project", args.project]
     if args.expect_sha:
         command += ["-ExpectSha", args.expect_sha]
     launch_proc = subprocess.run(command, env=env, capture_output=True,
@@ -314,6 +316,10 @@ def main() -> int:
     parser.add_argument("--bundle", required=True, help="folder that contains TuneX.vst3")
     parser.add_argument("--expect-sha", default="", help="expected inner TuneX.vst3 SHA-256")
     parser.add_argument("--media", required=True, help="long take that ARA analyses")
+    parser.add_argument("--project", default=str(
+        Path(__file__).resolve().parents[1] / "reaper" /
+        "empty-tunex-fixture.rpp"),
+        help="project opened by the launcher (default: empty TuneX fixture)")
     parser.add_argument("--stable-seconds", type=float, default=30.0)
     parser.add_argument("--timeout", type=float, default=300.0)
     parser.add_argument("--out", required=True, help="raw JSON report")

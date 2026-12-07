@@ -1,7 +1,6 @@
 #pragma once
 
 #include "../../JuceHeader.h"
-#include <cstdlib>
 
 /**
  * Initialises the ONNX Runtime C++ API for this plug-in, from the runtime
@@ -44,34 +43,4 @@ void forceUnavailableForTesting(const juce::String &reason);
     API from the ONNX Runtime it links instead. Call before anything else
     touches ONNX Runtime. On Windows this is the same as initialise(). */
 bool useLinkedRuntimeForTesting();
-
-/**
- * D-473 diagnostic only: resolves the intra-op thread count for a detector
- * session. Without TUNEX_ONNX_INTRA_OP (or with 0) it returns autoThreads,
- * the current behaviour. With a positive N it forces N.
- *
- * TUNEX_ONNX_INTRA_OP accepts a single N for both detectors or the form
- * "FCPE:GAME", where 0 means auto for that component. `component` is "FCPE"
- * or "GAME". It never changes the default and moves no audio.
- */
-inline int resolveIntraOpThreads(const char *component, int autoThreads)
-{
-    const char *raw = std::getenv("TUNEX_ONNX_INTRA_OP");
-    if (raw == nullptr || *raw == '\0')
-        return autoThreads;
-
-    const juce::String value(raw);
-    juce::String forComponent = value;
-    const int colon = value.indexOfChar(':');
-    if (colon >= 0)
-    {
-        const auto isFcpe =
-            juce::String(component).equalsIgnoreCase("FCPE");
-        forComponent = isFcpe ? value.substring(0, colon)
-                              : value.substring(colon + 1);
-    }
-
-    const int forced = forComponent.getIntValue();
-    return forced > 0 ? forced : autoThreads;
-}
 }

@@ -153,14 +153,9 @@ GAMEDetector::createSessionOptions(GPUProvider provider, int deviceId)
 
     if (provider == GPUProvider::CPU)
     {
-        const int autoThreads =
-            std::max(2, static_cast<int>(
-                            std::max(1u, std::thread::hardware_concurrency()) / 2));
         const int numThreads =
-            OnnxRuntime::resolveIntraOpThreads("GAME", autoThreads);
-        options.SetIntraOpNumThreads(numThreads);
-        LOG("GAME CPU intra-op threads: " + juce::String(numThreads) +
-            " (auto " + juce::String(autoThreads) + ")");
+            std::max(1u, std::thread::hardware_concurrency()) / 2;
+        options.SetIntraOpNumThreads(std::max(numThreads, 2));
         options.EnableMemPattern();
     }
     else
