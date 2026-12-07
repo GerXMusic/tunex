@@ -24,9 +24,12 @@ Ort::SessionOptions createCpuFallbackSessionOptions()
   sessionOptions.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
   sessionOptions.EnableCpuMemArena();
 
+  const int autoThreads =
+      std::max(2, static_cast<int>(
+                      std::max(1u, std::thread::hardware_concurrency()) / 2));
   const int numThreads =
-      std::max(1u, std::thread::hardware_concurrency()) / 2;
-  sessionOptions.SetIntraOpNumThreads(std::max(numThreads, 2));
+      OnnxRuntime::resolveIntraOpThreads("FCPE", autoThreads);
+  sessionOptions.SetIntraOpNumThreads(numThreads);
   sessionOptions.EnableMemPattern();
   return sessionOptions;
 }
@@ -235,9 +238,14 @@ bool FCPEPitchDetector::loadModel(const juce::File &modelPath,
 
     if (provider == GPUProvider::CPU)
     {
+      const int autoThreads =
+          std::max(2, static_cast<int>(
+                          std::max(1u, std::thread::hardware_concurrency()) / 2));
       const int numThreads =
-          std::max(1u, std::thread::hardware_concurrency()) / 2;
-      sessionOptions.SetIntraOpNumThreads(std::max(numThreads, 2));
+          OnnxRuntime::resolveIntraOpThreads("FCPE", autoThreads);
+      sessionOptions.SetIntraOpNumThreads(numThreads);
+      LOG("FCPE CPU intra-op threads: " + juce::String(numThreads) +
+          " (auto " + juce::String(autoThreads) + ")");
       sessionOptions.EnableMemPattern();
     }
     else
