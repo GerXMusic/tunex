@@ -227,6 +227,10 @@ def check_layers(source_dir: Path, failures):
 
 
 def run_checks(source_dir: Path, ratchet):
+    # GitHub's Windows runner hands out a temp path with an 8.3 alias
+    # (RUNNER~1) while resolve() returns the long form (runneradmin); without
+    # one canonical root, relative_to() fails. D-471.
+    source_dir = source_dir.resolve()
     failures = []
     check_sizes(source_dir, ratchet, failures)
     check_layers(source_dir, failures)
