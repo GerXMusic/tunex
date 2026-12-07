@@ -15,17 +15,6 @@
 #include "../../Models/MidiGuideRegionScope.h"
 #include "../../Utils/Core/AppLogger.h"
 
-McpCommandController::~McpCommandController()
-{
-  // The editor wrote instance_<id>.json on every tick. Nothing deleted it, so
-  // %TEMP%\tunex-mcp accumulated one file per editor session and every reader
-  // had to ignore the stale ones. Remove this editor's own file; the next
-  // editor writes its own.
-  getMcpControlDirectory()
-      .getChildFile("instance_" + owner.mcpInstanceId + ".json")
-      .deleteFile();
-}
-
 void McpCommandController::poll()
 {
   jassert(juce::MessageManager::getInstance()->isThisTheMessageThread());
