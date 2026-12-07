@@ -77,6 +77,11 @@ int main()
     CHECK(!PitchCurveRenderer::isFrameVisible(false, true, 60.0f));
     CHECK(!PitchCurveRenderer::isFrameVisible(true, false, 60.0f));
     CHECK(!PitchCurveRenderer::isFrameVisible(true, true, 0.0f));
+    // D-463: el lapiz cubre el borde aunque el detector lo deje sin voz; sin
+    // energia sigue cortando y sin cobertura no hay excepcion.
+    CHECK(PitchCurveRenderer::isFrameVisible(false, true, 60.0f, true));
+    CHECK(!PitchCurveRenderer::isFrameVisible(false, false, 60.0f, true));
+    CHECK(!PitchCurveRenderer::isFrameVisible(false, true, 0.0f, true));
   }
 
   // --- El renderizador no decide cortes por altura --------------------------
@@ -88,8 +93,10 @@ int main()
     CHECK(curveSource.find("shouldBreakForJump") == std::string::npos);
     CHECK(curveSource.find("shouldBreakForSourceJump") == std::string::npos);
     CHECK(curveSource.find("detectorMidiAt") == std::string::npos);
-    // The only break left inside a note is the visibility gate.
-    CHECK(curveSource.find("isFrameVisible(voicedFrame, audibleFrame, finalMidi)") !=
+    // The only break left inside a note is the visibility gate. D-463 adds the
+    // explicit pencil coverage; the gate is still the only one.
+    CHECK(curveSource.find(
+              "isFrameVisible(voicedFrame, audibleFrame, finalMidi, pencilCovered)") !=
           std::string::npos);
 
     const std::string curveHeader =

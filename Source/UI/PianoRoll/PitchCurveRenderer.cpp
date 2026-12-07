@@ -342,6 +342,11 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
              sourceFrame < static_cast<int>(audioData.voicedMask.size()) &&
              audioData.voicedMask[static_cast<size_t>(sourceFrame)]);
         const bool audibleFrame = frameHasEnergy(audioData, sourceFrame);
+        const int pencilLocal = i - startFrame;
+        const bool pencilCovered =
+            pencilLocal >= 0 &&
+            pencilLocal < static_cast<int>(note.getPencilMask().size()) &&
+            note.getPencilMask()[static_cast<size_t>(pencilLocal)] != 0;
         float finalMidi = 0.0f;
         if (params.midiCurveOverride &&
             i < static_cast<int>(params.midiCurveOverride->size()))
@@ -365,7 +370,7 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
           finalMidi = baseMidi + deltaMidi + globalOffset + macroOffset(note, i, true);
         }
 
-        if (isFrameVisible(voicedFrame, audibleFrame, finalMidi))
+        if (isFrameVisible(voicedFrame, audibleFrame, finalMidi, pencilCovered))
         {
           // D-462: sin filtro de saltos. Todo tramo audible y sonoro se une al
           // anterior; el unico corte es no tener voz o energia.

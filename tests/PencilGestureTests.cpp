@@ -14,6 +14,7 @@
 #include "../Source/Models/Project.h"
 #include "../Source/Models/ProjectSerializer.h"
 #include "../Source/UI/PianoRollComponent.h"
+#include "../Source/UI/PianoRoll/PitchCurveRenderer.h"
 #include "../Source/Undo/PitchUndoManager.h"
 #include "TestAssert.h"
 
@@ -738,6 +739,149 @@ int main()
         CHECK(rightEdge > 59.1f);
         CHECK(std::abs(rightEdge - leftEdge) < 0.6f);
         CHECK(f.renderRequests == 2); // two gestures, two commits
+    }
+
+    // ---- 0.4.16: one continuous stroke covers the note edges ----
+    {
+        std::cout << "0.4.16 stroke coverage\n";
+        // The same shape as the reported case: short notes whose first and
+        // last analysis frames are marked unvoiced by the detector, while the
+        // audio under them is still a vowel. A continuous pencil line must
+        // not return to the note centre at every edge.
+        auto makeStrokeProject = []
+        {
+            Project project;
+            auto &audio = project.getAudioData();
+            audio.sampleRate = SAMPLE_RATE;
+            audio.f0.assign(kFrames, midiToFreq(60.0f));
+            audio.basePitch.assign(kFrames, 60.0f);
+            audio.baseF0.assign(kFrames, midiToFreq(60.0f));
+            audio.deltaPitch.assign(kFrames, 0.0f);
+            audio.voicedMask.assign(kFrames, true);
+            audio.melSpectrogram.assign(kFrames,
+                                        std::vector<float>(NUM_MELS, 0.0f));
+            audio.waveform.setSize(1, kFrames * HOP_SIZE);
+            auto *samples = audio.waveform.getWritePointer(0);
+            for (int i = 0; i < audio.waveform.getNumSamples(); ++i)
+                samples[i] = 0.1f * std::sin(
+                    juce::MathConstants<float>::twoPi * 220.0f *
+                    static_cast<float>(i) / static_cast<float>(SAMPLE_RATE));
+
+            const int starts[] = {40, 70, 100, 130};
+            const float midis[] = {60.0f, 62.0f, 61.0f, 63.0f};
+            for (int i = 0; i < 4; ++i)
+                project.addNote(makeNote(starts[i], starts[i] + 30, midis[i]));
+
+            // Detector dropouts at every note edge, plus one real consonant
+            // and one silence inside the stroke. The acoustic content decides
+            // which ones the pencil may cover.
+            for (int i = 0; i < 4; ++i)
+            {
+                audio.voicedMask[static_cast<size_t>(starts[i])] = false;
+                audio.voicedMask[static_cast<size_t>(starts[i] + 29)] = false;
+            }
+            audio.voicedMask[85] = false;  // consonant
+            audio.voicedMask[115] = false; // silence
+            for (int i = 85 * HOP_SIZE; i < 86 * HOP_SIZE; ++i)
+                samples[i] = (i % 2 == 0) ? 0.1f : -0.1f;
+            for (int i = 115 * HOP_SIZE; i < 116 * HOP_SIZE; ++i)
+                samples[i] = 0.0f;
+
+            PitchCurveProcessor::rebuildBaseFromNotes(project);
+            return project;
+        };
+
+        Fixture f;
+        f.project = makeStrokeProject();
+        f.roll.setProject(&f.project);
+        f.leftDown(40, 61.5f);
+        f.leftDrag(160, 61.5f);
+        f.leftUp(160, 61.5f);
+        CHECK(f.renderRequests == 1);
+
+        // Every edge of the line is painted, including the first and last
+        // note edges and each shared boundary.
+        CHECK(f.note(0).getPencilMask().front() != 0);
+        CHECK(f.note(3).getPencilMask().back() != 0);
+        for (int k = 0; k < 3; ++k)
+        {
+            const int boundary = f.note(static_cast<size_t>(k + 1))
+                                     .getStartFrame();
+            CHECK(f.note(static_cast<size_t>(k)).getPencilMask().back() != 0);
+            CHECK(f.note(static_cast<size_t>(k + 1)).getPencilMask().front() !=
+                  0);
+            std::printf("boundary %d: raw %.3f/%.3f target %.3f/%.3f\n",
+                        boundary,
+                        f.paintedMidi(static_cast<size_t>(k), boundary - 1),
+                        f.paintedMidi(static_cast<size_t>(k + 1), boundary),
+                        targetAt(f.project, boundary - 1),
+                        targetAt(f.project, boundary));
+            CHECK(std::abs(targetAt(f.project, boundary - 1) - 61.5f) < 0.02f);
+            CHECK(std::abs(targetAt(f.project, boundary) - 61.5f) < 0.02f);
+        }
+        for (int frame : {55, 65, 75, 95, 105, 125, 145, 155})
+            CHECK(std::abs(targetAt(f.project, frame) - 61.5f) < 0.05f);
+
+        // A consonant and a silence are not invented: the mask stays open and
+        // the curve shows the underlying contour there.
+        const int consonantLocal = 85 - f.note(1).getStartFrame();
+        const int silenceLocal = 115 - f.note(2).getStartFrame();
+        CHECK(f.note(1).getPencilMask()[static_cast<size_t>(consonantLocal)] ==
+              0);
+        CHECK(f.note(2).getPencilMask()[static_cast<size_t>(silenceLocal)] ==
+              0);
+        CHECK(std::abs(targetAt(f.project, 85) - 61.5f) > 0.2f);
+        CHECK(std::abs(targetAt(f.project, 115) - 61.5f) > 0.2f);
+
+        // A pencil-covered frame is drawn even when the detector left it out;
+        // without coverage the old voice rule still cuts it.
+        CHECK(!PitchCurveRenderer::isFrameVisible(false, true, 61.5f));
+        CHECK(PitchCurveRenderer::isFrameVisible(false, true, 61.5f, true));
+        CHECK(!PitchCurveRenderer::isFrameVisible(false, false, 61.5f, true));
+    }
+
+    // ---- 0.4.16: the pencil centre is the visible one, not the render one ----
+    {
+        std::cout << "0.4.16 pencil centre\n";
+        Fixture f;
+        auto &note = f.note(0);
+        note.setPitchOffset(0.4f);
+        note.markDirty();
+        PitchCurveProcessor::rebuildBaseFromNotes(f.project);
+        f.leftDown(50, 61.5f);
+        f.leftDrag(90, 61.5f);
+        f.leftUp(90, 61.5f);
+        CHECK(std::abs(targetAt(f.project, 70) - 61.5f) < 0.02f);
+    }
+
+    // ---- 0.4.16: the voice mask is read at the source frame ----
+    {
+        std::cout << "0.4.16 source frame\n";
+        Fixture f;
+        auto &audio = f.project.getAudioData();
+        audio.waveform.setSize(1, kFrames * HOP_SIZE);
+        auto *samples = audio.waveform.getWritePointer(0);
+        for (int i = 0; i < audio.waveform.getNumSamples(); ++i)
+            samples[i] = 0.1f * std::sin(
+                juce::MathConstants<float>::twoPi * 220.0f *
+                static_cast<float>(i) / static_cast<float>(SAMPLE_RATE));
+        Note &note = f.note(0);
+        note.setEndFrame(70);
+        note.setSrcStartFrame(50);
+        note.setSrcEndFrame(80);
+        // The destination edge is voiced, the source frame under it is silent.
+        // Reading the destination (old) painted it; reading the source (new)
+        // must leave it open.
+        audio.voicedMask[69] = true;
+        audio.voicedMask[79] = false;
+        for (int i = 79 * HOP_SIZE; i < 80 * HOP_SIZE; ++i)
+            samples[i] = 0.0f;
+        PitchCurveProcessor::rebuildBaseFromNotes(f.project);
+        f.leftDown(50, 61.5f);
+        f.leftDrag(69, 61.5f);
+        f.leftUp(69, 61.5f);
+        const int local = 69 - note.getStartFrame();
+        CHECK(note.getPencilMask()[static_cast<size_t>(local)] == 0);
     }
 
     std::cout << "PencilGestureTests: ok\n";

@@ -70,7 +70,11 @@ namespace
             return 0.0f;
         const int index = juce::jlimit(
             0, static_cast<int>(pitch.size()) - 1, local);
-        return note.getRenderMidiNote() +
+        // 0.4.16 (D-463): the gesture stores against the visible adjusted
+        // centre (midi + pitchOffset + renderCenterOffset). The layer and the
+        // display must read the same centre; using getRenderMidiNote() here
+        // shifted the drawn line by -pitchOffset on every moved note.
+        return note.getRenderAdjustedMidiNote() +
                pitch[static_cast<size_t>(index)];
     }
 
@@ -139,11 +143,16 @@ namespace
     }
 
     // 0.4.2 (V2.1): one eligibility rule for the interface, the curve and the
-    // pencil. A join is sounding and paintable when the two notes touch within
-    // one frame (the same tolerance the connector uses), belong to the same
-    // source region and BOTH frames at that edge are voiced. A real gap,
-    // silence or a region change cuts it. Each edge is decided on its own: an
-    // unvoiced end of the note must not cancel a valid join at the other end.
+    // pencil. A join is paintable when the two notes touch within one frame
+    // (the same tolerance the connector uses), belong to the same source
+    // region and BOTH pencil masks reach the shared edge. A real gap or a
+    // region change cuts it. Each edge is decided on its own: an open end of
+    // the note must not cancel a valid join at the other end.
+    //
+    // 0.4.16 (D-463): the raw voice mask is no longer part of this rule. The
+    // gesture already decides coverage with the destination->source acoustic
+    // test; once it painted the edge, an unvoiced detector frame on a vowel
+    // must not split the stroke back into two ramped runs.
     std::pair<bool, bool> pencilJoinFlags(const Project& project,
                                           const Note& note)
     {
@@ -152,18 +161,9 @@ namespace
         if (!isPaintablePencilNote(note))
             return {false, false};
         const auto& audioData = project.getAudioData();
-        const auto& voiced = audioData.voicedMask;
         const int start = note.getStartFrame();
         const int end = note.getEndFrame();
         const int region = noteRegionIndex(audioData, note);
-        const auto voicedAt = [&voiced](int frame)
-        {
-            return voiced.empty() || (frame >= 0 &&
-                                      frame < static_cast<int>(voiced.size()) &&
-                                      voiced[static_cast<size_t>(frame)]);
-        };
-        const bool leftAudible = voicedAt(start - 1) && voicedAt(start);
-        const bool rightAudible = voicedAt(end - 1) && voicedAt(end);
 
         for (const auto& other : project.getNotes())
         {
@@ -171,13 +171,11 @@ namespace
                 continue;
             if (noteRegionIndex(audioData, other) != region)
                 continue;
-            if (leftAudible &&
-                std::abs(other.getEndFrame() - start) <= 1 &&
+            if (std::abs(other.getEndFrame() - start) <= 1 &&
                 notePencilCoversRightEdge(other) &&
                 pencilTargetsContinuous(other, note))
                 joinedLeft = true;
-            if (rightAudible &&
-                std::abs(other.getStartFrame() - end) <= 1 &&
+            if (std::abs(other.getStartFrame() - end) <= 1 &&
                 notePencilCoversLeftEdge(other) &&
                 pencilTargetsContinuous(note, other))
                 joinedRight = true;
@@ -224,18 +222,22 @@ namespace
             }
         }
 
-        const float renderCentre = note.getRenderMidiNote();
+        // 0.4.16 (D-463): same visible centre the gesture stored against. The
+        // base pitch includes pitchOffset, so using the plain render centre
+        // here made the stored delta land a pitchOffset below the drawn line.
+        const float renderCentre = note.getRenderAdjustedMidiNote();
         const auto& basePitch = audioData.basePitch;
-        const auto& voiced = audioData.voicedMask;
 
         auto pencilDeltaAt = [&](int local)
         {
             const int global = startFrame + local;
             if (global < 0 || global >= static_cast<int>(basePitch.size()))
                 return delta[static_cast<size_t>(local)];
-            if (!voiced.empty() && global < static_cast<int>(voiced.size()) &&
-                !voiced[static_cast<size_t>(global)])
-                return delta[static_cast<size_t>(local)];
+            // 0.4.16 (D-463): the mask is the gesture's explicit coverage.
+            // The raw voice mask used to veto a frame here even after the
+            // gesture had painted it, so an unvoiced onset frame could never
+            // reach the drawn target. Silence and consonants are excluded by
+            // the gesture's acoustic rule, not by this second gate.
             return renderCentre + pitch[static_cast<size_t>(local)] -
                    basePitch[static_cast<size_t>(global)];
         };

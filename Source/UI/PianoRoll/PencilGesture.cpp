@@ -14,6 +14,7 @@
 #include "../../Utils/Core/Constants.h"
 #include "../../Utils/Core/CurveResampler.h"
 #include "../../Undo/PencilAction.h"
+#include "VisualWaveformEnvelope.h"
 
 #include <algorithm>
 #include <cmath>
@@ -29,6 +30,53 @@ bool isPencilPaintableNote(const Note *note)
 {
     return note != nullptr && !note->isRest() && !note->isDeleted() &&
            !note->isGap() && !note->isMuted();
+}
+
+// 0.4.16 (D-463): the pencil is an explicit edit, so its coverage cannot use
+// the detector's voiced mask alone. The line has to reach the first and last
+// frame of every note the gesture crosses, and those frames are often marked
+// unvoiced at onsets and offsets even when the audio is still a vowel. The
+// same linear destination->source map the renderer uses (D-458) decides where
+// to look. A silent frame or a sibilant (consonant) frame stays open: the
+// pencil never invents pitch there. When there is no waveform the old voice
+// rule is kept, which is also what old/synthetic projects rely on.
+constexpr float kPencilAudibleRms = 0.008f;
+
+int pencilSourceFrame(const Note &note, int destinationFrame)
+{
+    const int dstStart = note.getStartFrame();
+    const int dstLength = std::max(1, note.getEndFrame() - dstStart);
+    const int srcStart = note.getSrcStartFrame();
+    const int srcLength = std::max(1, note.getSrcEndFrame() - srcStart);
+    const double offset = static_cast<double>(destinationFrame - dstStart);
+    const int mapped = srcStart + static_cast<int>(std::lround(
+                                    offset * static_cast<double>(srcLength) /
+                                    static_cast<double>(dstLength)));
+    return juce::jlimit(srcStart, srcStart + srcLength - 1, mapped);
+}
+
+bool pencilFrameCoverable(const Project &project, const Note &note,
+                          int destinationFrame)
+{
+    const auto &audio = project.getAudioData();
+    const int sourceFrame = pencilSourceFrame(note, destinationFrame);
+    const bool voiced =
+        audio.voicedMask.empty() ||
+        (sourceFrame >= 0 &&
+         sourceFrame < static_cast<int>(audio.voicedMask.size()) &&
+         audio.voicedMask[static_cast<size_t>(sourceFrame)]);
+    if (voiced)
+        return true;
+    if (audio.waveform.getNumChannels() <= 0 ||
+        audio.waveform.getNumSamples() <= 0)
+        return false;
+
+    const auto acoustics = VisualWaveformEnvelope::measureFrame(
+        audio.waveform.getReadPointer(0), audio.waveform.getNumSamples(),
+        HOP_SIZE, sourceFrame);
+    if (!acoustics.valid || acoustics.rms <= kPencilAudibleRms)
+        return false;
+    return !VisualWaveformEnvelope::isSibilantFrame(false, acoustics);
 }
 } // namespace
 
@@ -108,15 +156,9 @@ void PianoRollComponent::applyPencilFrames(
     if (project == nullptr)
         return;
     std::vector<Note *> affected;
-    const auto &audio = project->getAudioData();
     for (size_t i = 0; i < frames.size(); ++i)
     {
         const int frame = frames[i];
-        if (!audio.voicedMask.empty() &&
-            frame >= 0 &&
-            frame < static_cast<int>(audio.voicedMask.size()) &&
-            !audio.voicedMask[static_cast<size_t>(frame)])
-            continue;
 
         // 0.4.3 (V2): cover every paintable note that contains the frame. In an
         // overlap getNoteAtFrame returned the first note and left the second
@@ -127,6 +169,11 @@ void PianoRollComponent::applyPencilFrames(
             if (!candidate.containsFrame(frame))
                 continue;
             if (!isPencilPaintableNote(&candidate))
+                continue;
+            // 0.4.16 (D-463): the coverage rule is the gesture's, not the raw
+            // voice mask. It reaches the note edges through detector dropouts
+            // on vowels and still stops on silence or a consonant.
+            if (!pencilFrameCoverable(*project, candidate, frame))
                 continue;
             capturePencilBefore(candidate);
             ensurePencilSize(candidate);
@@ -432,22 +479,18 @@ bool PianoRollComponent::updatePencilGestureAt(const juce::MouseEvent &,
         std::vector<int> frames;
         std::vector<float> values;
         const int span = std::abs(frame - fromFrame);
+        frames.reserve(static_cast<size_t>(std::max(0, span)));
+        values.reserve(static_cast<size_t>(std::max(0, span)));
+        // 0.4.16 (D-463): pass every interpolated frame. applyPencilFrames
+        // decides coverage per note, with the destination->source map and the
+        // acoustic rule, so the stroke reaches the note edges instead of
+        // stopping at the first detector dropout.
         for (int f = fromFrame + step;; f += step)
         {
             const float t = static_cast<float>(std::abs(f - fromFrame)) /
                             static_cast<float>(span);
-            const float value = fromMidi + (midi - fromMidi) * t;
-            Note *note = project->getNoteAtFrame(f);
-            const bool voiced =
-                project->getAudioData().voicedMask.empty() ||
-                (f >= 0 &&
-                 f < static_cast<int>(project->getAudioData().voicedMask.size()) &&
-                 project->getAudioData().voicedMask[static_cast<size_t>(f)]);
-            if (isPencilPaintableNote(note) && voiced)
-            {
-                frames.push_back(f);
-                values.push_back(value);
-            }
+            frames.push_back(f);
+            values.push_back(fromMidi + (midi - fromMidi) * t);
             if (f == frame)
                 break;
         }

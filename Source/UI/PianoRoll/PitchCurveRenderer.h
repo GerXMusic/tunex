@@ -65,9 +65,15 @@ public:
   // voiced AND the frame has real audio energy. A silent or sibilant frame
   // breaks the path, like the bypass curve. Empty masks mean "available" for
   // compatibility with non-ARA projects.
-  static bool isFrameVisible(bool voiced, bool audible, float midi)
+  //
+  // 0.4.16 (D-463): a frame the user painted with the pencil is an explicit
+  // edit. If it has audio energy, the curve is drawn even when the detector
+  // left it unvoiced; otherwise a stroke across an onset would still be cut
+  // in two on screen while its target is connected in the model.
+  static bool isFrameVisible(bool voiced, bool audible, float midi,
+                             bool pencilCovered = false)
   {
-    return voiced && audible && midi > 0.0f;
+    return (voiced || pencilCovered) && audible && midi > 0.0f;
   }
 
   void beginMacroPreview(const std::vector<Note*>& notes);
