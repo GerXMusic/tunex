@@ -491,6 +491,15 @@ target_link_libraries(SibilantSplitTests PRIVATE pitchnet_ui)
 target_compile_features(SibilantSplitTests PRIVATE cxx_std_17)
 add_test(NAME SibilantSplitTests COMMAND SibilantSplitTests)
 
+# D-461 (0.4.14): la continuidad de la F0 depende del detector y de la voz, no
+# de la modulacion ni del resto de la edicion.
+add_executable(PitchCurveContinuityTests PitchCurveContinuityTests.cpp)
+target_link_libraries(PitchCurveContinuityTests PRIVATE pitchnet_ui)
+target_compile_features(PitchCurveContinuityTests PRIVATE cxx_std_17)
+target_compile_definitions(PitchCurveContinuityTests PRIVATE
+    PITCHNET_SOURCE_DIR="${CMAKE_SOURCE_DIR}/Source")
+add_test(NAME PitchCurveContinuityTests COMMAND PitchCurveContinuityTests)
+
 # D-306: inclinar no mueve el cuerpo de la nota; medido con el controlador real
 # (PitchToolHandles + MouseEvent) y con la base reconstruida.
 add_executable(TiltCenterTests TiltCenterTests.cpp)

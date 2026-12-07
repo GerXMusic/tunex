@@ -72,6 +72,34 @@ public:
            std::abs(finalMidi - previousMidi) > 0.75f;
   }
 
+  // D-461 (0.4.14): la continuidad de la curva principal depende del ORIGEN,
+  // nunca del objetivo editado. 0.4.13 decidia con `audioData.f0`, que se
+  // recompone al mover Modulacion; con la modulacion al 100 % el salto entre
+  // dos tramas superaba 75 c y la linea se abria, y al cerrarla a 28 % volvia
+  // a unirse. Mover la modulacion tiene que mover la curva en vertical sin
+  // abrir ni cerrar huecos.
+  //
+  // Se corta solo si el DETECTOR salta entre dos tramas de origen CONSECUTIVAS
+  // (un valor erroneo que, dibujado, seria un trazo vertical). Si las tramas se
+  // saltan (nota muy estirada) o no hay observacion, no se corta: no se puede
+  // juzgar.
+  static bool shouldBreakForSourceJump(float previousSourceMidi,
+                                       int previousSourceFrame,
+                                       float sourceMidi, int sourceFrame,
+                                       bool previousCoveredByPencil,
+                                       bool currentCoveredByPencil)
+  {
+    if (previousSourceFrame < 0 || sourceFrame <= previousSourceFrame)
+      return false;
+    if (sourceFrame != previousSourceFrame + 1)
+      return false;
+    if (sourceMidi <= 0.0f || previousSourceMidi <= 0.0f)
+      return false;
+    return shouldBreakForJump(previousSourceMidi, sourceMidi,
+                              previousCoveredByPencil,
+                              currentCoveredByPencil);
+  }
+
   // D-450/D-453 (0.4.5/0.4.8): the main curve only exists where the source is
   // voiced AND the frame has real audio energy. A silent or sibilant frame
   // breaks the path, like the bypass curve. Empty masks mean "available" for
