@@ -43,11 +43,11 @@ SIZE_LIMIT = 1000
 # growth is a decision. The 0.5.x splits lower these numbers in the same
 # commit that lands them.
 RATCHET = {
-    "UI/MainComponent.cpp": 2663,
+    "UI/MainComponent.cpp": 2629,
     "Audio/Synthesis/IncrementalSynthesizer.cpp": 2934,
     "UI/PianoRollComponent.cpp": 2401,
     "Plugin/PluginEditor.cpp": 1681,
-    "Audio/EditorController.cpp": 1442,
+    "Audio/EditorController.cpp": 1409,
     "UI/ParameterPanel.cpp": 1521,
     "UI/SettingsComponent.cpp": 1585,
     "UI/PianoRoll/States/SelectHandler.cpp": 1464,

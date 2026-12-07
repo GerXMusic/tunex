@@ -27,6 +27,7 @@
 #include "MidiGuidePanel.h"
 #include "HarmonyPanel.h"
 #include "GuiTypes.h"
+#include "Mcp/McpCommandContext.h"
 #include "PianoRollComponent.h"
 #include "PianoRollWorkspaceView.h"
 #include "VariAudioInspector.h"
@@ -543,13 +544,14 @@ private:
   // refused. Session state only; the stored engine is already the block's.
   std::unordered_map<int, NoteEngine> lastRefusedEngineRequests;
   void onZoomChanged(float pixelsPerSecond);
-  void reinterpolateUV(int startFrame,
-                       int endFrame); // Re-infer UV regions using FCPE
   void notifyProjectDataChanged();
   // D-174: a restored document carries its own engine; apply it to the panel
   // and to the controllers after the project lands in the canvas.
   void applyProjectSynthesisEngine();
   void applyGlobalSynthesisEngine(SynthesisEngineType type);
+  // D-470: one place paints the engine in the UI. `applyProject...` restores
+  // the document's engine and `applyGlobal...` changes it; both end here.
+  void applySynthesisEngineToUi(SynthesisEngineType engine);
   void fitAnalyzedPitchRangeToView(Project &project, bool force = false);
   // V4c: the project-explicit path, so tests and the button share one code.
   void revealMidiGuideInView(Project &project);
@@ -561,13 +563,9 @@ private:
   // T1: el despacho del canal MCP es una tabla nombre -> handler. Cada handler
   // conserva el cuerpo y el JSON del comando original; el contexto presta la
   // peticion, la respuesta y el proyecto (puede ser nulo en los comandos que
-  // no lo necesitan).
-  struct McpCommandContext
-  {
-    const juce::var &request;
-    juce::DynamicObject &response;
-    Project *project;
-  };
+  // no lo necesitan). D-470: el contexto vive en Mcp/McpCommandContext.h; se
+  // conserva el nombre anidado para no cambiar el despacho.
+  using McpCommandContext = ::McpCommandContext;
   void mcpWriteViewReport(juce::DynamicObject &out);
   void handleMcpListNotes(McpCommandContext &ctx);
   void handleMcpTempoMap(McpCommandContext &ctx);
@@ -610,9 +608,6 @@ private:
       Project &targetProject,
       const std::function<void(double, const juce::String &)> &onProgress,
       std::function<void()> onComplete = nullptr);
-  void segmentIntoNotes();
-  void segmentIntoNotes(Project &targetProject);
-
   void saveProject(bool saveAs = false);
   void restoreProjectPresentation();
 

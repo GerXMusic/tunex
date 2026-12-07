@@ -107,10 +107,6 @@ public:
       const std::function<void(Project &)> &onProjectReady,
       const std::function<void()> &onProjectChanged);
 
-  void segmentIntoNotesAsync(
-      const std::function<void(Project &)> &onProjectReady,
-      const std::function<void()> &onNotesChanged);
-
   // V6: un problema con los modelos GAME viaja como estado del editor, nunca
   // como dialogo. `segmentIntoNotes` lo publica (tambien desde su hilo) y el
   // timer del editor lo recoge para pintarlo en el rail. El detalle va al log

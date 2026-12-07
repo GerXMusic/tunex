@@ -1024,39 +1024,6 @@ void EditorController::analyzeAudioAsync(
     }); });
 }
 
-void EditorController::segmentIntoNotesAsync(
-    const std::function<void(Project &)> &onProjectReady,
-    const std::function<void()> &onNotesChanged)
-{
-  if (loaderThread.joinable())
-    loaderThread.join();
-
-  loaderThread = std::thread([this, onProjectReady, onNotesChanged]()
-                             {
-    if (!project)
-      return;
-
-    ensureInferenceModelsForAnalysis();
-    if (shuttingDown.load())
-      return;
-
-    auto projectCopy = std::make_shared<Project>(*project);
-    segmentIntoNotes(*projectCopy);
-
-    juce::MessageManager::callAsync([this, projectCopy, onProjectReady,
-                                     onNotesChanged]() {
-      if (!project)
-        return;
-
-      project->getNotes() = projectCopy->getNotes();
-
-      if (onProjectReady)
-        onProjectReady(*project);
-      if (onNotesChanged)
-        onNotesChanged();
-    }); });
-}
-
 bool EditorController::takeGameModelsNotice(GameModelsNotice &out)
 {
   const juce::ScopedLock lock(gameNoticeLock);

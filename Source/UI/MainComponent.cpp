@@ -1925,6 +1925,16 @@ void MainComponent::refreshEditorChrome()
   MainLayout(*this).refreshEditorChrome();
 }
 
+void MainComponent::applySynthesisEngineToUi(SynthesisEngineType engine)
+{
+  parameterPanel.setSynthesisEngine(engine);
+  enginePanel.setSynthesisEngine(engine);
+  toolbar.setEngineSummary(engine == SynthesisEngineType::Vocoder ? "Neural"
+                           : engine == SynthesisEngineType::Pitchcore ? "Pitchcore"
+                                                                      : "Classic");
+  pianoRoll.repaint();
+}
+
 void MainComponent::applyProjectSynthesisEngine()
 {
   auto *project = getProject();
@@ -1937,7 +1947,7 @@ void MainComponent::applyProjectSynthesisEngine()
       project->getSynthesisEngine(), preference);
   if (editorController)
     editorController->setSynthesisEngineType(engine);
-  parameterPanel.setSynthesisEngine(engine);
+  applySynthesisEngineToUi(engine);
 }
 
 void MainComponent::applyGlobalSynthesisEngine(SynthesisEngineType type)
@@ -1949,8 +1959,7 @@ void MainComponent::applyGlobalSynthesisEngine(SynthesisEngineType type)
   {
     LOG("engine: cambio global rechazado, el transporte esta sonando (D-288)");
     enginePanel.setBlockNotice("Para cambiar de motor, para la reproduccion.");
-    parameterPanel.setSynthesisEngine(currentEngine);
-    enginePanel.setSynthesisEngine(currentEngine);
+    applySynthesisEngineToUi(currentEngine);
     return;
   }
 
@@ -1970,12 +1979,7 @@ void MainComponent::applyGlobalSynthesisEngine(SynthesisEngineType type)
   // processor-owned ARA/background controllers observe the same global engine.
   rerenderEditedNotes();
   notifyProjectDataChanged();
-  parameterPanel.setSynthesisEngine(type);
-  enginePanel.setSynthesisEngine(type);
-  toolbar.setEngineSummary(type == SynthesisEngineType::Vocoder ? "Neural"
-                           : type == SynthesisEngineType::Pitchcore ? "Pitchcore"
-                                                                    : "Classic");
-  pianoRoll.repaint();
+  applySynthesisEngineToUi(type);
 }
 
 void MainComponent::undo()
@@ -2065,44 +2069,6 @@ void MainComponent::setToolGroupEnabled(bool enabled)
 
   if (commandManager)
     commandManager->commandStatusChanged();
-}
-
-void MainComponent::segmentIntoNotes()
-{
-  auto *project = getProject();
-  if (!project || !editorController)
-    return;
-
-  juce::Component::SafePointer<MainComponent> safeThis(this);
-  editorController->segmentIntoNotesAsync(
-      [safeThis](Project &projectRef)
-      {
-        if (safeThis == nullptr)
-          return;
-        safeThis->pianoRoll.setProject(&projectRef);
-        safeThis->pianoRollView.setProject(&projectRef);
-      },
-      [safeThis]()
-      {
-        if (safeThis == nullptr)
-          return;
-        safeThis->pianoRoll.invalidateBasePitchCache();
-        safeThis->pianoRoll.repaint();
-      });
-}
-
-void MainComponent::segmentIntoNotes(Project &targetProject)
-{
-  if (editorController)
-  {
-    editorController->segmentIntoNotes(targetProject, [this]()
-                                       {
-      pianoRoll.invalidateBasePitchCache();
-      pianoRoll.repaint(); },
-                                       [this](double progress)
-                                       { showAnalysisProgress(progress); });
-    hideAnalysisProgress();
-  }
 }
 
 void MainComponent::showAnalysisProgress(double progress)
