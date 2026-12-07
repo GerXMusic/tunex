@@ -352,6 +352,13 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
         // 0.4.17 (D-464): the F0 ends where the vowel ends; a consonant or a
         // sibilant does not draw the underlying base.
         const bool noisyFrame = PencilCoverage::frameNoisy(*project, note, i);
+        // 0.5.0 patch (D-469): outside the stroke a pencil note keeps its own
+        // curve, but only on frames the gesture could have painted. The rest
+        // of the vowel is drawn; a dies-out tail or a consonant still ends
+        // the line (D-465).
+        const bool pencilBaseCoverable =
+            pencilEdited && !pencilCovered &&
+            PencilCoverage::frameCoverable(*project, note, i);
         float finalMidi = 0.0f;
         if (params.midiCurveOverride &&
             i < static_cast<int>(params.midiCurveOverride->size()))
@@ -376,7 +383,7 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
         }
 
         if (isFrameVisible(voicedFrame, audibleFrame, finalMidi, pencilCovered,
-                           noisyFrame, pencilEdited))
+                           noisyFrame, pencilEdited, pencilBaseCoverable))
         {
           // D-462: sin filtro de saltos. Todo tramo audible y sonoro se une al
           // anterior; el unico corte es no tener voz o energia.

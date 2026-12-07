@@ -11,6 +11,7 @@
 // drawing opens the menu on release. One gesture = one undo + one render.
 
 #include "../Source/Domain/PitchCurveProcessor.h"
+#include "../Source/Domain/PencilCoverage.h"
 #include "../Source/Models/Project.h"
 #include "../Source/Models/ProjectSerializer.h"
 #include "../Source/UI/PianoRollComponent.h"
@@ -53,6 +54,52 @@ Project makeProject()
     project.addNote(makeNote(40, 90, 60.0f));
     project.addNote(makeNote(90, 140, 60.0f));
     project.addNote(makeNote(170, 210, 60.0f));
+    PitchCurveProcessor::rebuildBaseFromNotes(project);
+    return project;
+}
+
+// 0.4.16 (D-463) fixture: short notes whose edge frames the detector marks
+// unvoiced while the audio is still a vowel, plus one real consonant and one
+// silence inside the stroke. Shared with the partial-stroke case of D-469.
+Project makeAcousticStrokeProject()
+{
+    Project project;
+    auto &audio = project.getAudioData();
+    audio.sampleRate = SAMPLE_RATE;
+    audio.f0.assign(kFrames, midiToFreq(60.0f));
+    audio.basePitch.assign(kFrames, 60.0f);
+    audio.baseF0.assign(kFrames, midiToFreq(60.0f));
+    audio.deltaPitch.assign(kFrames, 0.0f);
+    audio.voicedMask.assign(kFrames, true);
+    audio.melSpectrogram.assign(kFrames,
+                                std::vector<float>(NUM_MELS, 0.0f));
+    audio.waveform.setSize(1, kFrames * HOP_SIZE);
+    auto *samples = audio.waveform.getWritePointer(0);
+    for (int i = 0; i < audio.waveform.getNumSamples(); ++i)
+        samples[i] = 0.1f * std::sin(
+            juce::MathConstants<float>::twoPi * 220.0f *
+            static_cast<float>(i) / static_cast<float>(SAMPLE_RATE));
+
+    const int starts[] = {40, 70, 100, 130};
+    const float midis[] = {60.0f, 62.0f, 61.0f, 63.0f};
+    for (int i = 0; i < 4; ++i)
+        project.addNote(makeNote(starts[i], starts[i] + 30, midis[i]));
+
+    // Detector dropouts at every note edge, plus one real consonant
+    // and one silence inside the stroke. The acoustic content decides
+    // which ones the pencil may cover.
+    for (int i = 0; i < 4; ++i)
+    {
+        audio.voicedMask[static_cast<size_t>(starts[i])] = false;
+        audio.voicedMask[static_cast<size_t>(starts[i] + 29)] = false;
+    }
+    audio.voicedMask[85] = false;  // consonant
+    audio.voicedMask[115] = false; // silence
+    for (int i = 85 * HOP_SIZE; i < 86 * HOP_SIZE; ++i)
+        samples[i] = (i % 2 == 0) ? 0.1f : -0.1f;
+    for (int i = 115 * HOP_SIZE; i < 116 * HOP_SIZE; ++i)
+        samples[i] = 0.0f;
+
     PitchCurveProcessor::rebuildBaseFromNotes(project);
     return project;
 }
@@ -748,51 +795,8 @@ int main()
         // last analysis frames are marked unvoiced by the detector, while the
         // audio under them is still a vowel. A continuous pencil line must
         // not return to the note centre at every edge.
-        auto makeStrokeProject = []
-        {
-            Project project;
-            auto &audio = project.getAudioData();
-            audio.sampleRate = SAMPLE_RATE;
-            audio.f0.assign(kFrames, midiToFreq(60.0f));
-            audio.basePitch.assign(kFrames, 60.0f);
-            audio.baseF0.assign(kFrames, midiToFreq(60.0f));
-            audio.deltaPitch.assign(kFrames, 0.0f);
-            audio.voicedMask.assign(kFrames, true);
-            audio.melSpectrogram.assign(kFrames,
-                                        std::vector<float>(NUM_MELS, 0.0f));
-            audio.waveform.setSize(1, kFrames * HOP_SIZE);
-            auto *samples = audio.waveform.getWritePointer(0);
-            for (int i = 0; i < audio.waveform.getNumSamples(); ++i)
-                samples[i] = 0.1f * std::sin(
-                    juce::MathConstants<float>::twoPi * 220.0f *
-                    static_cast<float>(i) / static_cast<float>(SAMPLE_RATE));
-
-            const int starts[] = {40, 70, 100, 130};
-            const float midis[] = {60.0f, 62.0f, 61.0f, 63.0f};
-            for (int i = 0; i < 4; ++i)
-                project.addNote(makeNote(starts[i], starts[i] + 30, midis[i]));
-
-            // Detector dropouts at every note edge, plus one real consonant
-            // and one silence inside the stroke. The acoustic content decides
-            // which ones the pencil may cover.
-            for (int i = 0; i < 4; ++i)
-            {
-                audio.voicedMask[static_cast<size_t>(starts[i])] = false;
-                audio.voicedMask[static_cast<size_t>(starts[i] + 29)] = false;
-            }
-            audio.voicedMask[85] = false;  // consonant
-            audio.voicedMask[115] = false; // silence
-            for (int i = 85 * HOP_SIZE; i < 86 * HOP_SIZE; ++i)
-                samples[i] = (i % 2 == 0) ? 0.1f : -0.1f;
-            for (int i = 115 * HOP_SIZE; i < 116 * HOP_SIZE; ++i)
-                samples[i] = 0.0f;
-
-            PitchCurveProcessor::rebuildBaseFromNotes(project);
-            return project;
-        };
-
         Fixture f;
-        f.project = makeStrokeProject();
+        f.project = makeAcousticStrokeProject();
         f.roll.setProject(&f.project);
         f.leftDown(40, 61.5f);
         f.leftDrag(160, 61.5f);
@@ -846,12 +850,49 @@ int main()
         CHECK(!PitchCurveRenderer::isFrameVisible(false, true, 61.5f));
         CHECK(PitchCurveRenderer::isFrameVisible(false, true, 61.5f, true));
         CHECK(!PitchCurveRenderer::isFrameVisible(false, false, 61.5f, true));
-        // 0.4.18: en una nota con lapiz, la trama audible no cubierta (la cola
-        // corta) no dibuja la base; la linea termina en la ultima cubierta.
+        // 0.4.18: en una nota con lapiz, la trama audible que el lapiz no
+        // cubrio y que tampoco es una vocal cubrible (la cola que muere) no
+        // dibuja la base; la linea termina en la ultima cubierta.
         CHECK(!PitchCurveRenderer::isFrameVisible(true, true, 64.7f, false,
                                                   false, true));
         CHECK(PitchCurveRenderer::isFrameVisible(true, true, 61.5f, true,
                                                  false, true));
+        // 0.5.0 patch (D-469): la vocal que el lapiz no cubrio sigue mostrando
+        // su curva; el trazo parcial no borra el resto de la nota.
+        CHECK(PitchCurveRenderer::isFrameVisible(true, true, 61.5f, false,
+                                                 false, true, true));
+        CHECK(!PitchCurveRenderer::isFrameVisible(true, true, 64.7f, false,
+                                                  false, true, false));
+    }
+
+    // ---- D-469: un trazo parcial conserva el resto de la nota ----
+    {
+        std::cout << "D-469 partial stroke keeps the rest\n";
+        Fixture f;
+        f.project = makeAcousticStrokeProject();
+        f.roll.setProject(&f.project);
+        // Paint only the middle of the first note, away from its edges.
+        f.leftDown(45, 61.5f);
+        f.leftDrag(65, 61.5f);
+        f.leftUp(65, 61.5f);
+        CHECK(f.note(0).hasPencilFrames());
+        CHECK(!f.project.getNotes()[1].hasPencilFrames());
+
+        // The painted part is the stroke; the unpainted vowel frames of the
+        // same note are still part of the visible curve (D-469) while the
+        // consonant and the silence keep ending it (D-465/D-464).
+        CHECK(PencilCoverage::frameCoverable(f.project, f.note(0), 42));
+        CHECK(PitchCurveRenderer::isFrameVisible(
+            true, true, targetAt(f.project, 42), false, false, true, true));
+        CHECK(PencilCoverage::frameCoverable(f.project, f.note(0), 68));
+        CHECK(PitchCurveRenderer::isFrameVisible(
+            true, true, targetAt(f.project, 68), false, false, true, true));
+        CHECK(!PencilCoverage::frameCoverable(f.project, f.note(1), 85));
+        CHECK(!PitchCurveRenderer::isFrameVisible(
+            true, true, targetAt(f.project, 85), false, false, true, false));
+        CHECK(!PencilCoverage::frameCoverable(f.project, f.note(2), 115));
+        CHECK(!PitchCurveRenderer::isFrameVisible(
+            true, true, targetAt(f.project, 115), false, false, true, false));
     }
 
     // ---- 0.4.16: the pencil centre is the visible one, not the render one ----

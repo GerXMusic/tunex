@@ -86,14 +86,25 @@ int main()
     CHECK(!PitchCurveRenderer::isFrameVisible(true, true, 60.0f, false, true));
     CHECK(!PitchCurveRenderer::isFrameVisible(true, true, 60.0f, true, true));
     CHECK(PitchCurveRenderer::isFrameVisible(true, true, 60.0f, false, false));
-    // D-465: en una nota con lapiz, solo se dibuja la trama cubierta. Una
-    // trama audible que el lapiz no cubrio no muestra la base.
+    // D-465: en una nota con lapiz, una trama audible que el lapiz no cubrio
+    // no muestra la base.
     CHECK(!PitchCurveRenderer::isFrameVisible(true, true, 60.0f, false, false,
                                               true));
     CHECK(PitchCurveRenderer::isFrameVisible(true, true, 60.0f, true, false,
                                              true));
     CHECK(!PitchCurveRenderer::isFrameVisible(true, true, 0.0f, true, false,
                                               true));
+    // D-469 (parche 0.5.0): dibujar una parte de la nota no borra el resto. La
+    // trama no cubierta que el lapiz PODRIA haber pintado (vocal real) sigue
+    // mostrando su curva; la cola que muere o la consonante siguen ocultas.
+    CHECK(PitchCurveRenderer::isFrameVisible(true, true, 60.0f, false, false,
+                                             true, true));
+    CHECK(!PitchCurveRenderer::isFrameVisible(true, true, 64.7f, false, false,
+                                              true, false));
+    CHECK(!PitchCurveRenderer::isFrameVisible(true, true, 60.0f, false, true,
+                                              true, true));
+    CHECK(!PitchCurveRenderer::isFrameVisible(true, false, 60.0f, false, false,
+                                              true, true));
   }
 
   // --- El renderizador no decide cortes por altura --------------------------
@@ -106,11 +117,14 @@ int main()
     CHECK(curveSource.find("shouldBreakForSourceJump") == std::string::npos);
     CHECK(curveSource.find("detectorMidiAt") == std::string::npos);
     // The only break left inside a note is the visibility gate. D-463 adds the
-    // explicit pencil coverage; D-464 adds the consonant/sibilant gate. The
-    // gate is still the only one.
+    // explicit pencil coverage; D-464 adds the consonant/sibilant gate; D-469
+    // keeps the unpainted vowel of a partially drawn note. The gate is still
+    // the only one.
     CHECK(curveSource.find("isFrameVisible(voicedFrame") != std::string::npos);
     CHECK(curveSource.find("noisyFrame") != std::string::npos);
     CHECK(curveSource.find("pencilEdited") != std::string::npos);
+    CHECK(curveSource.find("pencilBaseCoverable") != std::string::npos);
+    CHECK(curveSource.find("PencilCoverage::frameCoverable") != std::string::npos);
 
     const std::string curveHeader =
         readFile(std::string(PITCHNET_SOURCE_DIR) +

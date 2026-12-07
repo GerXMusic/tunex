@@ -76,16 +76,22 @@ public:
   // vowel instead of drawing the base through it; the pencil coverage does not
   // override that.
   //
-  // 0.4.18 (D-465): in a note edited with the pencil, the visible F0 is the
-  // pencil mask. An audible frame the gesture did not cover (a short tail, an
-  // onset below the coverage threshold) ends the line instead of drawing the
-  // underlying base and jumping back to the note centre.
+  // 0.4.18 (D-465): in a note edited with the pencil, an audible frame the
+  // gesture did not cover (a short tail, an onset below the coverage
+  // threshold) does not draw the underlying base.
+  //
+  // 0.5.0 patch (D-469): that rule is limited to frames the pencil could NOT
+  // paint. A partial stroke must keep the rest of the note: an uncovered frame
+  // that is a genuine vowel (the same acoustic rule the gesture uses) draws
+  // the underlying curve. A dies-out tail, a consonant or a silence stays
+  // hidden, so the D-465 base jump does not come back.
   static bool isFrameVisible(bool voiced, bool audible, float midi,
                              bool pencilCovered = false,
                              bool noisy = false,
-                             bool pencilEdited = false)
+                             bool pencilEdited = false,
+                             bool pencilBaseCoverable = false)
   {
-    if (pencilEdited && !pencilCovered)
+    if (pencilEdited && !pencilCovered && !pencilBaseCoverable)
       return false;
     return (voiced || pencilCovered) && audible && !noisy && midi > 0.0f;
   }
