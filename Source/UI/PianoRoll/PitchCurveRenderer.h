@@ -70,10 +70,16 @@ public:
   // edit. If it has audio energy, the curve is drawn even when the detector
   // left it unvoiced; otherwise a stroke across an onset would still be cut
   // in two on screen while its target is connected in the model.
+  //
+  // 0.4.17 (D-464): a consonant/sibilant has no sung pitch even when a
+  // false-positive voice mask says otherwise. The main curve ends at the last
+  // vowel instead of drawing the base through it; the pencil coverage does not
+  // override that.
   static bool isFrameVisible(bool voiced, bool audible, float midi,
-                             bool pencilCovered = false)
+                             bool pencilCovered = false,
+                             bool noisy = false)
   {
-    return (voiced || pencilCovered) && audible && midi > 0.0f;
+    return (voiced || pencilCovered) && audible && !noisy && midi > 0.0f;
   }
 
   void beginMacroPreview(const std::vector<Note*>& notes);

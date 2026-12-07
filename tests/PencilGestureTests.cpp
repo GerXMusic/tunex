@@ -833,6 +833,14 @@ int main()
         CHECK(std::abs(targetAt(f.project, 85) - 61.5f) > 0.2f);
         CHECK(std::abs(targetAt(f.project, 115) - 61.5f) > 0.2f);
 
+        // 0.4.17: la F0 termina en la ultima vocal; el borde del consonant o
+        // del silencio no rampa el objetivo hacia la base. El primer y el
+        // ultimo frame de vocal conservan el trazo completo.
+        CHECK(std::abs(targetAt(f.project, 84) - 61.5f) < 0.02f);
+        CHECK(std::abs(targetAt(f.project, 86) - 61.5f) < 0.02f);
+        CHECK(std::abs(targetAt(f.project, 114) - 61.5f) < 0.02f);
+        CHECK(std::abs(targetAt(f.project, 116) - 61.5f) < 0.02f);
+
         // A pencil-covered frame is drawn even when the detector left it out;
         // without coverage the old voice rule still cuts it.
         CHECK(!PitchCurveRenderer::isFrameVisible(false, true, 61.5f));
@@ -882,6 +890,32 @@ int main()
         f.leftUp(69, 61.5f);
         const int local = 69 - note.getStartFrame();
         CHECK(note.getPencilMask()[static_cast<size_t>(local)] == 0);
+    }
+
+    // ---- 0.4.17: el hueco real no rampa las vocales de los extremos ----
+    {
+        std::cout << "0.4.17 gap edges\n";
+        Fixture f;
+        auto &audio = f.project.getAudioData();
+        audio.waveform.setSize(1, kFrames * HOP_SIZE);
+        auto *samples = audio.waveform.getWritePointer(0);
+        for (int i = 0; i < audio.waveform.getNumSamples(); ++i)
+            samples[i] = 0.1f * std::sin(
+                juce::MathConstants<float>::twoPi * 220.0f *
+                static_cast<float>(i) / static_cast<float>(SAMPLE_RATE));
+        f.project.getNotes().clear();
+        f.project.addNote(makeNote(40, 70, 60.0f));
+        f.project.addNote(makeNote(80, 110, 62.0f));
+        PitchCurveProcessor::rebuildBaseFromNotes(f.project);
+        f.roll.setProject(&f.project);
+        f.leftDown(40, 61.5f);
+        f.leftDrag(110, 61.5f);
+        f.leftUp(110, 61.5f);
+
+        CHECK(f.project.getNoteAtFrame(75) == nullptr);
+        CHECK(std::abs(targetAt(f.project, 69) - 61.5f) < 0.02f);
+        CHECK(std::abs(targetAt(f.project, 80) - 61.5f) < 0.02f);
+        CHECK(std::abs(targetAt(f.project, 75) - 61.5f) > 0.2f);
     }
 
     std::cout << "PencilGestureTests: ok\n";

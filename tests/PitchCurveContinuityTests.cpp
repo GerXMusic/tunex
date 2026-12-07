@@ -82,6 +82,10 @@ int main()
     CHECK(PitchCurveRenderer::isFrameVisible(false, true, 60.0f, true));
     CHECK(!PitchCurveRenderer::isFrameVisible(false, false, 60.0f, true));
     CHECK(!PitchCurveRenderer::isFrameVisible(false, true, 0.0f, true));
+    // D-464: una consonante/sibilante no dibuja la base; la F0 termina.
+    CHECK(!PitchCurveRenderer::isFrameVisible(true, true, 60.0f, false, true));
+    CHECK(!PitchCurveRenderer::isFrameVisible(true, true, 60.0f, true, true));
+    CHECK(PitchCurveRenderer::isFrameVisible(true, true, 60.0f, false, false));
   }
 
   // --- El renderizador no decide cortes por altura --------------------------
@@ -94,10 +98,10 @@ int main()
     CHECK(curveSource.find("shouldBreakForSourceJump") == std::string::npos);
     CHECK(curveSource.find("detectorMidiAt") == std::string::npos);
     // The only break left inside a note is the visibility gate. D-463 adds the
-    // explicit pencil coverage; the gate is still the only one.
-    CHECK(curveSource.find(
-              "isFrameVisible(voicedFrame, audibleFrame, finalMidi, pencilCovered)") !=
-          std::string::npos);
+    // explicit pencil coverage; D-464 adds the consonant/sibilant gate. The
+    // gate is still the only one.
+    CHECK(curveSource.find("isFrameVisible(voicedFrame") != std::string::npos);
+    CHECK(curveSource.find("noisyFrame") != std::string::npos);
 
     const std::string curveHeader =
         readFile(std::string(PITCHNET_SOURCE_DIR) +

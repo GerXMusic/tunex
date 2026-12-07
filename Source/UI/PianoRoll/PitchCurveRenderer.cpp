@@ -2,6 +2,7 @@
 #include "PitchEditor.h"
 #include "States/SelectHandler.h"
 #include "../../Utils/Core/BasePitchCurve.h"
+#include "../../Domain/PencilCoverage.h"
 #include "../../Domain/PitchCurveProcessor.h"
 #include "../../Utils/Core/Constants.h"
 #include "../../Utils/UI/Theme.h"
@@ -347,6 +348,9 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
             pencilLocal >= 0 &&
             pencilLocal < static_cast<int>(note.getPencilMask().size()) &&
             note.getPencilMask()[static_cast<size_t>(pencilLocal)] != 0;
+        // 0.4.17 (D-464): the F0 ends where the vowel ends; a consonant or a
+        // sibilant does not draw the underlying base.
+        const bool noisyFrame = PencilCoverage::frameNoisy(*project, note, i);
         float finalMidi = 0.0f;
         if (params.midiCurveOverride &&
             i < static_cast<int>(params.midiCurveOverride->size()))
@@ -370,7 +374,8 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
           finalMidi = baseMidi + deltaMidi + globalOffset + macroOffset(note, i, true);
         }
 
-        if (isFrameVisible(voicedFrame, audibleFrame, finalMidi, pencilCovered))
+        if (isFrameVisible(voicedFrame, audibleFrame, finalMidi, pencilCovered,
+                           noisyFrame))
         {
           // D-462: sin filtro de saltos. Todo tramo audible y sonoro se une al
           // anterior; el unico corte es no tener voz o energia.

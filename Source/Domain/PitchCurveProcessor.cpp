@@ -1,4 +1,5 @@
 #include "PitchCurveProcessor.h"
+#include "PencilCoverage.h"
 #include "../Utils/Core/BasePitchCurve.h"
 #include "../Utils/Core/CurveResampler.h"
 #include "../Utils/Core/PitchToolOperations.h"
@@ -259,8 +260,37 @@ namespace
                                           kPencilEdgeRampFrames);
             // A covered run that continues into the adjacent note is interior
             // at that shared edge: no fade to the transition underneath.
-            const bool rampLeft = !(joinedLeft && runStart == 0);
-            const bool rampRight = !(joinedRight && runEnd == frames);
+            // 0.4.17 (D-464): a run that ends because the next frame is a
+            // consonant, a silence or a real gap does not return to the base.
+            // The F0 simply stops at the last vowel. The soft ramp is kept
+            // only when the neighbouring frame is another paintable vowel
+            // (the stroke's own edge, or the D-449 touching-strokes case).
+            auto adjacentFrameCoverable = [&](int globalFrame)
+            {
+                for (const auto& other : project.getNotes())
+                {
+                    if (!isPaintablePencilNote(other))
+                        continue;
+                    if (other.containsFrame(globalFrame))
+                        return PencilCoverage::frameCoverable(project, other,
+                                                              globalFrame);
+                }
+                return false;
+            };
+            const bool leftAdjacentCoverable =
+                runStart > 0
+                    ? adjacentFrameCoverable(startFrame + runStart - 1)
+                    : (!joinedLeft &&
+                       adjacentFrameCoverable(startFrame - 1));
+            const bool rightAdjacentCoverable =
+                runEnd < frames
+                    ? adjacentFrameCoverable(startFrame + runEnd)
+                    : (!joinedRight &&
+                       adjacentFrameCoverable(startFrame + frames));
+            const bool rampLeft =
+                !(joinedLeft && runStart == 0) && leftAdjacentCoverable;
+            const bool rampRight =
+                !(joinedRight && runEnd == frames) && rightAdjacentCoverable;
             for (int i = runStart; i < runEnd; ++i)
             {
                 const int fromLeft = i - runStart;

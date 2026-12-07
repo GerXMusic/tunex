@@ -368,13 +368,15 @@ int main()
             }
         }
 
-        // A real gap cuts the join: the covered end still ramps.
+        // 0.4.17 (D-464): a real gap ends the stroke at the last vowel. The
+        // edge keeps the full target instead of ramping back to the base; the
+        // renderer breaks the polyline at the gap.
         {
             Project gap = makeTwo(145, 100.0f);
             paintEdges(gap, 62.0f);
             PitchCurveProcessor::rebuildBaseFromNotes(gap);
             const int leftEdge = 139;
-            CHECK(targets(gap)[leftEdge] < 62.0f - 1.0e-3f);
+            CHECK(std::abs(targets(gap)[leftEdge] - 62.0f) < 1.0e-3f);
         }
 
         // A silent left end must not cancel the right join of the same note.
