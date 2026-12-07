@@ -263,6 +263,10 @@ def run_one(cell: str, env_value: str, repeat: int, args, out_dir: Path):
         raise RuntimeError(f"BridgePing is not true: {launch}")
     bridge_dir = Path(launch["Ini"]).parent / "mcp_bridge"
     pid = int(launch["Pid"])
+    # D-475: baseline private memory right after launch, before the scene. The
+    # delta isolates the analysis' retained memory (same-session starts make the
+    # absolute figure depend on the previous repeat).
+    memory_before_mb = reaper_memory_mb(pid)
 
     before = set(instance_files().keys())
     start = time.perf_counter()
@@ -291,7 +295,10 @@ def run_one(cell: str, env_value: str, repeat: int, args, out_dir: Path):
         "module_sha256": launch.get("ModuleSha256", ""),
         "count": int(data.get("project_notes") or 0),
         "first_note_s": first_note_s,
+        "memory_before_mb": memory_before_mb,
         "memory_mb": memory_mb,
+        "memory_delta_mb": (round(memory_mb - memory_before_mb, 1)
+                            if memory_mb and memory_before_mb else None),
         "notes": note_list,
         "boundaries": boundaries,
         "boundary_hash": hash_values(boundaries),
@@ -338,12 +345,16 @@ def main() -> int:
     counts = [r["count"] for r in report["runs"]]
     times = [r["first_note_s"] for r in report["runs"] if r["first_note_s"]]
     memories = [r["memory_mb"] for r in report["runs"] if r["memory_mb"]]
+    deltas = [r["memory_delta_mb"] for r in report["runs"]
+              if r["memory_delta_mb"] is not None]
     report["summary"] = {
         "counts": counts,
         "count_median": statistics.median(counts) if counts else None,
         "count_range": [min(counts), max(counts)] if counts else None,
         "first_note_median_s": round(statistics.median(times), 3) if times else None,
         "memory_median_mb": round(statistics.median(memories), 1) if memories else None,
+        "memory_delta_median_mb": round(statistics.median(deltas), 1) if deltas else None,
+        "memory_delta_range_mb": [min(deltas), max(deltas)] if deltas else None,
         "identical_count": len(set(counts)) == 1,
         "identical_notes": len({r["boundary_hash"]
                                 for r in report["runs"]}) == 1,
