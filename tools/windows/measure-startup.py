@@ -247,6 +247,13 @@ def main() -> int:
     if not bridge_dir.is_dir():
         print(f"no bridge at {bridge_dir}; start REAPER with start-reaper-test.ps1", file=sys.stderr)
         return 2
+    # This tool deletes every track of the open project. It must only run on
+    # the isolated profile created by start-reaper-test.ps1 (D-445), never on
+    # the user's REAPER.
+    resource_text = str(resource).lower()
+    if "\\temp\\" not in resource_text and "/temp/" not in resource_text:
+        print(f"refusing to touch a non-test profile: {resource}", file=sys.stderr)
+        return 2
 
     print(f"REAPER pid={pid} resource={resource}")
     print(f"media={media} tracks={args.tracks} repeats={args.repeats} reopen={args.reopen}")
