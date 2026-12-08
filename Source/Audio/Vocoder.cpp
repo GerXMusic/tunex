@@ -1206,7 +1206,10 @@ Ort::SessionOptions createCpuFallbackSessionOptions() {
   Ort::SessionOptions sessionOptions;
   sessionOptions.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
   sessionOptions.EnableMemPattern();
-  sessionOptions.EnableCpuMemArena();
+  // D-482: el arena de CPU retiene las activaciones del bloque mas grande que
+  // ha visto y no las devuelve (+266 MB al llegar un bloque mayor). Sin arena
+  // la salida es identica y la memoria queda acotada, como en FCPE (D-479).
+  sessionOptions.DisableCpuMemArena();
 
   const int numThreads =
       std::max(1u, std::thread::hardware_concurrency()) / 2;
@@ -1231,8 +1234,13 @@ Ort::SessionOptions Vocoder::createSessionOptions()
   // Enable memory pattern optimization
   sessionOptions.EnableMemPattern();
 
-  // Enable CPU memory arena
-  sessionOptions.EnableCpuMemArena();
+  // D-482: en CPU, sin arena (la salida es identica y la retencion deja de
+  // crecer con el mayor bloque visto, como en FCPE, D-479). En GPU se conserva
+  // el comportamiento anterior.
+  if (device == "CPU")
+    sessionOptions.DisableCpuMemArena();
+  else
+    sessionOptions.EnableCpuMemArena();
 
   // GPU-backed providers generally run best with minimal ORT CPU thread pools.
   if (device != "CPU")
