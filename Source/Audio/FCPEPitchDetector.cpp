@@ -22,7 +22,10 @@ Ort::SessionOptions createCpuFallbackSessionOptions()
 {
   Ort::SessionOptions sessionOptions;
   sessionOptions.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-  sessionOptions.EnableCpuMemArena();
+  // D-479: the CPU arena keeps ~1 GB of intermediates retained after the
+  // single whole-take FCPE inference. It only changes the allocation
+  // strategy, not the arithmetic, so the F0 is unchanged.
+  sessionOptions.DisableCpuMemArena();
 
   const int numThreads =
       std::max(1u, std::thread::hardware_concurrency()) / 2;
@@ -231,10 +234,14 @@ bool FCPEPitchDetector::loadModel(const juce::File &modelPath,
     Ort::SessionOptions sessionOptions;
     sessionOptions.SetGraphOptimizationLevel(
         GraphOptimizationLevel::ORT_ENABLE_ALL);
-    sessionOptions.EnableCpuMemArena();
 
     if (provider == GPUProvider::CPU)
     {
+      // D-479: FCPE runs the whole take in one inference and the CPU arena
+      // retains ~1 GB of intermediates after the Run. Disable it only for the
+      // FCPE CPU session: it changes the allocation strategy, not the
+      // arithmetic, so the F0 stays identical (measured in D-478).
+      sessionOptions.DisableCpuMemArena();
       const int numThreads =
           std::max(1u, std::thread::hardware_concurrency()) / 2;
       sessionOptions.SetIntraOpNumThreads(std::max(numThreads, 2));
@@ -242,6 +249,7 @@ bool FCPEPitchDetector::loadModel(const juce::File &modelPath,
     }
     else
     {
+      sessionOptions.EnableCpuMemArena();
       sessionOptions.SetIntraOpNumThreads(1);
       sessionOptions.SetInterOpNumThreads(1);
     }
