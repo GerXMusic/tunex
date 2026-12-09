@@ -488,7 +488,7 @@ void RenderUiController::showRenderStatus(ParameterPanel::RenderStatus status)
   const auto engine = owner.editorController ? owner.editorController->getSynthesisEngineType()
                                        : defaultSynthesisEngineType();
   owner.parameterPanel.setRenderStatus(status, engine);
-  const char *text = status == ParameterPanel::RenderStatus::Rendering ? "Rendering├â┬ó├óÔÇÜ┬¼├é┬ª"
+  const char *text = status == ParameterPanel::RenderStatus::Rendering ? "Rendering…"
                      : status == ParameterPanel::RenderStatus::Done    ? "Last render: "
                      : status == ParameterPanel::RenderStatus::Failed  ? "Render failed"
                                                                        : "";

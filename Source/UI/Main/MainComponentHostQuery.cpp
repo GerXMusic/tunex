@@ -6,6 +6,8 @@
 
 #include "../MainComponent.h"
 
+#include <utility>
+
 void MainComponent::setOnQueryHostPlaying(std::function<bool()> callback)
 {
   onQueryHostPlaying = std::move(callback);
