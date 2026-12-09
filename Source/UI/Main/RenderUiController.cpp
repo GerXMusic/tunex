@@ -36,10 +36,10 @@ void RenderUiController::resynthesizeIncremental()
   const auto indicatorRange = project->getDirtyFrameRange();
   const int indicatorStart = indicatorRange.first >= 0
                                  ? indicatorRange.first
-                                 : pipeline.render.passStartFrame;
+                                 : owner.renderState.passStartFrame;
   const int indicatorEnd = indicatorRange.second >= 0
                                ? indicatorRange.second
-                               : pipeline.render.passEndFrame;
+                               : owner.renderState.passEndFrame;
   owner.toolbar.showRenderProgress(
       TR("progress.synthesizing"),
       owner.pianoRoll.getRenderIndicatorEngine(indicatorStart, indicatorEnd));
