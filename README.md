@@ -100,13 +100,14 @@ La cadena real del proyecto es:
    HachiTune.
 3. **Kinu Tune** — fork de **Keinoaza**, **el derivado principal y la base
    directa de TuneX**. Se desarrolló del 2026-10-19 al 2026-10-22 (Kinu Tune
-   0.1.0 a 0.1.3) y conserva los códigos de plugin `Kein`/`TunX` (`TunD` para
-   desarrollo).
+   0.1.0 a 0.1.3). Usaba el código de fabricante `Kein` y los códigos de plugin
+   `Kntu` (release) / `Kntd` (desarrollo).
 4. **TuneX (GerX)** — desde 2026-11-22: identidad propia, compilación y
    validación en macOS por CI, empaquetado de modelos, migración de la carpeta
    de modelos y cambios de editor y motor. **D-272** renombró el producto de
-   **Kinu Tune** a **TuneX**; los proyectos guardados con el UID anterior no
-   migran solos.
+   **Kinu Tune** a **TuneX**, **cambió el código de plugin a `TunX` / `TunD`**
+   y conservó el fabricante `Kein`. Por eso el host ve un plugin distinto y los
+   proyectos guardados como Kinu Tune no migran solos: hay que insertar TuneX.
 
 TuneX **no es un fork directo de PitchNet**: es la continuación de **Kinu
 Tune**, que a su vez es un fork de PitchNet 0.7.2, que usa la fuente de

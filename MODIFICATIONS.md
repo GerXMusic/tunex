@@ -23,9 +23,12 @@ The full history of the changes is in the git log of this repository.
 
 ### Identity
 - Product name TuneX; vendor identity **GerX** since 2026-11-22 (earlier
-  builds used the vendor of the Keinoaza fork). Plugin codes `Kein` / `TunX`
-  (`TunD` for development builds) are unchanged, so existing sessions keep
-  finding the plug-in. Bundle id `com.gerx.tunex` (`com.gerx.tunex.dev` for
+  builds used the vendor of the Keinoaza fork). The 4-character manufacturer
+  code **`Kein`** is kept from Kinu Tune. **D-272 changed the plug-in code**
+  from Kinu Tune's `Kntu` (release) / `Kntd` (development) to **`TunX`**
+  (release) / **`TunD`** (development); hosts see a different plug-in ID, so
+  projects saved with Kinu Tune do not migrate automatically and TuneX has to
+  be inserted again. Bundle id `com.gerx.tunex` (`com.gerx.tunex.dev` for
   development builds).
 - Settings folder `~/Library/TuneX/` (macOS), logs `~/Library/Logs/TuneX/`, models
   `~/Library/Application Support/GerX/TuneX/models/`. Builds before the rename
