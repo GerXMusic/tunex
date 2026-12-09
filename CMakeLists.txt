@@ -597,6 +597,7 @@ file(GLOB PLUGIN_SOURCES
     "Source/Plugin/Ara/PitchNetPlaybackRenderer.cpp"
     "Source/Plugin/Ara/PitchNetPlaybackRenderer.h"
     "Source/Plugin/PluginEditor.cpp" "Source/Plugin/PluginEditor.h"
+    "Source/Plugin/HostTransportUiSync.cpp"
     "Source/Plugin/AraModeSetup.cpp"
     "Source/Plugin/AAX_VARABinding.cpp"
     "Source/Plugin/ARADocumentController.cpp" "Source/Plugin/ARADocumentController.h"
