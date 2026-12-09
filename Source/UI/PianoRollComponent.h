@@ -343,16 +343,13 @@ public:
 
   // Project
   void setProject(Project *proj);
-  // P1b fase 6: estado del barrido por primitivas, para no arrastrar la cola
-  // hasta el renderer. Se reenvia a los dos renderers de notas.
+  // P1b fase 6: estado del barrido, reenviado a los dos renderers de notas.
   // D-309: con el cajon Motor abierto el rango se expande a la primera y la
   // ultima nota del bloque visual afectado y el barrido enciende bordes.
   void setSweepState(bool active, int startFrame, int endFrame, int remaining);
 
-  // D-309: engine drawer view. Closed = the editor keeps its usual look and no
-  // render sweep is drawn (D-410 removed the white line; the render state lives
-  // in the top bar); open = every non-rest note gets its block's engine border
-  // and the sweep lights those borders instead of drawing a white line.
+  // D-309: engine drawer view. Open = every non-rest note gets its block's
+  // engine border and the sweep lights it; closed = no render sweep (D-410).
   void setEngineViewActive(bool active);
   bool isEngineViewActive() const { return engineViewActive; }
   void setGlobalSynthesisEngine(SynthesisEngineType engine);
@@ -363,9 +360,7 @@ public:
   /// Engine the renderer will use for the visual block that contains @p note,
   /// or nothing when the note is a rest / outside every phrase.
   std::optional<SynthesisEngineType> getNoteBlockEngine(const Note &note);
-  /// A1 (D-410): engine the top bar indicator shows for a render pass that
-  /// covers [startFrame, endFrame): majority of the visual blocks it touches,
-  /// a tie resolved by the document engine and no blocks resolved to Classic.
+  // A1 (D-410): motor del indicador del pase (mayoria; empate -> documento).
   SynthesisEngineType getRenderIndicatorEngine(int startFrame, int endFrame);
   /// Notes of the visual block(s) of the explicit selection; empty when
   /// nothing is selected (the block picker then stays disabled).
