@@ -96,8 +96,10 @@ void TimerController::tick()
   }
   // D-309: the border sweep is an animation, not a state change. The render
   // chain only repaints at its edges, so the left-to-right lighting needs the
-  // 60 Hz tick while the sweep is active.
-  if (owner.pianoRoll.isSweepActive())
+  // 60 Hz tick while the sweep is active. D-488: this animation only exists
+  // with the engine drawer open; closed, the pass has nothing moving to draw
+  // (the white line is gone), so repainting 60 Hz would burn paint for nothing.
+  if (owner.pianoRoll.isSweepActive() && owner.pianoRoll.isEngineViewActive())
     owner.pianoRoll.repaint();
   owner.rescueStalledRender();
   owner.catchUpStaleAudio();
