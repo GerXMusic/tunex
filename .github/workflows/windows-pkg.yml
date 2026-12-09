@@ -58,6 +58,8 @@ jobs:
           Copy-Item 'Resources/models' (Join-Path $rel 'models') -Recurse -Force
           Copy-Item 'LICENSE','THIRD_PARTY_NOTICES.txt','MODIFICATIONS.md' $rel -Force
           Copy-Item 'licenses' (Join-Path $rel 'licenses') -Recurse -Force
+          Copy-Item 'README.md','MANUAL.md' $rel -Force
+          Copy-Item 'packaging/windows/UNINSTALL-Windows.cmd' $rel -Force
           # guarda D-240: exactamente un .vst3 dentro del bundle y sin backups
           $dllDir = Join-Path $rel 'TuneX.vst3/Contents/x86_64-win'
           $files = @(Get-ChildItem $dllDir -Filter *.vst3 -File)
@@ -80,7 +82,14 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Path 'dist' -Force | Out-Null
-          Compress-Archive -Path 'dist/release/TuneX.vst3' -DestinationPath 'dist/TuneX.vst3.zip' -CompressionLevel Optimal
+          # The standalone VST3 zip also carries the README, the manual and the
+          # manual uninstaller, so a manual install has the same instructions.
+          $vstStage = 'dist/vst3-stage'
+          if (Test-Path $vstStage) { Remove-Item -Recurse -Force $vstStage }
+          New-Item -ItemType Directory -Path $vstStage -Force | Out-Null
+          Copy-Item 'dist/release/TuneX.vst3' $vstStage -Recurse -Force
+          Copy-Item 'README.md','MANUAL.md','packaging/windows/UNINSTALL-Windows.cmd' $vstStage -Force
+          Compress-Archive -Path (Join-Path $vstStage '*') -DestinationPath 'dist/TuneX.vst3.zip' -CompressionLevel Optimal
           $stage = 'dist/installer-stage'
           if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
           New-Item -ItemType Directory -Path $stage -Force | Out-Null
@@ -166,6 +175,23 @@ jobs:
         shell: pwsh
         run: ./tools/windows/check-installer.ps1 -Setup "$env:SETUP" -ExpectedSha "$env:VST3_SHA"
 
+      - name: Zip the Windows installer with README, manual and uninstaller
+        shell: pwsh
+        run: |-
+          $ErrorActionPreference = 'Stop'
+          $bundle = 'dist/TuneX-bundle-Windows-x64'
+          if (Test-Path $bundle) { Remove-Item -Recurse -Force $bundle }
+          New-Item -ItemType Directory -Path $bundle -Force | Out-Null
+          Copy-Item $env:SETUP (Join-Path $bundle (Split-Path -Leaf $env:SETUP)) -Force
+          Copy-Item 'README.md','MANUAL.md','packaging/windows/UNINSTALL-Windows.cmd' $bundle -Force
+          $hashes = Get-ChildItem $bundle -File | Get-FileHash -Algorithm SHA256
+          $lines = $hashes | ForEach-Object { "$($_.Hash)  $((Split-Path -Leaf $_.Path))" }
+          ($lines -join "`n") + "`n" | Set-Content -Path (Join-Path $bundle 'SHA256SUMS.txt') -Encoding ascii
+          $zip = "dist/TuneX-$env:VERSION-Windows-x64.zip"
+          Compress-Archive -Path (Join-Path $bundle '*') -DestinationPath $zip -CompressionLevel Optimal
+          "bundle SHA-256: $((Get-FileHash $zip -Algorithm SHA256).Hash)"
+          "bundle: {0:N1} MB" -f ((Get-Item $zip).Length / 1MB)
+
       - name: Upload the .exe
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -179,6 +205,14 @@ jobs:
         with:
           name: TuneX-vst3-Windows-x64
           path: dist/TuneX.vst3.zip
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload the Windows bundle (installer + docs + uninstaller)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: TuneX-Windows-x64-bundle
+          path: dist/TuneX-*-Windows-x64.zip
           retention-days: 7
           if-no-files-found: error
 

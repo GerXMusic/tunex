@@ -80,6 +80,9 @@ Source: "{#StageDir}\models\*"; DestDir: "{commonappdata}\GerX\TuneX\models"; Fl
 Source: "{#StageDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\MODIFICATIONS.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\MANUAL.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\UNINSTALL-Windows.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Redist}"; DestDir: "{tmp}"; DestName: "vc_redist.x64.exe"; Flags: deleteafterinstall
 

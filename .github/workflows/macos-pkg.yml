@@ -76,7 +76,9 @@ jobs:
           ditto "$VST3_PATH" "$rel/TuneX.vst3"
           ditto "$AU_PATH" "$rel/TuneX.component"
           ditto Resources/models "$rel/models"
-          cp LICENSE THIRD_PARTY_NOTICES.txt MODIFICATIONS.md "$rel/"
+          cp LICENSE THIRD_PARTY_NOTICES.txt MODIFICATIONS.md README.md MANUAL.md "$rel/"
+          cp packaging/macos/UNINSTALL-macOS.command "$rel/"
+          chmod +x "$rel/UNINSTALL-macOS.command"
           cp -R licenses "$rel/licenses"
           version=$(sed -n 's/^project(PitchNet VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
           if [ -z "$version" ]; then echo "no pude leer la version" >&2; exit 1; fi
@@ -183,6 +185,20 @@ jobs:
           echo "pluginval ${args[*]}"
           "$bin" "${args[@]}"
 
+      - name: Zip the macOS installer with README, manual and uninstaller
+        run: |
+          set -euo pipefail
+          bundle=dist/TuneX-bundle-macOS-arm64
+          rm -rf "$bundle"
+          mkdir -p "$bundle"
+          cp "$PKG" "$bundle/"
+          cp README.md MANUAL.md packaging/macos/UNINSTALL-macOS.command "$bundle/"
+          chmod +x "$bundle/UNINSTALL-macOS.command"
+          (cd "$bundle" && shasum -a 256 * > SHA256SUMS.txt)
+          (cd "$bundle" && zip -r -X "../TuneX-$VERSION-macOS-arm64.zip" .)
+          unzip -l "dist/TuneX-$VERSION-macOS-arm64.zip"
+          du -h "dist/TuneX-$VERSION-macOS-arm64.zip"
+
       # Solo despues de instalar y pasar pluginval. Este es el artefacto que
       # puede acabar en un release.
       - name: Upload the verified .pkg
@@ -190,6 +206,14 @@ jobs:
         with:
           name: TuneX-macOS-arm64-pkg
           path: dist/TuneX-*-macOS-arm64.pkg
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload the macOS bundle (installer + docs + uninstaller)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: TuneX-macOS-arm64-bundle
+          path: dist/TuneX-*-macOS-arm64.zip
           retention-days: 7
           if-no-files-found: error
 

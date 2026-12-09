@@ -31,7 +31,7 @@ version=$2
 out=$3
 here=$(cd "$(dirname "$0")" && pwd)
 
-docs=(LICENSE THIRD_PARTY_NOTICES.txt MODIFICATIONS.md licenses)
+docs=(LICENSE THIRD_PARTY_NOTICES.txt MODIFICATIONS.md README.md MANUAL.md UNINSTALL-macOS.command licenses)
 for item in "TuneX.vst3" "TuneX.component" models "${docs[@]}"; do
     [ -e "$src/$item" ] || { echo "missing: $src/$item" >&2; exit 1; }
 done
