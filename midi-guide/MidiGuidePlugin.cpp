@@ -1,4 +1,4 @@
-// TuneX MIDI Guide - Copyright (C) 2026 Keinoaza. AGPL-3.0.
+// TuneX MIDI Guide - Copyright (C) 2026 Germán Aguirre (GerX). AGPL-3.0.
 #include "../Source/Plugin/ReaperMidiGuideLink.h"
 #include "../Source/Models/MidiGuideJson.h"
 #include "PlaybackCapture.h"

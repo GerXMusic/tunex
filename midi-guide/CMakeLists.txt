@@ -1,6 +1,6 @@
 # TuneX MIDI Guide - AGPL-3.0
 cmake_minimum_required(VERSION 3.22)
-project(TuneXMidiGuide VERSION 0.1.0 LANGUAGES C CXX)
+project(TuneXMidiGuide VERSION 0.1.1 LANGUAGES C CXX)
 
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR CMAKE_GENERATOR_PLATFORM MATCHES "[Aa][Rr][Mm]")
     message(FATAL_ERROR "TuneX MIDI Guide C2 requires Windows x64")
@@ -13,7 +13,8 @@ endif()
 
 juce_add_plugin(TuneXMidiGuide
     PRODUCT_NAME "TuneX MIDI Guide"
-    COMPANY_NAME "Keinoaza"
+    COMPANY_NAME "GerX"
+    COMPANY_COPYRIGHT "Copyright 2026 Germán Aguirre (GerX)"
     BUNDLE_ID "com.keinoaza.tunexmidiguide"
     PLUGIN_MANUFACTURER_CODE TunD
     PLUGIN_CODE TxMg
