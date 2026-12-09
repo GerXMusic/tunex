@@ -104,13 +104,25 @@ int main()
               << " aviso=\"" << panel.getBlockNoticeText().toStdString() << "\"\n";
     CHECK(!panel.isEngineEditingEnabled());
     CHECK(panel.isBlockNoticeVisible());
-    CHECK(panel.getBlockNoticeText().containsIgnoreCase("reproducci"));
+    // D-489: el aviso de bloqueo es derivado del estado y traducido, no una
+    // cadena fija guardada como aviso.
+    CHECK(panel.getBlockNoticeText() == TR("engine.playback_locked"));
+    CHECK(TR("engine.playback_locked").isNotEmpty());
     CHECK(!anyDialogOnDesktop());
 
     panel.setEngineEditingEnabled(true);
     CHECK(panel.isEngineEditingEnabled());
     CHECK(panel.getBlockNoticeText() == notice); // vuelve el aviso D-258
     CHECK(!anyDialogOnDesktop());
+
+    // D-489: el texto de bloqueo NUNCA queda como aviso pendiente. Con el
+    // selector bloqueado no hay aviso D-258; al desbloquear queda vacio.
+    panel.setBlockNotice({});
+    panel.setEngineEditingEnabled(false);
+    CHECK(panel.getBlockNoticeText() == TR("engine.playback_locked"));
+    panel.setEngineEditingEnabled(true);
+    CHECK(panel.getBlockNoticeText().isEmpty());
+    CHECK(!panel.isBlockNoticeVisible());
 
     std::cout << "EnginePanelTests: en verde\n";
     return 0;

@@ -271,8 +271,22 @@ void HostSyncService::notifyTransportChange(const TransportState& state)
             juce::MessageManager::callAsync([cb, stateCopy, state_ptr]()
             {
                 state_ptr->transportPending.store(false, std::memory_order_release);
-                if (*cb)
-                    (*cb)(stateCopy);
+                if (!*cb)
+                    return;
+                // D-489: el aviso pendiente es una copia del primer cambio de la
+                // rafaga. Si el transporte volvio a cambiar mientras esperaba,
+                // entregar la copia dejaba a la UI con el ultimo estado perdido
+                // (medido: Play->Pausa rapidos y el rail seguia creyendo
+                // "sonando" con el host parado). Se lee el estado atomico actual
+                // en el momento de entregar; el ultimo estado siempre gana.
+                TransportState latest = stateCopy;
+                latest.isPlaying =
+                    state_ptr->isPlaying.load(std::memory_order_relaxed);
+                latest.isRecording =
+                    state_ptr->isRecording.load(std::memory_order_relaxed);
+                latest.isLooping =
+                    state_ptr->isLooping.load(std::memory_order_relaxed);
+                (*cb)(latest);
             });
         }
         else

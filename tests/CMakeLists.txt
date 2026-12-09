@@ -30,6 +30,8 @@ set(PITCHNET_TEST_SOURCES
     FormantShiftTests.cpp
     HarmonyIntervalTests.cpp
     HostSyncTempoTests.cpp
+    # D-489: el aviso de transporte pendiente converge al ultimo estado.
+    HostSyncTransportTests.cpp
     # D-310: el tempo map del host (quarters <-> segundos, compases).
     HostTempoMapTests.cpp
     # R3: la grilla y la regla siguen el mapa del host (compases reales).
@@ -703,4 +705,10 @@ if(ARA_AVAILABLE AND PITCHNET_ARA_DIAGNOSTICS)
                  COMMAND D152CharacterizationTests ${D152_GROUP})
     endforeach()
 endif()
+
+# D-489: regla pura del desbloqueo del selector de motor (UI + host + ventana).
+add_executable(EngineLockPolicyTests EngineLockPolicyTests.cpp)
+target_link_libraries(EngineLockPolicyTests PRIVATE pitchnet_core)
+target_compile_features(EngineLockPolicyTests PRIVATE cxx_std_17)
+add_test(NAME EngineLockPolicyTests COMMAND EngineLockPolicyTests)
 

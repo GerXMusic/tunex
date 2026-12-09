@@ -138,6 +138,10 @@ public:
   virtual void setOnStopDragAudition(std::function<void()> callback) = 0;
   virtual void setOnRequestHostPlayState(
       std::function<void(bool)> callback) = 0;
+  // D-489: consulta del transporte real del host (estado atomico del hilo de
+  // audio). La usa la red de seguridad del bloqueo de motores; sin callback,
+  // modo standalone, se asume que el host no suena.
+  virtual void setOnQueryHostPlaying(std::function<bool()> /*callback*/) {}
   virtual void setOnRequestHostStop(std::function<void()> callback) = 0;
   virtual void setOnRequestHostSeek(
       std::function<void(double)> callback) = 0;

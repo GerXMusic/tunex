@@ -310,6 +310,7 @@
   "engine.bypass": "Bypass (original)",
   "engine.bypass_hint": "Publica el original de la región sin procesar, con un crossfade de 5 ms en los bordes.",
   "engine.notice_title": "Aviso de motor",
+  "engine.playback_locked": "Para cambiar de motor, para la reproducción.",
   "panel.notes": "Nota",
   "panel.midi_guides": "Guías MIDI",
   "layers.instances": "Instancias",

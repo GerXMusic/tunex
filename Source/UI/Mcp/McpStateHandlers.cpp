@@ -495,6 +495,11 @@ void McpCommandController::handleUiState(MainComponent::McpCommandContext &ctx)
                         owner.enginePanel.isBlockNoticeVisible());
   response->setProperty("block_notice_text",
                         owner.enginePanel.getBlockNoticeText());
+  // D-489: estado del selector y autoridad del host, para medir el desbloqueo
+  // sin raton (misma regla que la UI).
+  response->setProperty("engine_editing_enabled",
+                        owner.enginePanel.isEngineEditingEnabled());
+  response->setProperty("host_playing", owner.queryHostPlaying());
   response->setProperty("render_phase",
                         RenderState::phaseName(owner.renderState.phase()));
   response->setProperty("ok", true);

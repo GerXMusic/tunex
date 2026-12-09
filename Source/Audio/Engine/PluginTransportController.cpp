@@ -153,6 +153,11 @@ bool PluginTransportController::isHostPlaying() const
     return hostSync.isHostPlaying();
 }
 
+bool PluginTransportController::isHostPlayingAtomic() const
+{
+    return hostSync.isHostPlayingAtomic();
+}
+
 double PluginTransportController::getPositionSeconds() const
 {
     // Return internal cursor if active, otherwise host position

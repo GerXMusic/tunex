@@ -69,6 +69,12 @@ public:
     bool isHostPlaying() const;
 
     /**
+     * D-489: the host transport state published atomically by the audio
+     * thread; safe to query from the message thread.
+     */
+    bool isHostPlayingAtomic() const;
+
+    /**
      * Get current playback position in seconds.
      */
     double getPositionSeconds() const;

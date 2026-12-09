@@ -302,6 +302,7 @@
   "engine.block_title": "블록 엔진",
   "engine.block_hint": "고급 모드 전용. 선택한 블록의 프로젝트 엔진을 재정의합니다.",
   "engine.device": "추론 장치",
+  "engine.playback_locked": "엔진을 변경하려면 재생을 중지하세요.",
   "panel.notes": "노트",
   "panel.midi_guides": "MIDI 가이드",
   "layers.instances": "인스턴스",

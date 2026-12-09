@@ -204,6 +204,7 @@ public:
       std::function<void(bool)> callback) override {
     onRequestHostPlayState = std::move(callback);
   }
+  void setOnQueryHostPlaying(std::function<bool()> callback) override;
   void setOnRequestHostStop(std::function<void()> callback) override {
     onRequestHostStop = std::move(callback);
   }
@@ -289,6 +290,7 @@ public:
   // Plugin mode - request host transport control (optional; only works if host
   // supports it)
   std::function<void(bool shouldPlay)> onRequestHostPlayState;
+  std::function<bool()> onQueryHostPlaying;
   std::function<void()> onRequestHostStop;
   std::function<void(double timeInSeconds)> onRequestHostSeek;
   std::function<void(double startSeconds, double endSeconds, bool enabled,
@@ -331,6 +333,7 @@ public:
                            bool enabled, bool hasRange) override;
   void notifyHostStopped() override; // Called when host stops playback
   void triggerResynthesis() override; // Triggered by DAW parameter automation
+  bool queryHostPlaying() const;
 
   // D-180: measurement only (see plan/m2/d180-criterio.md).
   void noteAraSelectionStarted() override;
@@ -445,6 +448,7 @@ private:
   DeferredRenderQueue deferredRenders;
   void pushSweepState();
   bool playAfterFlush = false;
+  double engineLockSilentSinceMs = 0.0;
   // D-227: an edit made while a render is in flight must not be swallowed by
   // that render's completion. markRenderDirty bumps the revision; the flush
   // records the value it requested and re-renders instead of clearing when it

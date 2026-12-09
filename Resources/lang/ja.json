@@ -353,6 +353,7 @@
   "engine.block_title": "ブロックエンジン",
   "engine.block_hint": "アドバンスのみ。選択ブロックでプロジェクトエンジンを上書きします。",
   "engine.device": "推論デバイス",
+  "engine.playback_locked": "エンジンを変更するには再生を停止してください。",
   "panel.notes": "ノート",
   "panel.midi_guides": "MIDIガイド",
   "layers.instances": "インスタンス",

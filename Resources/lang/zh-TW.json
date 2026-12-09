@@ -302,6 +302,7 @@
   "engine.block_title": "區塊引擎",
   "engine.block_hint": "僅進階模式。為所選區塊覆寫專案引擎。",
   "engine.device": "推論裝置",
+  "engine.playback_locked": "要變更引擎，請停止播放。",
   "panel.notes": "音符",
   "panel.midi_guides": "MIDI 參考",
   "layers.instances": "實例",

@@ -316,9 +316,9 @@ void HostTransportController::notifyHostStopped()
   if (!owner.isPluginMode())
     return;
 
-  if (owner.previewRegionActive)
-    return;
-
+  // D-489: el preview de nota no puede dejar el transporte clavado en
+  // "sonando". Se actualiza el estado aunque haya preview; updateHostPlaybackState
+  // no toca el cursor (el preview lo mueve su propio camino).
   owner.updateHostPlaybackState(false);
 }
 

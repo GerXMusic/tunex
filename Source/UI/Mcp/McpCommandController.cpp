@@ -589,7 +589,7 @@ void McpCommandController::handleNotesDebug(MainComponent::McpCommandContext &ct
   response->setProperty("sources", juce::var(sourcesArray));
   response->setProperty("notes", juce::var(notesArray));
   response->setProperty("outside", juce::var(outsideArray));
-  // N2: the document selection â€” total and the same total split the two
+  // N2: the document selection — total and the same total split the two
   // ways the index publishes it (per window and per source).
   auto selectionObject = new juce::DynamicObject();
   selectionObject->setProperty("has_index", index != nullptr);

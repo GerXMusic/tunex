@@ -23,6 +23,7 @@
 #include "../Source/Domain/NotePitch.h"
 #include "../Source/Utils/Core/OnnxRuntime.h"
 #include "../Source/Domain/PitchCurveProcessor.h"
+#include "../Source/Utils/Core/Localization.h"
 #include "TestAssert.h"
 
 #include <algorithm>
@@ -187,6 +188,17 @@ struct MainComponentTestAccess {
   // D-288
   int applyNoteEngineToIndices(const std::vector<int> &indices, NoteEngine engine) {
     return mc.applyNoteEngineToIndices(indices, engine);
+  }
+  // D-489: host authority and the derived lock notice.
+  juce::String engineNotice() const { return mc.enginePanel.getBlockNoticeText(); }
+  bool engineEditingEnabled() const {
+    return mc.enginePanel.isEngineEditingEnabled();
+  }
+  void setHostPlayingQuery(std::function<bool()> query) {
+    mc.onQueryHostPlaying = std::move(query);
+  }
+  void applyGlobalEngine(SynthesisEngineType engine) {
+    mc.applyGlobalSynthesisEngine(engine);
   }
 };
 
@@ -383,13 +395,65 @@ void testEngineChangeBlockedWhilePlaying() {
   std::printf("D-288 motor con Play: sin cambio %d (esperado 1)\n",
               blocked ? 1 : 0);
   CHECK(blocked);
+  // D-489: el aviso de bloqueo es derivado y no se guarda como aviso D-258.
+  CHECK(access.engineNotice() == TR("engine.playback_locked"));
 
   mc.updateHostPlaybackState(false);
+  // D-489: al soltar, el aviso de bloqueo desaparece; no quedo guardado.
+  CHECK(access.engineEditingEnabled());
+  CHECK(access.engineNotice().isEmpty());
   access.applyNoteEngineToIndices({0}, NoteEngine::Vocoder);
   const bool applied = notes[0].getEngine() == NoteEngine::Vocoder;
-  std::printf("D-288 motor parado: aplicado %d (esperado 1)\n",
-              applied ? 1 : 0);
+  std::printf("D-288 motor parado: aplicado %d (esperado 1) | aviso de "
+              "bloqueo %d\n",
+              applied ? 1 : 0,
+              access.engineNotice() == TR("engine.playback_locked") ? 1 : 0);
   CHECK(applied);
+  // El aviso que aparece despues es el D-267 del cambio, nunca el de bloqueo.
+  CHECK(access.engineNotice() != TR("engine.playback_locked"));
+}
+
+// D-489: el host manda aunque la UI crea que esta parado. Las puertas de motor
+// (nota por indices y cambio global) bloquean con isPlaying || hostPlaying; en
+// cuanto el host para, el mismo cambio se aplica.
+void testEngineChangeHonoursHostTransport() {
+  EditorController controller(false);
+  PitchUndoManager history(100);
+  MainComponent mc(false);
+  *controller.getProject() = makeProject(NoteEngine::Psola);
+  MainComponentTestAccess::wire(mc, controller, history);
+  MainComponentTestAccess access{mc};
+
+  auto &project = *controller.getProject();
+  auto &notes = project.getNotes();
+  CHECK(notes[0].getEngine() == NoteEngine::Psola);
+
+  access.setHostPlayingQuery([] { return true; });
+  access.applyNoteEngineToIndices({0}, NoteEngine::Vocoder);
+  CHECK(notes[0].getEngine() == NoteEngine::Psola);
+  access.applyGlobalEngine(SynthesisEngineType::Vocoder);
+  const bool globalBlocked =
+      !project.getSynthesisEngine().has_value() ||
+      *project.getSynthesisEngine() != SynthesisEngineType::Vocoder;
+  std::printf("D-489 host sonando, UI parada: nota bloqueada %d, global "
+              "bloqueado %d\n",
+              notes[0].getEngine() == NoteEngine::Psola ? 1 : 0,
+              globalBlocked ? 1 : 0);
+  CHECK(notes[0].getEngine() == NoteEngine::Psola);
+  CHECK(globalBlocked);
+
+  access.setHostPlayingQuery([] { return false; });
+  access.applyNoteEngineToIndices({0}, NoteEngine::Vocoder);
+  access.applyGlobalEngine(SynthesisEngineType::Vocoder);
+  const bool noteApplied = notes[0].getEngine() == NoteEngine::Vocoder;
+  const bool globalApplied = project.getSynthesisEngine().has_value() &&
+                             *project.getSynthesisEngine() ==
+                                 SynthesisEngineType::Vocoder;
+  std::printf("D-489 host parado: nota aplicada %d, global aplicado %d\n",
+              noteApplied ? 1 : 0, globalApplied ? 1 : 0);
+  CHECK(noteApplied);
+  CHECK(globalApplied);
+  access.setHostPlayingQuery(nullptr);
 }
 
 // D-289 (candidato): un cambio de motor GLOBAL tiene que re-renderizar TODOS los
@@ -1202,6 +1266,7 @@ int main() {
   juce::ScopedJuceInitialiser_GUI gui;
   testS4dCloseKeepsSecondEdit();
   testEngineChangeBlockedWhilePlaying();
+  testEngineChangeHonoursHostTransport();
   testEngineChangeRendersEveryBlock();
   testRenderPlanSurvivesEngineChangePlayAndNudge();
   testGlobalEngineFrozenInPlan();

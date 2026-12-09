@@ -383,7 +383,7 @@ void EnginePanel::applyNotice()
     const juce::String message =
         engineEditingEnabled
             ? pendingBlockNotice
-            : juce::String("Para cambiar de motor, para la reproducci�n.");
+            : TR("engine.playback_locked");
     blockNotice.setText(message, juce::dontSendNotification);
     blockNotice.setVisible(message.isNotEmpty());
     resized();

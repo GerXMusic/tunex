@@ -184,6 +184,16 @@ public:
     bool isHostPlaying() const { return currentState.transport.isPlaying; }
 
     /**
+     * D-489: the host transport state the audio thread publishes atomically.
+     * Safe to query from the message thread without reading currentState,
+     * which the audio thread writes. Used as the authority of the engine lock.
+     */
+    bool isHostPlayingAtomic() const
+    {
+        return atomicState->isPlaying.load(std::memory_order_relaxed);
+    }
+
+    /**
      * Get current playback position in seconds.
      */
     double getPositionSeconds() const { return currentState.position.timeInSeconds; }

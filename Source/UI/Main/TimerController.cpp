@@ -8,6 +8,7 @@
 
 #include "../MainComponent.h"
 #include "../CursorFollowPolicy.h"
+#include "../EngineLockPolicy.h"
 #include "../../Utils/Core/AppLogger.h"
 
 void TimerController::tick()
@@ -45,6 +46,33 @@ void TimerController::tick()
 
   owner.pollMcpControl();
   owner.serviceEditRender();
+
+  // D-489: red de seguridad del desbloqueo. Solo desbloquea, nunca bloquea: el
+  // bloqueo lo pone el callback del transporte. Se excluye mientras la cadena
+  // de Play/flush esta viva (un Play optimista no puede desbloquear) y exige
+  // 500 ms con UI y host parados, para que una notificacion perdida o una
+  // carrera de estado no dejen el selector clavado.
+  {
+    const bool hostPlaying = owner.queryHostPlaying();
+    if (owner.isPlaying || hostPlaying || owner.renderState.flushChainActive ||
+        owner.playAfterFlush)
+      owner.engineLockSilentSinceMs = 0.0;
+    else if (!owner.enginePanel.isEngineEditingEnabled())
+    {
+      const double nowMs = owner.nowMs();
+      if (owner.engineLockSilentSinceMs <= 0.0)
+        owner.engineLockSilentSinceMs = nowMs;
+      else if (pitchnet::shouldReleaseEngineLock(
+                   owner.isPlaying, hostPlaying,
+                   nowMs - owner.engineLockSilentSinceMs))
+      {
+        owner.enginePanel.setEngineEditingEnabled(true);
+        owner.engineLockSilentSinceMs = 0.0;
+      }
+    }
+    else
+      owner.engineLockSilentSinceMs = 0.0;
+  }
   // V6: la falta de modelos GAME se pinta en el rail, nunca en un dialogo. El
   // estado lo publica EditorController::segmentIntoNotes (posiblemente desde
   // un hilo de analisis); aqui solo se recoge y se pinta.

@@ -373,6 +373,7 @@
   "engine.bypass": "Bypass (original)",
   "engine.bypass_hint": "Publishes the region original unprocessed, with a 5 ms crossfade at the edges.",
   "engine.notice_title": "Engine notice",
+  "engine.playback_locked": "To change the engine, stop playback.",
   "panel.notes": "Note",
   "panel.midi_guides": "MIDI Guides",
   "layers.instances": "Instances",

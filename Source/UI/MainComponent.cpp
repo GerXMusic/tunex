@@ -1006,12 +1006,12 @@ void MainComponent::handleMcpSetNoteEngine(McpCommandContext &ctx)
     for (const auto &value : *indicesVar.getArray())
       indices.push_back(static_cast<int>(value));
   if (!engineValid || indices.empty())
-    response->setProperty("error", "Se requieren Ã­ndices de nota y un motor vÃ¡lido: Inherit, Vocoder, PSOLA o Pitchcore.");
-  else if (isPlaying)
+    response->setProperty("error", "Se requieren índices de nota y un motor válido: Inherit, Vocoder, PSOLA o Pitchcore.");
+  else if (isPlaying || queryHostPlaying())
   {
     // D-288: misma regla que la UI; el canal no puede discrepar de ella.
     response->setProperty("error",
-                          "Para cambiar de motor hay que parar la reproducciÃ³n (D-288).");
+                          "Para cambiar de motor hay que parar la reproducción (D-288).");
     response->setProperty("blocked_while_playing", true);
   }
   else
@@ -1022,7 +1022,7 @@ void MainComponent::handleMcpSetNoteEngine(McpCommandContext &ctx)
     {
       if (index < 0 || index >= static_cast<int>(notes.size()))
       {
-        response->setProperty("error", "Ãndice de nota fuera de rango; no se aplicÃ³ ningÃºn cambio.");
+        response->setProperty("error", "Índice de nota fuera de rango; no se aplicó ningún cambio.");
         break;
       }
       before.add(noteEngineToString(notes[static_cast<size_t>(index)].getEngine()));
@@ -1056,7 +1056,7 @@ void MainComponent::handleMcpSetNoteEngine(McpCommandContext &ctx)
       response->setProperty("engine", engineText);
       response->setProperty("ok", refused == 0);
       if (refused > 0)
-        response->setProperty("error", "D-129 rechazÃ³ notas sin silencio vÃ¡lido; ver refused y unchanged_indices.");
+        response->setProperty("error", "D-129 rechazó notas sin silencio válido; ver refused y unchanged_indices.");
     }
   }
 }
@@ -1169,11 +1169,11 @@ void MainComponent::handleMcpSetSynthesisEngine(McpCommandContext &ctx)
 
   if (!valid)
     response->setProperty("error", "engine debe ser PSOLA, Pitchcore o Vocoder.");
-  else if (isPlaying)
+  else if (isPlaying || queryHostPlaying())
   {
     // D-288: misma regla que la UI.
     response->setProperty("error",
-                          "Para cambiar de motor hay que parar la reproducciÃ³n (D-288).");
+                          "Para cambiar de motor hay que parar la reproducción (D-288).");
     response->setProperty("blocked_while_playing", true);
   }
   else
@@ -1524,7 +1524,7 @@ void MainComponent::serviceEditRender()
 // D-285: red por si un cierre se pierde igual. Si el estado dice que hay un
 // render en vuelo pero no hay ninguna peticion viva durante 3 s, se suelta la
 // cadena y se re-arma un intento (uno por revision). No es un parche del
-// sintoma â€”ese lo cierran los pestillos de finishBackendRenderâ€”, es lo que
+// sintoma —ese lo cierran los pestillos de finishBackendRender—, es lo que
 // impide que un cierre perdido vuelva a dejar el editor sin poder renderizar.
 void MainComponent::rescueStalledRender()
 {
@@ -1691,11 +1691,11 @@ int MainComponent::applyNoteEngineToIndices(const std::vector<int> &indices,
     return 0;
   // D-288: con el transporte sonando no se cambia el motor. Es la misma regla
   // que deshabilita el selector; aqui es la puerta de atras (menu, MCP).
-  if (isPlaying)
+  // D-288/D-489: la UI y el host mandan; el aviso de bloqueo lo deriva
+  // EnginePanel del estado, no se guarda aqui.
+  if (isPlaying || queryHostPlaying())
   {
     LOG("engine block: rechazado, el transporte esta sonando (D-288)");
-    enginePanel.setBlockNotice(
-        "Para cambiar de motor, para la reproducciï¿½n.");
     return 0;
   }
   auto &notes = project->getNotes();
@@ -1955,10 +1955,10 @@ void MainComponent::applyGlobalSynthesisEngine(SynthesisEngineType type)
   const auto currentEngine = settingsManager != nullptr
                                  ? settingsManager->getSynthesisEngineType()
                                  : defaultSynthesisEngineType();
-  if (isPlaying)
+  // D-288/D-489: la UI y el host mandan; el aviso de bloqueo es derivado.
+  if (isPlaying || queryHostPlaying())
   {
     LOG("engine: cambio global rechazado, el transporte esta sonando (D-288)");
-    enginePanel.setBlockNotice("Para cambiar de motor, para la reproduccion.");
     applySynthesisEngineToUi(currentEngine);
     return;
   }

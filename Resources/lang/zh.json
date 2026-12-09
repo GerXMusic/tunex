@@ -302,6 +302,7 @@
   "engine.block_title": "块引擎",
   "engine.block_hint": "仅高级模式。为所选块覆盖项目引擎。",
   "engine.device": "推理设备",
+  "engine.playback_locked": "要更改引擎，请停止播放。",
   "panel.notes": "音符",
   "panel.midi_guides": "MIDI 参考",
   "layers.instances": "实例",
