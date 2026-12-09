@@ -102,7 +102,7 @@ La cadena real del proyecto es:
    directa de TuneX**. Se desarrolló del 2026-10-19 al 2026-10-22 (Kinu Tune
    0.1.0 a 0.1.3). Usaba el código de fabricante `Kein` y los códigos de plugin
    `Kntu` (release) / `Kntd` (desarrollo).
-4. **TuneX (GerX)** — desde 2026-11-22: identidad propia, compilación y
+4. **TuneX (Germán Aguirre, alias GerX)** — desde 2026-11-22: identidad propia, compilación y
    validación en macOS por CI, empaquetado de modelos, migración de la carpeta
    de modelos y cambios de editor y motor. **D-272** renombró el producto de
    **Kinu Tune** a **TuneX**, **cambió el código de plugin a `TunX` / `TunD`**
@@ -114,7 +114,7 @@ Tune**, que a su vez es un fork de PitchNet 0.7.2, que usa la fuente de
 HachiTune.
 
 - Copyright (C) 2026 **Keinoaza** (Kinu Tune, 2026-10-19 a 2026-10-22)
-- Copyright (C) 2026 **GerX** (TuneX desde 2026-11-22)
+- Copyright (C) 2026 **Germán Aguirre (GerX)** (TuneX desde 2026-11-22)
 - Copyright (C) 2026 **Session Loops** y colaboradores (PitchNet)
 - Copyright de los colaboradores de **HachiTune**
 

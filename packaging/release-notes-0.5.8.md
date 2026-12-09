@@ -80,6 +80,7 @@ Manual completo: `MANUAL.md` dentro de cada ZIP.
 
 AGPL-3.0. Linaje: **HachiTune** (fuente) -> **PitchNet 0.7.2** (Session
 Loops) -> **Kinu Tune** (Keinoaza, 2026-10-19 a 2026-10-22, base directa de
-TuneX) -> **TuneX** (GerX, desde 2026-11-22; renombrada por D-272). Modelos
+TuneX) -> **TuneX** (Germán Aguirre, alias GerX, desde 2026-11-22; renombrada
+por D-272). Modelos
 GAME y PC-NSF-HiFiGAN: CC BY-NC-SA 4.0 (OpenVPI). Ver `LICENSE`,
 `THIRD_PARTY_NOTICES.txt` y `licenses/`.

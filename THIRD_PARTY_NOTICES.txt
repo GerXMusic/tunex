@@ -1,6 +1,6 @@
 TuneX 0.5.8
 Copyright (C) 2026 Keinoaza (Kinu Tune, 2026-10-19 to 2026-10-22)
-Copyright (C) 2026 GerX (modifications since 2026-11-22)
+Copyright (C) 2026 Germán Aguirre (GerX) (modifications since 2026-11-22)
 
 TuneX is the continuation of Kinu Tune, a modified version of PitchNet 0.7.2
 (Copyright (c) 2026 Session Loops and contributors), which is itself a modified

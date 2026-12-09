@@ -10,7 +10,7 @@ is the notice of modification required by section 5(a) of the GNU Affero
 General Public License, version 3.
 
 - Modified by: Keinoaza (2026-10-19 to 2026-10-22, **Kinu Tune** 0.1.0 - 0.1.3)
-  and GerX (from 2026-11-22, **TuneX**: own vendor identity, macOS CI build and
+  and Germán Aguirre (alias **GerX**; from 2026-11-22, **TuneX**: own vendor identity, macOS CI build and
   validation, model packaging, model-folder migration, editor and engine
   changes)
 - Date of modification: 2026-10-19 (first release, Kinu Tune 0.1.0); continued through 2026-10-22 (Kinu Tune 0.1.3) and from 2026-11-22 onwards (TuneX)
@@ -22,8 +22,9 @@ The full history of the changes is in the git log of this repository.
 ## Summary of changes
 
 ### Identity
-- Product name TuneX; vendor identity **GerX** since 2026-11-22 (earlier
-  builds used the vendor of the Keinoaza fork). The 4-character manufacturer
+- Product name TuneX; vendor identity **GerX** (the alias of **Germán
+  Aguirre**) since 2026-11-22 (earlier builds used the vendor of the Keinoaza
+  fork). The 4-character manufacturer
   code **`Kein`** is kept from Kinu Tune. **D-272 changed the plug-in code**
   from Kinu Tune's `Kntu` (release) / `Kntd` (development) to **`TunX`**
   (release) / **`TunD`** (development); hosts see a different plug-in ID, so

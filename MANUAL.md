@@ -212,7 +212,7 @@ TuneX es software libre **AGPL-3.0**, gratis, sin garantía. Su linaje es:
 3. **Kinu Tune** (Keinoaza, 2026-10-19 a 2026-10-22): fork de PitchNet y
    **base directa de TuneX**; versiones 0.1.0 a 0.1.3. Códigos: fabricante
    `Kein`, plugin `Kntu` (release) / `Kntd` (desarrollo).
-4. **TuneX** (GerX, desde 2026-11-22): continuación de Kinu Tune. **D-272** la
+4. **TuneX** (Germán Aguirre, alias GerX, desde 2026-11-22): continuación de Kinu Tune. **D-272** la
    renombró y cambió el código de plugin a `TunX` / `TunD`; conserva el
    fabricante `Kein`. Los proyectos de Kinu Tune no migran solos.
 
