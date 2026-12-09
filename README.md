@@ -90,13 +90,30 @@ y `~/Library/Application Support/GerX/TuneX` (ver el manual).
 - **Los pesos del vocoder van aparte en el código**, con su licencia y NOTICE.
   Los instaladores ya los incluyen.
 
-## Créditos y licencia
+## Origen, linaje y licencia
 
-TuneX es un fork de **PitchNet 0.7.2** (Session Loops), que deriva de
-**HachiTune** (KCKT0112 y colaboradores).
+La cadena real del proyecto es:
 
-- Copyright (C) 2026 **GerX** (cambios propios)
-- Copyright (C) 2026 **Keinoaza** (fork anterior)
+1. **HachiTune** — proyecto original de KCKT0112 y colaboradores; es la fuente
+   de la que parte todo.
+2. **PitchNet 0.7.2** — Session Loops, commit `8787321`; derivado modificado de
+   HachiTune.
+3. **Kinu Tune** — fork de **Keinoaza**, **el derivado principal y la base
+   directa de TuneX**. Se desarrolló del 2026-10-19 al 2026-10-22 (Kinu Tune
+   0.1.0 a 0.1.3) y conserva los códigos de plugin `Kein`/`TunX` (`TunD` para
+   desarrollo).
+4. **TuneX (GerX)** — desde 2026-11-22: identidad propia, compilación y
+   validación en macOS por CI, empaquetado de modelos, migración de la carpeta
+   de modelos y cambios de editor y motor. **D-272** renombró el producto de
+   **Kinu Tune** a **TuneX**; los proyectos guardados con el UID anterior no
+   migran solos.
+
+TuneX **no es un fork directo de PitchNet**: es la continuación de **Kinu
+Tune**, que a su vez es un fork de PitchNet 0.7.2, que usa la fuente de
+HachiTune.
+
+- Copyright (C) 2026 **Keinoaza** (Kinu Tune, 2026-10-19 a 2026-10-22)
+- Copyright (C) 2026 **GerX** (TuneX desde 2026-11-22)
 - Copyright (C) 2026 **Session Loops** y colaboradores (PitchNet)
 - Copyright de los colaboradores de **HachiTune**
 

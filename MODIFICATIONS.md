@@ -1,15 +1,19 @@
 # Modifications
 
-TuneX is a modified version of [PitchNet](https://github.com/SessionLoops/PitchNet)
-0.7.2 by Session Loops, which is itself a modified derivative of
-[HachiTune](https://github.com/KCKT0112/HachiTune). This file is the notice of
-modification required by section 5(a) of the GNU Affero General Public License,
-version 3.
+TuneX is the continuation of **Kinu Tune**, a modified version of
+[PitchNet](https://github.com/SessionLoops/PitchNet) 0.7.2 by Session Loops,
+which is itself a modified derivative of
+[HachiTune](https://github.com/KCKT0112/HachiTune). **Kinu Tune** (Keinoaza,
+2026-10-19 to 2026-10-22, versions 0.1.0 - 0.1.3) is the main derivative and
+the direct base of TuneX; TuneX was renamed from Kinu Tune in D-272. This file
+is the notice of modification required by section 5(a) of the GNU Affero
+General Public License, version 3.
 
-- Modified by: Keinoaza (2026-10-19 to 2026-10-22, TuneX 0.1.0 - 0.1.3) and
-  GerX (from 2026-11-22: own vendor identity, macOS CI build and validation,
-  model packaging, model-folder migration, editor and engine changes)
-- Date of modification: 2026-10-19 (first release, TuneX 0.1.0); continued through 2026-10-22 (TuneX 0.1.3) and from 2026-11-22 onwards
+- Modified by: Keinoaza (2026-10-19 to 2026-10-22, **Kinu Tune** 0.1.0 - 0.1.3)
+  and GerX (from 2026-11-22, **TuneX**: own vendor identity, macOS CI build and
+  validation, model packaging, model-folder migration, editor and engine
+  changes)
+- Date of modification: 2026-10-19 (first release, Kinu Tune 0.1.0); continued through 2026-10-22 (Kinu Tune 0.1.3) and from 2026-11-22 onwards (TuneX)
 - Based on: SessionLoops/PitchNet commit `8787321` ("Disable file logging in release builds")
 - License of the modified work: GNU Affero General Public License, version 3 (see [LICENSE](LICENSE))
 
