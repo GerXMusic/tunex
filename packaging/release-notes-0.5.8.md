@@ -25,7 +25,8 @@ para Windows y macOS.
   + desinstalador). También `TuneX-0.5.8-Windows-x64-Setup.exe` suelto.
 - **macOS arm64:** `TuneX-0.5.8-macOS-arm64.zip` (paquete + README + manual +
   desinstalador). También `TuneX-0.5.8-macOS-arm64.pkg` suelto.
-- **Solo el plugin (Windows):** `TuneX.vst3.zip`; **no** lleva modelos.
+- **Solo el plugin (Windows):** `TuneX-0.5.8-Windows-x64-VST3.zip`; **no**
+  lleva modelos.
 - **Modelos (Windows):** `TuneX-0.5.8-Windows-x64-models.zip`.
 - `SHA256SUMS.txt` con todos los archivos.
 

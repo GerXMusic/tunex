@@ -103,6 +103,7 @@ jobs:
           "VST3_SHA=$sha" | Out-File -FilePath $env:GITHUB_ENV -Append
           Write-Host "VST3 from the zip: $dll"
           Write-Host "VST3 SHA-256: $sha"
+          Copy-Item 'dist/TuneX.vst3.zip' "dist/TuneX-$env:VERSION-Windows-x64-VST3.zip" -Force
           "zip: {0:N1} MB" -f ((Get-Item 'dist/TuneX.vst3.zip').Length / 1MB)
 
       # Optional fourth artifact (D-301): the standalone VST3 zip does not carry
@@ -204,7 +205,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: TuneX-vst3-Windows-x64
-          path: dist/TuneX.vst3.zip
+          path: dist/TuneX-*-Windows-x64-VST3.zip
           retention-days: 7
           if-no-files-found: error
 
