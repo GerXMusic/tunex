@@ -161,7 +161,7 @@ private:
   const float *cachedSourcePointer = nullptr;
   int cachedSourceSamples = 0;
   float waveformVisualGain = 1.0f;
-  float globalWaveformScale(const Project &project);
+  float globalWaveformScale(const Project &project, bool useOriginal);
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(NoteRenderer)
 };

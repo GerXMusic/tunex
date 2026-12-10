@@ -95,6 +95,11 @@ private:
   ToggleButton overviewToggleButton;
   bool trackViewModeAvailable = false;
   bool overviewVisible = false;
+  // 0.5.12 (D-503): el slider vertical manda mientras se arrastra; el piano
+  // roll manda en cambios programáticos. Nunca se reescribe el slider durante
+  // el arrastre (el recorte del piano roll hacía saltar el pulgar).
+  bool zoomYDragging = false;
+  bool applyingZoomFromSlider = false;
   bool pitchCenterSnapToScale = false;
 
   FloatingZoomSliderLookAndFeel floatingZoomSliderLookAndFeel;

@@ -73,13 +73,20 @@ struct SibilantLine
 };
 } // namespace
 
-float NoteRenderer::globalWaveformScale(const Project &project)
+float NoteRenderer::globalWaveformScale(const Project &project,
+                                        bool useOriginal)
 {
   const auto &audio = project.getAudioData();
-  const float *samples = audio.waveform.getNumSamples() > 0
-                             ? audio.waveform.getReadPointer(0)
+  // 0.5.12 (D-503): la vista de bypass dibuja la fuente; su escala tiene que
+  // salir de la fuente, no del render corregido.
+  const auto &visualAudio =
+      useOriginal && audio.originalWaveform.getNumSamples() > 0
+          ? audio.originalWaveform
+          : audio.waveform;
+  const float *samples = visualAudio.getNumSamples() > 0
+                             ? visualAudio.getReadPointer(0)
                              : nullptr;
-  const int count = samples != nullptr ? audio.waveform.getNumSamples() : 0;
+  const int count = samples != nullptr ? visualAudio.getNumSamples() : 0;
   if (samples != cachedSourcePointer || count != cachedSourceSamples)
   {
     cachedSourcePointer = samples;
@@ -194,7 +201,8 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
   const auto &audioData = project->getAudioData();
   // D-453: one global scale + the note's own volume. The waveform keeps the
   // Melodyne-like envelope, but it is never normalised per note.
-  const float visualWaveformScale = globalWaveformScale(*project);
+  const float visualWaveformScale =
+      globalWaveformScale(*project, originalPitchView);
   const auto noteVolumeGain = [](const Note &note)
   {
     return std::pow(10.0f, note.getVolumeDb() / 20.0f);
@@ -251,12 +259,19 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
     }
     return std::pair {leftLimit, rightLimit};
   };
+  // 0.5.12 (D-503): en la vista de bypass la silueta de onda se dibuja en
+  // posición de fuente. Si se toma del render corregido, la nota gris sigue
+  // mostrando la melodía corregida; la fuente es `originalWaveform`.
+  const auto &visualAudio =
+      originalPitchView && audioData.originalWaveform.getNumSamples() > 0
+          ? audioData.originalWaveform
+          : audioData.waveform;
   const float *globalSamples =
-      (drawBodies || drawHoverShadow) && audioData.waveform.getNumSamples() > 0
-          ? audioData.waveform.getReadPointer(0)
+      (drawBodies || drawHoverShadow) && visualAudio.getNumSamples() > 0
+          ? visualAudio.getReadPointer(0)
           : nullptr;
   int globalTotalSamples =
-      (drawBodies || drawHoverShadow) ? audioData.waveform.getNumSamples() : 0;
+      (drawBodies || drawHoverShadow) ? visualAudio.getNumSamples() : 0;
 
   auto getHighlightedShadowBounds = [&](const Note &note, float x, float y,
                                         float renderedWidth, float noteWidth,

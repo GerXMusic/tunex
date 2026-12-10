@@ -8,6 +8,7 @@
 
 #include "../Source/Models/Project.h"
 #include "../Source/UI/MainComponent.h"
+#include "../Source/UI/PianoRoll/ZoomSyncPolicy.h"
 #include "../Source/UI/PianoRollComponent.h"
 #include "../Source/UI/PianoRollWorkspaceView.h"
 #include "TestAssert.h"
@@ -55,6 +56,13 @@ int main() {
     CHECK(std::abs(view.getZoomYSliderValue() - last) < 0.01f);
   }
   CHECK(std::abs(last - 16.0f) < 0.01f);
+
+  // 0.5.12 (D-503): mientras se arrastra el slider, el piano roll no le
+  // devuelve el valor (el pulgar manda); fuera del arrastre, sí.
+  CHECK(!shouldWriteSliderFromPianoRoll(true, false));
+  CHECK(!shouldWriteSliderFromPianoRoll(true, true));
+  CHECK(!shouldWriteSliderFromPianoRoll(false, true));
+  CHECK(shouldWriteSliderFromPianoRoll(false, false));
 
   // 0.5.11 (D-502): al reabrir el editor, la vista guardada manda sobre el
   // auto-encuadre de primera apertura (zoom vertical conservado).

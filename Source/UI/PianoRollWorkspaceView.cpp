@@ -1,4 +1,5 @@
 #include "PianoRollWorkspaceView.h"
+#include "PianoRoll/ZoomSyncPolicy.h"
 #include "../Utils/UI/Theme.h"
 #include "../Utils/Core/Constants.h"
 #include "../Utils/Core/Localization.h"
@@ -158,17 +159,28 @@ PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
   zoomYSlider.setRange(MIN_PIXELS_PER_SEMITONE, MAX_PIXELS_PER_SEMITONE, 0.01);
   zoomYSlider.setValue(pianoRoll.getPixelsPerSemitone(),
                        juce::dontSendNotification);
+  zoomYSlider.onDragStart = [this]() { zoomYDragging = true; };
+  zoomYSlider.onDragEnd = [this]() { zoomYDragging = false; };
   zoomYSlider.onValueChange = [this]()
   {
+    // Orden (D-503): mientras el usuario arrastra, el slider es la fuente y
+    // el piano roll sólo aplica (con su recorte). No se le devuelve el valor
+    // recortado al slider en mitad del gesto.
+    applyingZoomFromSlider = true;
     pianoRoll.setPixelsPerSemitone(static_cast<float>(zoomYSlider.getValue()),
                                    static_cast<float>(pianoRoll.getVisibleContentHeight()) *
                                        0.5f,
                                    "slider");
+    applyingZoomFromSlider = false;
   };
-  // 0.5.9 (D-499): cualquier escritura del piano roll se refleja en el slider
-  // al instante (sin esperar al timer). El timer sigue como red de seguridad.
+  // 0.5.9 (D-499): cualquier escritura programática del piano roll (fit, MCP,
+  // restauración) se refleja en el slider al instante, salvo durante un
+  // arrastre, donde manda el slider.
   pianoRoll.onPitchZoomChanged = [this](float pps)
   {
+    if (!shouldWriteSliderFromPianoRoll(zoomYDragging,
+                                        applyingZoomFromSlider))
+      return;
     if (std::abs(zoomYSlider.getValue() - pps) > 0.01)
       zoomYSlider.setValue(pps, juce::dontSendNotification);
   };
@@ -749,7 +761,9 @@ void PianoRollWorkspaceView::timerCallback()
     zoomXSlider.setValue(pps, juce::dontSendNotification);
 
   const float ppsY = pianoRoll.getPixelsPerSemitone();
-  if (std::abs(zoomYSlider.getValue() - ppsY) > 0.05)
+  if (shouldWriteSliderFromPianoRoll(zoomYDragging,
+                                     applyingZoomFromSlider) &&
+      std::abs(zoomYSlider.getValue() - ppsY) > 0.05)
     zoomYSlider.setValue(ppsY, juce::dontSendNotification);
 
   // Relative to the timeline start, like the thumbnail's view state.
