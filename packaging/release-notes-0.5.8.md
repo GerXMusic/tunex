@@ -51,6 +51,13 @@ Manual completo: `MANUAL.md` dentro de cada ZIP.
 - **macOS:** `UNINSTALL-macOS.command` del ZIP, o borra el VST3, el AU y
   `~/Library/Application Support/GerX/TuneX`.
 
+## Compañero TuneX MIDI Guide 0.1.1
+
+El compañero **TuneX MIDI Guide** pasa a mostrarse como **`TuneX MIDI Guide
+(GerX)`** (antes Keinoaza), con copyright de Germán Aguirre (GerX). Es un VST3
+independiente para Windows x64; no cambia el plugin principal. El bundle id
+técnico se conserva para no romper proyectos que ya lo tengan insertado.
+
 ## Requisitos y avisos
 
 - Windows 10/11 x64; macOS 13+ en Apple silicon (arm64).
