@@ -32,6 +32,7 @@ REQUIRE="TuneX,TuneXMidiGuide"
 KEEP_OPEN=0
 TIMEOUT=180
 REAPER_APP="${REAPER_APP:-/Applications/REAPER.app}"
+ALLOW_EVAL=0
 
 usage() { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; }
 
@@ -45,6 +46,7 @@ while [[ $# -gt 0 ]]; do
         --expect-guide-sha) EXPECT_GUIDE_SHA="$2"; shift 2 ;;
         --require) REQUIRE="$2"; shift 2 ;;
         --keep-open) KEEP_OPEN=1; shift ;;
+        --allow-evaluation) ALLOW_EVAL=1; shift ;;
         --timeout) TIMEOUT="$2"; shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "opcion desconocida: $1" >&2; exit 2 ;;
@@ -61,8 +63,15 @@ REAPER_BIN="$REAPER_APP/Contents/MacOS/REAPER"
 [[ -x "$REAPER_BIN" ]] || { echo "No encuentro REAPER en $REAPER_BIN" >&2; exit 2; }
 
 SOURCE_RES="$HOME/Library/Application Support/REAPER"
-[[ -f "$SOURCE_RES/reaper-license.rk" ]] || {
-    echo "No hay licencia en '$SOURCE_RES': el perfil abriria REAPER en evaluacion." >&2; exit 2; }
+if [[ ! -f "$SOURCE_RES/reaper-license.rk" ]]; then
+    if [[ "$ALLOW_EVAL" -eq 1 ]]; then
+        echo "Aviso: sin licencia en '$SOURCE_RES'; REAPER abrira en evaluacion." >&2
+    else
+        echo "No hay licencia en '$SOURCE_RES': el perfil abriria REAPER en evaluacion." >&2
+        echo "Usa un REAPER registrado o pasa --allow-evaluation para una prueba funcional." >&2
+        exit 2
+    fi
+fi
 [[ -f "$SOURCE_RES/reaper.ini" ]] || {
     echo "No hay reaper.ini del usuario en '$SOURCE_RES'." >&2; exit 2; }
 
@@ -174,6 +183,7 @@ grep -vE '^[[:space:]]*csurf_[0-9]+[[:space:]]*=' "$INI" > "$INI.tmp" && mv "$IN
 BRIDGE_DIR="$PROFILE/mcp_bridge"
 mkdir -p "$BRIDGE_DIR" "$PROFILE/Scripts"
 BRIDGE_SRC="$SOURCE_RES/Scripts/pitchcore_mcp_bridge.lua"
+[[ -f "$BRIDGE_SRC" ]] || BRIDGE_SRC="$SCRIPT_DIR/pitchcore_mcp_bridge.lua"
 [[ -f "$BRIDGE_SRC" ]] || BRIDGE_SRC="$REPO/../Pitchcore/tools/pitchcore_mcp_bridge.lua"
 [[ -f "$BRIDGE_SRC" ]] || {
     echo "No encuentro el puente; instala con: python Pitchcore/tools/reaper_mcp.py --install-bridge" >&2; exit 2; }
