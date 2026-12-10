@@ -170,7 +170,7 @@ local function purgeForeignGuides(guideDir, projectId)
     local names = listGuideFiles(guideDir)
     local removed = 0
     for i = 1, #names do
-        local full = guideDir .. "\\" .. names[i]
+        local full = guideDir .. "/" .. names[i]
         local id, project = readGuideIdentity(full)
         if id and id:match("^reaper:") then
             local foreign = trim(project or "") ~= projectId
@@ -192,7 +192,7 @@ local function writeProjectMarker(guideDir, project)
         jsonEscape(project.name),
         jsonEscape(project.path),
         os.date("!%Y-%m-%dT%H:%M:%SZ"))
-    return writeAtomic(guideDir .. "\\project.json", json)
+    return writeAtomic(guideDir .. "/project.json", json)
 end
 
 -- Removes every OTHER guide file of this track: the obsolete per-item ids of
@@ -206,7 +206,7 @@ local function removeOtherGuidesOfTrack(guideDir, trackGuid, keepPath)
     -- Collect first: deleting while enumerating can skip the next name.
     local removed = 0
     for i = 1, #names do
-        local full = guideDir .. "\\" .. names[i]
+        local full = guideDir .. "/" .. names[i]
         if full:lower() ~= keepPath:lower() then
             local id = readGuideIdentity(full)
             if id and (id == trackId or id:sub(1, #prefix) == prefix) then
@@ -298,11 +298,22 @@ local function main()
 
     local guideDir, purged = nil, 0
     if not verified then
-        local appdata = os.getenv("APPDATA")
-        if not appdata then
-            return { ok = false, error = "APPDATA not set" }
+        local config = os.getenv("TUNEX_CONFIG_DIR")
+        if not config or config == "" then
+            local appdata = os.getenv("APPDATA")
+            if appdata and appdata ~= "" then
+                config = appdata .. "/TuneX"
+            else
+                local home = os.getenv("HOME")
+                if home and home ~= "" then
+                    config = home .. "/Library/TuneX"
+                end
+            end
         end
-        guideDir = appdata .. "\\TuneX\\guides\\live"
+        if not config then
+            return { ok = false, error = "APPDATA, HOME y TUNEX_CONFIG_DIR sin definir" }
+        end
+        guideDir = config .. "/guides/live"
         reaper.RecursiveCreateDirectory(guideDir, 0)
         -- Legacy receivers still need the marker even when the selection has
         -- no guide. Validated TuneX documents never read this global channel.
@@ -422,7 +433,7 @@ local function main()
     -- One file per TRACK: the name comes from the id, so re-running overwrites
     -- it and a moved or split item never produces a second one.
     local slug = sourceId:gsub("[^%w%-_%.]", "_")
-    local path = guideDir .. "\\guide_" .. slug .. ".json"
+    local path = guideDir .. "/guide_" .. slug .. ".json"
     local wok, werr = writeAtomic(path, json)
     if not wok then
         return { ok = false, project = project, purged_files = purged,

@@ -2,8 +2,7 @@
 #include "ReaperMidiGuideLink.h"
 #include "../Models/MidiGuideProjectImport.h"
 
-#if JUCE_WINDOWS
-#include <guiddef.h>
+#if JUCE_WINDOWS || JUCE_MAC
 #include <pluginterfaces/vst/ivsthostapplication.h>
 #include <limits>
 
@@ -82,8 +81,11 @@ juce::String Client::validatedGuid(ReaProject* project, MediaTrack* track) const
 {
     const auto trackInfo = api<void* (*)(MediaTrack*, const char*, void*)>("GetSetMediaTrackInfo");
     const auto validate = api<bool (*)(ReaProject*, void*, const char*)>("ValidatePtr2");
-    const auto guid = api<const GUID* (*)(MediaTrack*)>("GetTrackGUID");
-    const auto format = api<void (*)(const GUID*, char*)>("guidToString");
+    // Cockos' GUID is only read here and formatted by REAPER itself, so the
+    // opaque pointer keeps the same ABI on Windows and macOS without pulling
+    // in guiddef.h (which does not exist outside Windows).
+    const auto guid = api<const void* (*)(MediaTrack*)>("GetTrackGUID");
+    const auto format = api<void (*)(const void*, char*)>("guidToString");
     if (track == nullptr || validate == nullptr || trackInfo == nullptr ||
         guid == nullptr || format == nullptr || !validate(project, track, "MediaTrack*") ||
         trackInfo(track, "P_PROJECT", nullptr) != project)

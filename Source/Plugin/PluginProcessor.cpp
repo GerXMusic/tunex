@@ -709,7 +709,7 @@ void PitchNetAudioProcessor::ensureHeadlessAraBinding() {
 
 void PitchNetAudioProcessor::didBindToARA() noexcept {
   juce::AudioProcessorARAExtension::didBindToARA();
-#if JUCE_WINDOWS
+#if JUCE_WINDOWS || JUCE_MAC
   if (juce::PluginHostType().isReaper())
     if (auto* document = getDocumentController()) {
       auto* controller = juce::ARADocumentControllerSpecialisation::
@@ -722,7 +722,7 @@ void PitchNetAudioProcessor::didBindToARA() noexcept {
 }
 
 PitchNetAudioProcessor::~PitchNetAudioProcessor() {
-#if JUCE_WINDOWS
+#if JUCE_WINDOWS || JUCE_MAC
   reaperGuideTimer.stopTimer();
   detachReaperGuideLink();
 #endif

@@ -2,7 +2,7 @@
 -- Builds two unsaved projects, never acts on the user's project.
 local r = reaper
 local root = assert(os.getenv("TUNEX_C2_FIXTURE_DIR"))
-local reqDir = assert(os.getenv("TEMP")) .. "/tunex-mcp"
+local reqDir = (os.getenv("TEMP") or os.getenv("TMPDIR") or "/tmp"):gsub("\\", "/") .. "/tunex-mcp"
 local section = "TuneXMidiGuide.v1"
 local report = root .. "/result.txt"
 local a, b

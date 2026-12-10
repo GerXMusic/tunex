@@ -9,7 +9,7 @@
 #include "HostCompatibility.h"
 #include "NonAraCaptureController.h"
 #include "RenderControllers.h"
-#if JUCE_WINDOWS && JucePlugin_Enable_ARA
+#if (JUCE_WINDOWS || JUCE_MAC) && JucePlugin_Enable_ARA
 #include "ReaperMidiGuideLink.h"
 #endif
 #include <atomic>
@@ -166,7 +166,7 @@ public:
 
 #if JucePlugin_Enable_ARA
   juce::AudioProcessorARAExtension *getARAClientExtensions();
-#if JUCE_WINDOWS
+#if JUCE_WINDOWS || JUCE_MAC
   juce::VST3ClientExtensions *getVST3ClientExtensions() override {
     return &reaperGuideHost;
   }
@@ -430,7 +430,7 @@ private:
   RealtimePitchProcessor realtimeProcessor;
 #if JucePlugin_Enable_ARA
   PitchNetDocumentController *araDocumentController = nullptr;
-#if JUCE_WINDOWS
+#if JUCE_WINDOWS || JUCE_MAC
   reaperMidiGuide::Client reaperGuideHost;
   juce::TimedCallback reaperGuideTimer{[this] { refreshReaperGuideLink(); }};
 #endif

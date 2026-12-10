@@ -4,7 +4,7 @@
 #include "../../App/Interfaces/IMainView.h"
 #include "../../Models/MidiGuideSourceRules.h"
 
-#if JUCE_WINDOWS && JucePlugin_Enable_ARA
+#if (JUCE_WINDOWS || JUCE_MAC) && JucePlugin_Enable_ARA
 namespace
 {
 PitchNetDocumentController* controllerOf(const PitchNetAudioProcessor& processor)

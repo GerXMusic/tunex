@@ -1,8 +1,11 @@
 # TuneX MIDI Guide - AGPL-3.0
 cmake_minimum_required(VERSION 3.22)
-project(TuneXMidiGuide VERSION 0.1.1 LANGUAGES C CXX)
+project(TuneXMidiGuide VERSION 0.1.2 LANGUAGES C CXX)
 
-if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR CMAKE_GENERATOR_PLATFORM MATCHES "[Aa][Rr][Mm]")
+if(NOT (WIN32 OR APPLE) OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+    message(FATAL_ERROR "TuneX MIDI Guide requires Windows x64 or macOS 64-bit")
+endif()
+if(WIN32 AND CMAKE_GENERATOR_PLATFORM MATCHES "[Aa][Rr][Mm]")
     message(FATAL_ERROR "TuneX MIDI Guide C2 requires Windows x64")
 endif()
 

@@ -131,7 +131,7 @@ local function reference(track)
         end,
     }, { __index = r })
     local redirected = setmetatable({
-        getenv = function(name) return name == "APPDATA" and root or os.getenv(name) end,
+        getenv = function(name) return (name == "APPDATA" or name == "TUNEX_CONFIG_DIR") and root or os.getenv(name) end,
     }, { __index = os })
     r.SetOnlyTrackSelected(track)
     local report = assert(loadfile(sender, "t", setmetatable(

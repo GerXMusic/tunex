@@ -4,7 +4,7 @@ local root = assert(os.getenv("TUNEX_C4_FIXTURE_DIR"))
 local audio = assert(os.getenv("TUNEX_C4_AUDIO"))
 local sender = assert(os.getenv("TUNEX_C4_REFERENCE_SCRIPT"))
 local stage = os.getenv("TUNEX_C4_STAGE") or "initial"
-local mcp = assert(os.getenv("TEMP")) .. "/tunex-mcp"
+local mcp = (os.getenv("TEMP") or os.getenv("TMPDIR") or "/tmp"):gsub("\\", "/") .. "/tunex-mcp"
 local section = "TuneXMidiGuide.v1"
 
 local function fileText(path)
@@ -193,7 +193,7 @@ local function initial()
                             0, pitch - 2, 96, false))
     r.SetOnlyTrackSelected(wanted)
     local redirected = setmetatable({
-        getenv = function(name) return name == "APPDATA" and root or os.getenv(name) end,
+        getenv = function(name) return (name == "APPDATA" or name == "TUNEX_CONFIG_DIR") and root or os.getenv(name) end,
     }, { __index = os })
     local scriptEnv = setmetatable({os = redirected}, {__index = _G})
     local function sendGuide()

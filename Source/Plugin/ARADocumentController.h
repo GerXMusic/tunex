@@ -195,7 +195,7 @@ public:
   // source set is the only project fingerprint ARA exposes, and the track key
   // the store already uses completes it.
   void refreshMidiGuideDocumentKey();
-#if JUCE_WINDOWS
+#if JUCE_WINDOWS || JUCE_MAC
   void refreshReaperGuidePresence(const PitchNetAudioProcessor&);
   void retireReaperGuideRoute(const PitchNetAudioProcessor&);
   void forgetReaperGuideBinding(const PitchNetAudioProcessor&);
@@ -381,7 +381,7 @@ private:
   // R5d (D-358): the document's MIDI guides. Owned here, not by the editor, so
   // closing and reopening the window in the same process does not lose them.
   DocumentMidiGuideStore midiGuideStore;
-#if JUCE_WINDOWS
+#if JUCE_WINDOWS || JUCE_MAC
   juce::String reaperGuideRoute, reaperGuideSession;
   bool reaperGuideNeedsNewSession = false;
   std::uint64_t lastMarkedReaperGuideChange = 0;

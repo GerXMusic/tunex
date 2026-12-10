@@ -2,6 +2,8 @@
 
 #include "../../JuceHeader.h"
 
+#include <cstdlib>
+
 /**
  * Platform-specific path utilities.
  *
@@ -274,6 +276,14 @@ namespace PlatformPaths
 
     inline juce::File getConfigDirectory()
     {
+        // Test-only override (D-413..D-417 harness): keeps guides, settings and
+        // live imports inside the disposable profile on macOS, where JUCE maps
+        // userApplicationDataDirectory to ~/Library and ignores HOME. Never set
+        // in normal use.
+        if (const auto* override = std::getenv("TUNEX_CONFIG_DIR"))
+            if (*override != '\0')
+                return juce::File(juce::String::fromUTF8(override));
+
         // All platforms use userApplicationDataDirectory
         return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
             .getChildFile(kProductFolderName);

@@ -5,7 +5,7 @@ local r = reaper
 local root = assert(os.getenv("TUNEX_C5_HARU_DIR"))
 local sender = assert(os.getenv("TUNEX_C5_HARU_REFERENCE"))
 local section = "TuneXMidiGuide.v1"
-local mcp = assert(os.getenv("TEMP")) .. "/tunex-mcp"
+local mcp = (os.getenv("TEMP") or os.getenv("TMPDIR") or "/tmp"):gsub("\\", "/") .. "/tunex-mcp"
 local leadGuid = "{67AC375F-BB4C-4149-95F3-2832D498D1F9}"
 
 local function write(path, text, append)

@@ -5,7 +5,7 @@
 
 #include <vector>
 
-#if JUCE_WINDOWS
+#if JUCE_WINDOWS || JUCE_MAC
 struct ReaProject;
 struct MediaTrack;
 struct MediaItem_Take;

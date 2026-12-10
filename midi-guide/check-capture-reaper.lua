@@ -112,7 +112,7 @@ end
 
 local function compareReference(project, track, actual, stage, expectedCount)
     local redirected = setmetatable({
-        getenv = function(name) return name == "APPDATA" and root or os.getenv(name) end,
+        getenv = function(name) return (name == "APPDATA" or name == "TUNEX_CONFIG_DIR") and root or os.getenv(name) end,
     }, { __index = os })
     local legacyWriter = setmetatable({
         GetExtState = function(sectionName, key)

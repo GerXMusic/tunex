@@ -40,11 +40,35 @@ param(
     [string]$Root = "$env:TEMP\opencode\reaper-test",
     [string[]]$MediaSource = @(),
     [string]$ExpectSha = '',
+    [string]$ExpectGuideSha = '',
+    [string]$Require = 'TuneX,TuneXMidiGuide',
     [switch]$KeepOpen,
+    [switch]$Mac,
     [int]$TimeoutSeconds = 150
 )
 
 $ErrorActionPreference = 'Stop'
+
+# --- ruta macOS: delega en el arnes POSIX, que siembra el perfil desde
+# ~/Library/Application Support/REAPER, aisla TuneX con TUNEX_CONFIG_DIR y
+# comprueba los dos modulos con vmmap/lsof. Ver start-reaper-test-macos.sh.
+if ($Mac -or ($PSVersionTable.PSVersion.Major -ge 6 -and $IsMacOS)) {
+    $script = Join-Path $PSScriptRoot 'start-reaper-test-macos.sh'
+    if (-not (Test-Path -LiteralPath $script)) {
+        throw "No encuentro el arnes macOS: $script"
+    }
+    $cliArgs = @('--bundle-dir', $BundleDir)
+    if ($Project) { $cliArgs += @('--project', $Project) }
+    if ($PSBoundParameters.ContainsKey('Root')) { $cliArgs += @('--root', $Root) }
+    foreach ($item in $MediaSource) { $cliArgs += @('--media', $item) }
+    if ($ExpectSha) { $cliArgs += @('--expect-sha', $ExpectSha) }
+    if ($ExpectGuideSha) { $cliArgs += @('--expect-guide-sha', $ExpectGuideSha) }
+    if ($Require) { $cliArgs += @('--require', $Require) }
+    if ($KeepOpen) { $cliArgs += '--keep-open' }
+    $cliArgs += @('--timeout', [string]$TimeoutSeconds)
+    & bash $script @cliArgs
+    exit $LASTEXITCODE
+}
 $workspace = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))  # Desktop\Opencode
 $reaper = 'C:\Program Files\REAPER (x64)\reaper.exe'
 $fixture = Join-Path $PSScriptRoot 'editor-fixture.rpp'
