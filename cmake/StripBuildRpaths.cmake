@@ -9,6 +9,13 @@
 # an rpath. Shipped bundles find the library in Contents/Frameworks through
 # @loader_path / @executable_path, so absolute rpaths are only a leak.
 #
+# Universal 2: otool -l lists the load commands of every slice, so the same
+# rpath appears once per architecture and install_name_tool -delete_rpath
+# fails on the second pass (or when a slice does not carry it). The binary is
+# thinned per architecture, stripped slice by slice and recombined, which also
+# handles asymmetric rpaths. lipo invalidates the signature, so the result is
+# signed ad hoc (the workflow signs the bundle again anyway).
+#
 #   cmake -DBINARY=<bundle>/Contents/MacOS/<name> -P StripBuildRpaths.cmake
 
 if(NOT BINARY OR NOT EXISTS "${BINARY}")
@@ -29,19 +36,65 @@ function(read_rpaths binary out_var)
         string(REGEX REPLACE ".*path ([^\n]+) \\(offset [0-9]+\\)$" "\\1" path "${entry}")
         list(APPEND paths "${path}")
     endforeach()
+    if(paths)
+        list(REMOVE_DUPLICATES paths)
+    endif()
     set(${out_var} "${paths}" PARENT_SCOPE)
 endfunction()
 
-read_rpaths("${BINARY}" rpaths)
-foreach(path IN LISTS rpaths)
-    if(path MATCHES "^/")
-        execute_process(COMMAND install_name_tool -delete_rpath "${path}" "${BINARY}"
+function(strip_absolute_rpaths binary)
+    read_rpaths("${binary}" rpaths)
+    foreach(path IN LISTS rpaths)
+        if(path MATCHES "^/")
+            execute_process(COMMAND install_name_tool -delete_rpath "${path}" "${binary}"
+                            RESULT_VARIABLE result ERROR_VARIABLE error)
+            if(NOT result EQUAL 0)
+                message(FATAL_ERROR "StripBuildRpaths: could not delete rpath ${path}: ${error}")
+            endif()
+        endif()
+    endforeach()
+endfunction()
+
+execute_process(COMMAND lipo -archs "${BINARY}"
+                OUTPUT_VARIABLE archs
+                OUTPUT_STRIP_TRAILING_WHITESPACE
+                RESULT_VARIABLE lipo_result)
+if(lipo_result EQUAL 0 AND archs)
+    separate_arguments(arch_list UNIX_COMMAND "${archs}")
+else()
+    set(arch_list "")
+endif()
+
+list(LENGTH arch_list arch_count)
+if(arch_count GREATER 1)
+    set(thinned "")
+    foreach(arch IN LISTS arch_list)
+        set(thin "${BINARY}.strip-${arch}")
+        file(REMOVE "${thin}")
+        execute_process(COMMAND lipo -thin "${arch}" -output "${thin}" "${BINARY}"
                         RESULT_VARIABLE result ERROR_VARIABLE error)
         if(NOT result EQUAL 0)
-            message(FATAL_ERROR "StripBuildRpaths: could not delete rpath ${path}: ${error}")
+            message(FATAL_ERROR "StripBuildRpaths: could not thin ${arch}: ${error}")
         endif()
+        strip_absolute_rpaths("${thin}")
+        list(APPEND thinned "${thin}")
+    endforeach()
+    execute_process(COMMAND lipo -create -output "${BINARY}" ${thinned}
+                    RESULT_VARIABLE result ERROR_VARIABLE error)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "StripBuildRpaths: could not recombine ${BINARY}: ${error}")
     endif()
-endforeach()
+    foreach(thin IN LISTS thinned)
+        file(REMOVE "${thin}")
+    endforeach()
+    execute_process(COMMAND codesign --force --sign - "${BINARY}"
+                    RESULT_VARIABLE result ERROR_VARIABLE error)
+    if(NOT result EQUAL 0)
+        message(WARNING "StripBuildRpaths: ad-hoc re-sign failed: ${error}")
+    endif()
+else()
+    strip_absolute_rpaths("${BINARY}")
+endif()
 
 read_rpaths("${BINARY}" rpaths)
 foreach(path IN LISTS rpaths)
