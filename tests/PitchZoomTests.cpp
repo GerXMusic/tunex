@@ -7,12 +7,22 @@
 //   - Repetir el caso original 3 veces no cambia el valor.
 
 #include "../Source/Models/Project.h"
+#include "../Source/UI/MainComponent.h"
 #include "../Source/UI/PianoRollComponent.h"
 #include "../Source/UI/PianoRollWorkspaceView.h"
 #include "TestAssert.h"
 
 #include <cmath>
 #include <cstdio>
+
+// Friend of MainComponent (see there).
+struct MainComponentTestAccess {
+  MainComponent &mc;
+  void sizeRoll(int w, int h) { mc.pianoRoll.setSize(w, h); }
+  float pps() const { return mc.pianoRoll.getPixelsPerSemitone(); }
+  bool verticalFitDone() const { return mc.firstVerticalFitDone; }
+  bool horizontalFocusDone() const { return mc.firstHorizontalFocusDone; }
+};
 
 int main() {
   juce::ScopedJuceInitialiser_GUI gui;
@@ -45,6 +55,22 @@ int main() {
     CHECK(std::abs(view.getZoomYSliderValue() - last) < 0.01f);
   }
   CHECK(std::abs(last - 16.0f) < 0.01f);
+
+  // 0.5.11 (D-502): al reabrir el editor, la vista guardada manda sobre el
+  // auto-encuadre de primera apertura (zoom vertical conservado).
+  {
+    MainComponent mc(false);
+    MainComponentTestAccess access{mc};
+    access.sizeRoll(800, 480);
+    MainViewViewportState state;
+    state.valid = true;
+    state.pixelsPerSecond = 100.0f;
+    state.pixelsPerSemitone = 17.5f;
+    mc.restoreViewportState(state);
+    CHECK(std::abs(access.pps() - 17.5f) < 0.01f);
+    CHECK(access.verticalFitDone());
+    CHECK(access.horizontalFocusDone());
+  }
 
   std::printf("PitchZoomTests: escrituras %d, ultimo origen %s, pps %.2f\n",
               roll.getPpsWriteCount(), roll.getLastPpsOrigin().toRawUTF8(),

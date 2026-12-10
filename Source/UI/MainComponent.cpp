@@ -311,6 +311,12 @@ void MainComponent::restoreViewportState(
   pianoRoll.setPixelsPerSemitone(state.pixelsPerSemitone, 0.0f, "restore");
   pianoRoll.setScrollX(state.scrollX);
   pianoRoll.setScrollY(state.scrollY);
+  // 0.5.11 (D-502): al reabrir el editor manda la vista guardada. El
+  // auto-encuadre de "primera apertura" pisaba el zoom restaurado y el
+  // piano roll solo recuperaba el del slider al tocar una nota.
+  pitchViewInitialized = true;
+  firstVerticalFitDone = true;
+  firstHorizontalFocusDone = true;
   toolbar.setZoom(pianoRoll.getPixelsPerSecond());
   pianoRollView.refreshOverview();
 }

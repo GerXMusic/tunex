@@ -940,7 +940,7 @@ private:
     // N10 (D-350): the layer draws live Notes, so it must be rebuilt when one
     // of them changes even if the preview list was not republished.
     std::size_t notesFingerprint = 0;
-    bool showDeltaPitch = false, showBasePitch = false;
+    bool showDeltaPitch = false, showBasePitch = false, bypassView = false; // D-502
     bool operator==(const InactiveLayerKey &o) const
     {
       return scrollX == o.scrollX && scrollY == o.scrollY &&
@@ -950,7 +950,7 @@ private:
              height == o.height && previews == o.previews &&
              notesFingerprint == o.notesFingerprint &&
              showDeltaPitch == o.showDeltaPitch &&
-             showBasePitch == o.showBasePitch;
+             showBasePitch == o.showBasePitch && bypassView == o.bypassView;
     }
   };
   // True while a track-wide preview (a macro drag, the quantize dialog) is

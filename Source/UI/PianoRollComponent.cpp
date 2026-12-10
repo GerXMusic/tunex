@@ -868,6 +868,14 @@ void PianoRollComponent::setBypassView(bool active)
   if (bypassView == active)
     return;
   bypassView = active;
+  // 0.5.11 (D-502): el bypass cambia color y posición de las notas y de la
+  // curva. Las capas cacheadas (items vecinos y pinned) y los caches de fondo
+  // no dependen de scroll/zoom, así que hay que soltarlos aquí; sin esto las
+  // notas seguían "prendidas" hasta que un clic repintaba su zona.
+  inactiveLayer = {};
+  pinnedLayer = {};
+  invalidateWaveformCache();
+  invalidateBasePitchCache();
   repaint();
 }
 
