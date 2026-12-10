@@ -202,14 +202,35 @@ void hostBackedArchiveStaysSourceless() {
   CHECK(ProjectSerializer::fromBinaryArchive(restored, archive.getData(),
                                               archive.getSize()));
 
-  // No source waveform to rebuild from: the mel stays empty for the ARA
-  // hydration path to fill, rather than being invented from nothing.
+  // 0.5.9 (D-494): un proyecto editado guarda su waveform procesada también en
+  // modo host-backed; la fuente y el mel se siguen reconstruyendo desde el
+  // host. Sin ediciones la waveform se omite y la hidratación la saca de la
+  // fuente, que es el tamaño que tenía este archivo antes.
   const auto &b = restored.getAudioData();
   CHECK(b.originalWaveform.getNumSamples() == 0);
-  CHECK(b.waveform.getNumSamples() == 0);
+  CHECK(b.waveform.getNumSamples() == source.getAudioData().waveform.getNumSamples());
   CHECK(b.melSpectrogram.empty());
   CHECK(b.deltaPitch.size() == (size_t)kFrames);
   CHECK(restored.getNotes().size() == 1);
+
+  Project neutral;
+  {
+    auto &audio = neutral.getAudioData();
+    audio.sampleRate = SAMPLE_RATE;
+    audio.waveform.setSize(1, kFrames * HOP_SIZE);
+    audio.originalWaveform.makeCopyOf(audio.waveform);
+    Note note(10, 40, 57);
+    note.setOriginalMidiNote(57);
+    neutral.addNote(note);
+  }
+  CHECK(!neutral.hasRegionEdits());
+  juce::MemoryBlock plain;
+  CHECK(ProjectSerializer::toBinaryArchive(
+      neutral, plain, ProjectSerializer::BinaryArchiveMode::hostBackedARA));
+  Project plainRestored;
+  CHECK(ProjectSerializer::fromBinaryArchive(plainRestored, plain.getData(),
+                                              plain.getSize()));
+  CHECK(plainRestored.getAudioData().waveform.getNumSamples() == 0);
 }
 
 } // namespace

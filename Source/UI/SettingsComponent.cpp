@@ -127,6 +127,8 @@ SettingsComponent::SettingsComponent(
   pitchDetectorComboBox.applyStyle();
   addAndMakeVisible(pitchDetectorComboBox);
 
+  setupLanguageRow();
+
   // 0.4.0 (V2): short vocal preview when one note is selected. Independent of
   // the live drag audition and off by default.
   selectionAuditionLabel.setText(TR("settings.selection_audition"),
@@ -502,8 +504,10 @@ void SettingsComponent::resized()
 
   // V2 0.2.x (D-420): 10 rows fit the 540 px minimum with room for the info
   // card; the old 32 px rows + fixed 56 px info did not fit even at 720x520.
-  const int rowHeight = 30;
-  const int rowGap = 6;
+  // 0.5.9 (D-500): la fila Idioma entra en el mismo mínimo sin bajar 540:
+  // las once filas usan 28 px + 4 de hueco (antes 30 + 6).
+  const int rowHeight = 28;
+  const int rowGap = 4;
   // V2 (D-420): both widths come from the available card. The old lower bounds
   // (label 180 + control 190) were wider than the card at the minimum size, so
   // the control overlapped the label.
@@ -532,6 +536,7 @@ void SettingsComponent::resized()
     }
 
     layoutRow(pitchDetectorLabel, pitchDetectorComboBox);
+    layoutRow(languageLabel, languageComboBox);
     layoutRow(selectionAuditionLabel, selectionAuditionToggle);
     layoutRow(gameChunksDebugLabel, segmentsDebugToggle);
     layoutRow(gameValuesDebugLabel, gameValuesDebugToggle);
@@ -579,68 +584,8 @@ SettingsComponent::ContentSize SettingsComponent::getPreferredContentSize() cons
   return audioTab ? ContentSize{820, 740} : ContentSize{720, 596};
 }
 
-int SettingsComponent::measureWrappedTextHeight(const juce::String &text,
-                                                const juce::Font &font,
-                                                int width)
-{
-  if (text.isEmpty())
-    return 0;
 
-  const int usableWidth = juce::jmax(1, width);
-  const auto lines = juce::StringArray::fromLines(text);
-  int wrappedLines = 0;
-  for (const auto &line : lines)
-  {
-    float lineWidth = 0.0f;
-    if (line.isNotEmpty())
-    {
-      juce::GlyphArrangement arrangement;
-      arrangement.addLineOfText(font, line, 0.0f, 0.0f);
-      lineWidth = arrangement
-                      .getBoundingBox(0, arrangement.getNumGlyphs(), true)
-                      .getWidth();
-    }
-    const int roundedWidth =
-        juce::jmax(1, static_cast<int>(std::ceil(lineWidth)));
-    wrappedLines += juce::jmax(
-        1, static_cast<int>(std::ceil(static_cast<double>(roundedWidth) / usableWidth)));
-  }
 
-  const int lineHeight =
-      juce::jmax(1, static_cast<int>(std::ceil(font.getHeight())));
-  return wrappedLines * lineHeight + 4;
-}
-
-int SettingsComponent::getInfoTextRequiredHeight() const
-{
-  // Use the widest of every device description the dialog can show: the layout
-  // must fit whichever one is selected, today and after a language change.
-  const int labelWidth =
-      juce::jmax(1, cardBounds.getWidth() - 32);
-  const auto font = AppFont::getFont(15.0f);
-  const juce::StringArray candidates{
-      TR("settings.cpu_desc"), TR("settings.cuda_desc"),
-      TR("settings.directml_desc"), TR("settings.coreml_desc"),
-      infoLabel.getText()};
-  int best = 0;
-  for (const auto &candidate : candidates)
-    best = juce::jmax(best, measureWrappedTextHeight(candidate, font, labelWidth));
-  return best;
-}
-
-void SettingsComponent::updateInfoTextLayout()
-{
-  const int required = getInfoTextRequiredHeight();
-  if (infoLabel.getHeight() != required)
-  {
-    resized();
-    repaint();
-  }
-  else
-  {
-    infoLabel.repaint();
-  }
-}
 
 void SettingsComponent::comboBoxChanged(juce::ComboBox *comboBox)
 {
@@ -730,6 +675,10 @@ void SettingsComponent::comboBoxChanged(juce::ComboBox *comboBox)
     if (onSettingsChanged)
       onSettingsChanged();
     lastConfirmedGpuDeviceId = gpuDeviceId;
+  }
+  else if (comboBox == &languageComboBox)
+  {
+    handleLanguageComboChanged();
   }
   else if (comboBox == &pitchDetectorComboBox)
   {
@@ -1515,6 +1464,8 @@ void SettingsComponent::syncToSystemOutputIfNeeded()
   }
 }
 
+
+
 void SettingsComponent::refreshLocalisedText()
 {
   titleLabel.setText(TR("settings.title"), juce::dontSendNotification);
@@ -1525,6 +1476,7 @@ void SettingsComponent::refreshLocalisedText()
   gpuDeviceLabel.setText(TR("settings.gpu_device"), juce::dontSendNotification);
   pitchDetectorLabel.setText(TR("settings.pitch_detector"),
                              juce::dontSendNotification);
+  refreshLanguageRow();
   selectionAuditionLabel.setText(TR("settings.selection_audition"),
                                  juce::dontSendNotification);
 

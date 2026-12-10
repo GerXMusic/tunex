@@ -111,6 +111,15 @@ int main(int argc, char **argv) {
   CHECK(preferred.width >= minimum.width);
   CHECK(preferred.height >= minimum.height);
 
+  // 0.5.9 (D-500): la fila Idioma existe en General y aplica en caliente.
+  CHECK(component.hasLanguageControl());
+  CHECK(component.getLanguageComboBox().isVisible());
+  CHECK(component.getLanguageComboBox().getNumItems() >= 2);
+  component.applyLanguageSelection("en");
+  CHECK(Localization::getInstance().getLanguage() == "en");
+  component.applyLanguageSelection("es");
+  CHECK(Localization::getInstance().getLanguage() == "es");
+
   const auto deviceBefore = component.getSelectedDevice();
   const auto gpuBefore = component.getGPUDeviceId();
   const auto detectorBefore = component.getPitchDetectorType();

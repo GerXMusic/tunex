@@ -139,6 +139,8 @@ set(PITCHNET_TEST_SOURCES
     # V3 0.2.x (D-421): capas, ojo, scroll y acceso desde Armonia.
     LayersV3Tests.cpp
     BypassOriginalTests.cpp
+    # 0.5.9 (D-494/D-496): audio persistido vs modelo, revisiones y merge.
+    RenderPersistenceTests.cpp
     NoteEditPredicateTests.cpp
     # Fase 1 de la edicion: S1/S2/S3/S6 en audio contra el render completo.
     EditSymptomAudioTests.cpp    # R4 (2026-11-21): union de notas con consonante no vocalizada.
@@ -563,6 +565,25 @@ add_executable(BypassUiTests BypassUiTests.cpp)
 target_link_libraries(BypassUiTests PRIVATE pitchnet_ui)
 target_compile_features(BypassUiTests PRIVATE cxx_std_17)
 add_test(NAME BypassUiTests COMMAND BypassUiTests)
+
+# 0.5.9 (D-495): el bypass se mide en MainComponent: 20 conmutaciones sin
+# render, sin dirty y con boton + curva siguiendo el documento.
+add_executable(BypassChainTests BypassChainTests.cpp)
+target_link_libraries(BypassChainTests PRIVATE pitchnet_ui)
+target_compile_features(BypassChainTests PRIVATE cxx_std_17)
+add_test(NAME BypassChainTests COMMAND BypassChainTests)
+
+# 0.5.9 (D-501): puertas de la audicion por clic de nota, sin raton.
+add_executable(AuditionGateTests AuditionGateTests.cpp)
+target_link_libraries(AuditionGateTests PRIVATE pitchnet_ui)
+target_compile_features(AuditionGateTests PRIVATE cxx_std_17)
+add_test(NAME AuditionGateTests COMMAND AuditionGateTests)
+
+# 0.5.9 (D-499): zoom vertical, escrituras medidas y slider sincronizado.
+add_executable(PitchZoomTests PitchZoomTests.cpp)
+target_link_libraries(PitchZoomTests PRIVATE pitchnet_ui)
+target_compile_features(PitchZoomTests PRIVATE cxx_std_17)
+add_test(NAME PitchZoomTests COMMAND PitchZoomTests)
 
 # 0.3.0 (V2): catalogo de herramientas compartido por la barra superior y la
 # tarjeta flotante, submenu al pasar el raton y Mano/Lupa sin editar.

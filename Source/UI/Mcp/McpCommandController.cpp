@@ -157,6 +157,7 @@ void McpCommandController::poll()
       {"set_note_engine", &MainComponent::handleMcpSetNoteEngine, true},
       {"set_bypass", &MainComponent::handleMcpSetBypass, true},
       {"click_bypass", &MainComponent::handleMcpClickBypass, true},
+{"audition_note", &MainComponent::handleMcpAuditionNote, false},
       {"reset_notes", &MainComponent::handleMcpResetNotes, true},
       {"probe_audio", &MainComponent::handleMcpProbeAudio, true},
       {"dump_audio", &MainComponent::handleMcpDumpAudio, true},

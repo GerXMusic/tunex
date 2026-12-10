@@ -6,10 +6,40 @@
 #include "../Domain/PitchCurveProcessor.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 
 namespace
 {
     constexpr float twoPi = 6.2831853071795864769f;
+
+    // 0.5.9 (D-494): FNV-1a sobre los campos del modelo que afectan al audio.
+    void fingerprintBytes(std::uint64_t &hash, const void *data, size_t bytes)
+    {
+        const auto *bytesData = static_cast<const unsigned char *>(data);
+        for (size_t i = 0; i < bytes; ++i)
+        {
+            hash ^= bytesData[i];
+            hash *= 1099511628211ull;
+        }
+    }
+
+    void fingerprintU32(std::uint64_t &hash, std::uint32_t value)
+    {
+        fingerprintBytes(hash, &value, sizeof(value));
+    }
+
+    void fingerprintInt(std::uint64_t &hash, int value)
+    {
+        fingerprintU32(hash, static_cast<std::uint32_t>(value));
+    }
+
+    void fingerprintFloat(std::uint64_t &hash, float value)
+    {
+        std::uint32_t bits = 0;
+        std::memcpy(&bits, &value, sizeof(bits));
+        fingerprintU32(hash, bits);
+    }
 
     int normalizeBeatNumerator(int numerator)
     {
@@ -223,6 +253,75 @@ bool Project::hasRegionEdits() const
     }
 
     return false;
+}
+
+juce::AudioBuffer<float> Project::buildPersistenceAudio() const
+{
+    // 0.5.9 (D-494): el archivo guarda el render procesado. La vista de bypass
+    // es sólo de publicación: guardar con bypass activo no puede sustituir el
+    // audio editado por el original.
+    return audioData.waveform;
+}
+
+std::uint64_t Project::computeModelFingerprint() const
+{
+    // 0.5.9 (D-494): huella estable del modelo audible. Excluye el bypass (no
+    // cambia el audio renderizado), las banderas dirty (se limpian al publicar)
+    // y los buffers derivados (waveform/mel/F0), que se reconstruyen al cargar.
+    std::uint64_t hash = 1469598103934665603ull;
+    fingerprintInt(hash, static_cast<int>(notes.size()));
+    for (const auto &note : notes)
+    {
+        fingerprintInt(hash, note.getStartFrame());
+        fingerprintInt(hash, note.getEndFrame());
+        fingerprintInt(hash, note.getSrcStartFrame());
+        fingerprintInt(hash, note.getSrcEndFrame());
+        fingerprintFloat(hash, note.getMidiNote());
+        fingerprintFloat(hash, note.getOriginalMidiNote());
+        fingerprintFloat(hash, note.getLastNonMacroMidiNote());
+        fingerprintFloat(hash, note.getPitchOffset());
+        fingerprintFloat(hash, note.getRenderCenterOffset());
+        fingerprintFloat(hash, note.getVolumeDb());
+        fingerprintFloat(hash, note.getSourceAmplitude());
+        fingerprintFloat(hash, note.getFormantShift());
+        fingerprintInt(hash, note.getFadeInFrames());
+        fingerprintInt(hash, note.getFadeOutFrames());
+        fingerprintFloat(hash, note.getFadeInCurve());
+        fingerprintFloat(hash, note.getFadeOutCurve());
+        fingerprintU32(hash, note.isMuted() ? 1u : 0u);
+        fingerprintU32(hash, note.isDeleted() ? 1u : 0u);
+        fingerprintU32(hash, note.isGap() ? 1u : 0u);
+        fingerprintU32(hash, note.isRest() ? 1u : 0u);
+        fingerprintU32(hash, static_cast<std::uint32_t>(note.getEngine()));
+        fingerprintU32(hash,
+                       static_cast<std::uint32_t>(note.getBlockEngineOverride()));
+        fingerprintFloat(hash, note.getTilt());
+        fingerprintFloat(hash, note.getTiltFineLeft());
+        fingerprintFloat(hash, note.getTiltFineRight());
+        fingerprintFloat(hash, note.getVibrato());
+        fingerprintFloat(hash, note.getPitchDrift());
+        fingerprintInt(hash, note.getSmoothLeftFrames());
+        fingerprintInt(hash, note.getSmoothRightFrames());
+        fingerprintInt(hash, note.getTransitionOutMs());
+        fingerprintFloat(hash, note.getTransitionMix());
+        const auto &mask = note.getPencilMask();
+        fingerprintU32(hash, static_cast<std::uint32_t>(mask.size()));
+        for (auto covered : mask)
+            fingerprintU32(hash, covered != 0 ? 1u : 0u);
+        const auto &pencil = note.getPencilPitch();
+        fingerprintU32(hash, static_cast<std::uint32_t>(pencil.size()));
+        for (auto value : pencil)
+            fingerprintFloat(hash, value);
+    }
+    fingerprintFloat(hash, globalPitchOffset);
+    fingerprintFloat(hash, formantShift);
+    fingerprintFloat(hash, volume);
+    fingerprintFloat(hash, pitchCenter);
+    fingerprintU32(hash,
+                   synthesisEngine
+                       ? static_cast<std::uint32_t>(*synthesisEngine) + 1u
+                       : 0u);
+    return hash;
 }
 
 juce::AudioBuffer<float> Project::buildPublishAudio() const

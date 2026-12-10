@@ -289,23 +289,49 @@ void AuditionController::auditionSelectedNote(const Note &note)
   // 0.4.0 (V2): explicit selection preview. It never edits, never requests a
   // resynthesis and never starts the project transport: it only feeds a short
   // buffer to the same AuditionOutput every other preview uses.
+  //
+  // 0.5.9 (D-501): cada puerta deja su motivo medible. La regla no cambia: con
+  // el host reproduciendo no hay audición de selección.
+  owner.auditionRequests.fetch_add(1, std::memory_order_relaxed);
+  MainComponent &ownerRef = owner;
+  const auto reject = [&ownerRef](const char *reason)
+  { ownerRef.lastAuditionGate = reason; };
   if (!owner.selectionAuditionEnabled)
+  {
+    reject("setting_off");
     return;
+  }
   if (note.isRest() || note.isMuted() || note.isDeleted() || note.isGap())
+  {
+    reject("note_not_playable");
     return;
-  if (owner.isPlaying)
+  }
+  // 0.5.9 (D-501): el flag cacheado puede quedar viejo si un callback del host
+  // se pierde. En plugin se pregunta al host en el momento del clic; la regla
+  // (sin audición de selección mientras el host reproduce) no cambia.
+  if (owner.isPlaying ||
+      (owner.isPluginMode() && owner.queryHostPlaying()))
+  {
+    reject("host_playing");
     return;
+  }
   if (!owner.isPluginMode())
   {
     if (auto *engine = owner.editorController ? owner.editorController->getAudioEngine()
                                                : nullptr;
         engine && engine->isPlaying())
+    {
+      reject("engine_playing");
       return;
+    }
   }
 
   auto *project = owner.getProject();
   if (project == nullptr)
+  {
+    reject("no_project");
     return;
+  }
   const auto &audioData = project->getAudioData();
   const double sampleRate =
       audioData.sampleRate > 0 ? static_cast<double>(audioData.sampleRate) : 44100.0;
@@ -330,7 +356,10 @@ void AuditionController::auditionSelectedNote(const Note &note)
                                ? audioData.originalWaveform
                                : audioData.waveform;
     if (original.getNumSamples() <= 0)
+    {
+      reject("no_audio");
       return;
+    }
     source = &original;
     startFrame = note.getSrcStartFrame() >= 0 ? note.getSrcStartFrame() : note.getStartFrame();
     endFrame = note.getSrcEndFrame() > startFrame ? note.getSrcEndFrame() : note.getEndFrame();
@@ -341,7 +370,10 @@ void AuditionController::auditionSelectedNote(const Note &note)
   endSample = juce::jmin(endSample, startSample + static_cast<int>(maxSeconds * sampleRate));
   endSample = juce::jmin(endSample, startSample + maxSamples);
   if (endSample <= startSample)
+  {
+    reject("empty_range");
     return;
+  }
 
   const int fragmentSamples = endSample - startSample;
   // A short silent tail keeps the single pass audible once even though the
@@ -384,22 +416,31 @@ void AuditionController::auditionSelectedNote(const Note &note)
     owner.auditionOutput.startHostPreview(sourceTag, *project, startFrame, endFrame);
     if (!owner.auditionOutput.playLoop(sourceTag, fragment, sampleRate,
                                        /*wholeSegment*/ true))
+    {
+      reject("playloop_failed");
       return;
+    }
   }
   else if (auto *engine = owner.editorController ? owner.editorController->getAudioEngine()
                                                   : nullptr)
   {
     if (!owner.auditionOutput.playLoop(sourceTag, fragment, sampleRate,
                                        /*wholeSegment*/ true))
+    {
+      reject("playloop_failed");
       return;
+    }
     juce::ignoreUnused(engine);
   }
   else
   {
     owner.auditionOutput.release(sourceTag);
+    reject("no_engine");
     return;
   }
 
+  owner.auditionPlayed.fetch_add(1, std::memory_order_relaxed);
+  owner.lastAuditionGate = "played";
   owner.selectionAuditionActive = true;
   const int token = ++owner.selectionAuditionGeneration;
   const int stopMs = static_cast<int>(1000.0 * static_cast<double>(fragmentSamples) /

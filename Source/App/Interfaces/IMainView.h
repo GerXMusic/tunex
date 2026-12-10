@@ -238,6 +238,13 @@ public:
   virtual void updateHostAudioTimelineOffset(double timelineOffsetSeconds) = 0;
   virtual void clearHostAudio() = 0;
   virtual void focusTimelineRange(double startSeconds, double endSeconds) = 0;
+  // 0.5.9 (D-498): colocación automática de la vista; por defecto conserva el
+  // comportamiento anterior (enfocar siempre). MainComponent la limita a la
+  // primera apertura.
+  virtual void focusTimelineRangeOnFirstView(double startSeconds,
+                                             double endSeconds) {
+    focusTimelineRange(startSeconds, endSeconds);
+  }
   virtual void updatePlaybackPosition(double timeSeconds) = 0;
   // D-180: measurement only. The editor reports when an ARA selection starts and
   // how long its region-list refresh took, so the visual latency can be split

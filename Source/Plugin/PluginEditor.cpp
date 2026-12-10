@@ -1223,7 +1223,7 @@ void PitchNetAudioProcessorEditor::activateAraRegion(
     if (pitchnet::shouldApplyRegionFocus(projectReady)) {
       // The canvas is in modification time; the region's host position is not.
       const auto span = audioProcessor.activeRegionSpanInModificationTime();
-      mainView->focusTimelineRange(span.first, span.second);
+      mainView->focusTimelineRangeOnFirstView(span.first, span.second);
     }
   }
 
@@ -1424,7 +1424,7 @@ void PitchNetAudioProcessorEditor::onNewSelection(
     const auto span = audioProcessor.activeRegionSpanInModificationTime();
     if (mainView != nullptr &&
         pitchnet::shouldApplyRegionFocus(projectReady))
-      mainView->focusTimelineRange(span.first, span.second);
+      mainView->focusTimelineRangeOnFirstView(span.first, span.second);
   }
 
   // The selection is also what tells us which track's regions to list, so

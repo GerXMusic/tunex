@@ -66,7 +66,10 @@ void MainComponent::openProjectFile(const juce::File &file) {
 
     // A different file is a different framing: fit its pitch once. Layer
     // switches inside the same document keep the shared vertical view.
+    // 0.5.9 (D-498): un documento nuevo vuelve a ser "primera apertura".
     pitchViewInitialized = false;
+    firstVerticalFitDone = false;
+    firstHorizontalFocusDone = false;
     if (hasAnalyzedProject())
       fitAnalyzedPitchRangeToView(*project);
     repaint();
@@ -373,8 +376,13 @@ void MainComponent::loadAudioFile(const juce::File &file) {
           }
         }
 
-        safeThis->pitchViewInitialized = false;
-        safeThis->fitAnalyzedPitchRangeToView(*project);
+        // 0.5.9 (D-498): el ajuste vertical se hace una vez por apertura.
+        // Cambiar de pista conserva el zoom elegido por el usuario.
+        if (!safeThis->firstVerticalFitDone) {
+          safeThis->firstVerticalFitDone = true;
+          safeThis->pitchViewInitialized = false;
+          safeThis->fitAnalyzedPitchRangeToView(*project);
+        }
 
         if (auto *vocoder = safeThis->editorController
                                 ? safeThis->editorController->getVocoder()

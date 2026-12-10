@@ -298,7 +298,8 @@ bool PitchNetPlaybackRenderer::processBlock(
   // project shared across all plugin instances, so voicing it here bled the
   // wrong audio across tracks and masked publication bugs.
   buffer.clear();
-  renderProcessedRegions(buffer, timeInSamples, numSamples);
+  renderProcessedRegions(buffer, timeInSamples, numSamples,
+                         realtime == juce::AudioProcessor::Realtime::yes);
   return true;
 }
 

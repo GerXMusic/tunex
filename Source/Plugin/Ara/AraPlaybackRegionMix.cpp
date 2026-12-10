@@ -7,6 +7,7 @@
 #include "../ARADocumentController.h"
 #include "../../Models/Project.h"
 #include "../PitchNetAudioModification.h"
+#include "../../Audio/Render/OfflineAudioPolicy.h"
 #include "../../Utils/Diagnostics/AraDiagnostics.h"
 #include "AraRenderHelpers.h"
 
@@ -17,7 +18,7 @@
 
 bool PitchNetPlaybackRenderer::renderProcessedRegions(
     juce::AudioBuffer<float> &buffer, juce::int64 timeInSamples,
-    int numSamples) {
+    int numSamples, bool realtime) {
   // Per-region playback (VocalNet's model): a region that was CHANGED plays
   // the processed audio stored on its ARA modification; a region that was NOT
   // changed plays its raw ARA source. This is per-region and works with the
@@ -79,6 +80,18 @@ bool PitchNetPlaybackRenderer::renderProcessedRegions(
 
     bool renderedRegion = false;
 
+    // 0.5.9 (D-497): en un render offline no se sirve audio anterior a la
+    // última edición. Si las revisiones no coinciden la región calla (falla
+    // visible) en vez de exportar la versión vieja; en tiempo real sigue
+    // sonando lo publicado hasta que llegue el render.
+    bool offlineStaleRegion = false;
+    if (auto *staleCheck =
+            region->getAudioModification<PitchNetAudioModification>())
+      offlineStaleRegion = !offlineMayServeAudio(
+          realtime, staleCheck->getLiveModelRevision(),
+          staleCheck->getPublishedModelRevision());
+
+    if (!offlineStaleRegion) {
       if (auto *modification =
               region->getAudioModification<PitchNetAudioModification>()) {
       auto lock = modification->tryLockProcessedAudio();
@@ -155,6 +168,7 @@ bool PitchNetPlaybackRenderer::renderProcessedRegions(
         }
       }
       }
+    }
 
 #if PITCHNET_ARA_DIAGNOSTICS && PITCHNET_LOGGING_ENABLED
     if (renderedRegion)
@@ -164,7 +178,7 @@ bool PitchNetPlaybackRenderer::renderProcessedRegions(
     bool rawAttempted = false;
     bool rawHadResources = false;
 
-    if (!renderedRegion && intersectsBlock) {
+    if (!renderedRegion && !offlineStaleRegion && intersectsBlock) {
       auto *source = region->getAudioModification()->getAudioSource();
       auto it = source != nullptr ? readers.find(source) : readers.end();
       auto rawState = rawResamplingStates.find(region);

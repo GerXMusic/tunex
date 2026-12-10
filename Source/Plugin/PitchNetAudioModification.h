@@ -192,6 +192,23 @@ public:
     return processedAudio != nullptr && processedAudio->hasAudio();
   }
 
+  // 0.5.9 (D-497): revisiones vivas para el renderer offline. live = modelo
+  // actual de la edicion; published = modelo del audio que se sirve. En
+  // tiempo real se sirve siempre; offline solo si coinciden (si no, la region
+  // calla en vez de exportar la version vieja). 0 = legado.
+  void setLiveModelRevision(juce::uint64 revision) {
+    liveModelRevision.store(revision, std::memory_order_release);
+  }
+  juce::uint64 getLiveModelRevision() const {
+    return liveModelRevision.load(std::memory_order_acquire);
+  }
+  void setPublishedModelRevision(juce::uint64 revision) {
+    publishedModelRevision.store(revision, std::memory_order_release);
+  }
+  juce::uint64 getPublishedModelRevision() const {
+    return publishedModelRevision.load(std::memory_order_acquire);
+  }
+
   bool copyProcessedAudio(juce::AudioBuffer<float> &buffer,
                           double &sampleRateOut,
                           juce::int64 &startSampleOut) const {
@@ -292,6 +309,8 @@ private:
   const juce::String liveKey;
   mutable ProcessedLockType processedAudioLock;
   std::unique_ptr<ProcessedRegionData> processedAudio;
+  std::atomic<juce::uint64> liveModelRevision{0};
+  std::atomic<juce::uint64> publishedModelRevision{0};
   mutable juce::MemoryBlock projectArchive;
   // D-179: latest engine written for this modification by any instance. The
   // per-instance Project copies are caches; this is the shared value the other

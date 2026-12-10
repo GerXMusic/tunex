@@ -63,8 +63,12 @@ void HostTransportController::setHostAudio(const juce::AudioBuffer<float> &buffe
         safeThis->toolbar.setTransportEnabled(true);
         safeThis->applyCachedHostLoopRange();
 
-        safeThis->pitchViewInitialized = false;
-        safeThis->fitAnalyzedPitchRangeToView(*project);
+        // 0.5.9 (D-498): sólo la primera apertura ajusta el rango vertical.
+        if (!safeThis->firstVerticalFitDone) {
+          safeThis->firstVerticalFitDone = true;
+          safeThis->pitchViewInitialized = false;
+          safeThis->fitAnalyzedPitchRangeToView(*project);
+        }
 
         auto *vocoder = safeThis->editorController
                             ? safeThis->editorController->getVocoder()
@@ -471,3 +475,13 @@ void HostTransportController::updateHostTempoMap(
   // The ghosts are placed through the tempo map, so a new map moves them.
   owner.refreshMidiGuideUi();
 }
+
+void MainComponent::focusTimelineRangeOnFirstView(double startSeconds,
+                                                  double endSeconds)
+{
+  if (!pitchnet::shouldFocusRegionOnActivation(!firstHorizontalFocusDone))
+    return;
+  firstHorizontalFocusDone = true;
+  focusTimelineRange(startSeconds, endSeconds);
+}
+

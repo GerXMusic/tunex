@@ -416,9 +416,9 @@ public:
 
   // Zoom with optional center point
   void setPixelsPerSecond(float pps, bool centerOnCursor = false);
-  void setPixelsPerSemitone(float pps, float anchorContentY = -1.0f);
-  float getPixelsPerSecond() const { return pixelsPerSecond; }
-  float getPixelsPerSemitone() const { return pixelsPerSemitone; }
+  void setPixelsPerSemitone(float pps, float anchorContentY = -1.0f, const char *origin = "direct");
+  int getPpsWriteCount() const { return ppsWriteCount; } juce::String getLastPpsOrigin() const { return lastPpsOrigin; } std::function<void(float)> onPitchZoomChanged; // D-499
+  float getPixelsPerSecond() const { return pixelsPerSecond; } float getPixelsPerSemitone() const { return pixelsPerSemitone; }
 
   // 0.3.7 (V3): visible formant strip for a note. It is as wide as the note
   // and very low; its centre is the grab point at the real displaced row.
@@ -518,8 +518,7 @@ public:
   double getLastPaintDurationMs() const { return lastPaintDurationMs; }
   double getMaxPaintDurationMs() const { return maxPaintDurationMs; }
   void setScrollY(double y);
-  double getScrollY() const { return scrollY; }
-  // End of the scrollable timeline, in the canvas's (project) time.
+  double getScrollY() const { return scrollY; } // End of the scrollable timeline, in the canvas's (project) time.
   double getTimelineDuration() const;
   // Start of the scrollable timeline: 0 in Clip mode; the host's time zero,
   // expressed in project time, in Track mode (may be negative).
@@ -931,6 +930,7 @@ private:
   std::unique_ptr<PitchCurveRenderer> pitchCurveRenderer;
   std::unique_ptr<NoteRenderer> previewNoteRenderer;
   std::unique_ptr<PitchCurveRenderer> previewCurveRenderer;
+  int ppsWriteCount = 0; juce::String lastPpsOrigin;
   struct InactiveLayerKey
   {
     double scrollX = 0.0, scrollY = 0.0, displayOffset = 0.0;

@@ -61,6 +61,19 @@ inline bool shouldFitPitchRange(bool hasNotes, bool hasAnalyzed)
     return hasAnalyzed || hasNotes;
 }
 
+// 0.5.9 (D-498): la vista sólo se recoloca en la primera apertura. Cambiar de
+// pista o terminar un análisis no puede mover scroll ni zoom: el usuario ya
+// eligió dónde mira.
+inline bool shouldFocusRegionOnActivation(bool firstOpen)
+{
+    return firstOpen;
+}
+
+inline bool shouldRefitPitchRangeOnBind(bool firstOpen)
+{
+    return firstOpen;
+}
+
 // D-176: the Rendering card shows the document's engine, or the shared
 // preference for a legacy document without its own value.
 inline SynthesisEngineType displayedSynthesisEngine(

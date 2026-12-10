@@ -345,7 +345,7 @@ bool PitchNetAudioProcessor::showAraRegionProjectIfActive(
   mainComponent->hideAnalysisProgress();
   {
     const auto span = activeRegionSpanInModificationTime();
-    mainComponent->focusTimelineRange(span.first, span.second);
+    mainComponent->focusTimelineRangeOnFirstView(span.first, span.second);
   }
   return true;
 }

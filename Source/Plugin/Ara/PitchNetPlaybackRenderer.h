@@ -71,7 +71,8 @@ private:
   // rendered. Output buffer must be pre-cleared. This is the ONLY source of
   // ARA transport playback — no realtime-engine fallback.
   bool renderProcessedRegions(juce::AudioBuffer<float> &buffer,
-                              juce::int64 timeInSamples, int numSamples);
+                              juce::int64 timeInSamples, int numSamples,
+                              bool realtime);
   void syncHostLoopState(PitchNetDocumentController *docCtrl,
                          const juce::AudioPlayHead::PositionInfo &posInfo,
                          bool shouldSyncUi);

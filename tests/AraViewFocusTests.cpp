@@ -52,6 +52,12 @@ int main()
     testPitchFitUsesNotesBeforeHydration();
     testDocumentEngineFallsBackToThePreference();
 
+    // 0.5.9 (D-498): la vista sólo se recoloca en la primera apertura.
+    CHECK(pitchnet::shouldFocusRegionOnActivation(true));
+    CHECK(!pitchnet::shouldFocusRegionOnActivation(false));
+    CHECK(pitchnet::shouldRefitPitchRangeOnBind(true));
+    CHECK(!pitchnet::shouldRefitPitchRangeOnBind(false));
+
     std::cout << "ARA view focus tests passed\n";
     return 0;
 }

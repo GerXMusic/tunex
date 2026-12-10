@@ -40,6 +40,12 @@ public:
   juce::String getSelectedDevice() const { return currentDevice; }
   int getGPUDeviceId() const { return gpuDeviceId; }
   PitchDetectorType getPitchDetectorType() const { return pitchDetectorType; }
+  // 0.5.9 (D-500): la fila Idioma vive en General; estas pastillas permiten
+  // comprobar el control sin ratón.
+  juce::ComboBox &getLanguageComboBox() { return languageComboBox; }
+  bool hasLanguageControl() const { return languageComboBox.isVisible(); }
+  juce::String getSelectedLanguageCode() const { return selectedLanguageCode; }
+  void applyLanguageSelection(const juce::String &languageCode);
 
   // Plugin mode (disables audio device settings)
   bool isPluginMode() const { return pluginMode; }
@@ -160,6 +166,10 @@ private:
   void updateTabButtonStyles();
   void updateTabVisibility();
   bool shouldShowGpuDeviceList() const;
+  void rebuildLanguageCombo();
+  void setupLanguageRow();
+  void refreshLanguageRow();
+  void handleLanguageComboChanged();
 
   bool pluginMode = false;
   juce::AudioDeviceManager *deviceManager = nullptr;
@@ -175,6 +185,9 @@ private:
 
   juce::Label pitchDetectorLabel;
   StyledComboBox pitchDetectorComboBox;
+  juce::Label languageLabel;
+  StyledComboBox languageComboBox;
+  juce::String selectedLanguageCode;
   juce::Label selectionAuditionLabel;
   juce::ToggleButton selectionAuditionToggle;
   juce::Label gameChunksDebugLabel;

@@ -49,14 +49,11 @@ constexpr int kPitchCardHeight =
 constexpr int kBrightnessCardHeight =
     kInnerPadY + kSectionLabelHeight + kSectionLabelGap + kBrightnessRowHeight +
     kRowGap + kBrightnessRowHeight + kInnerPadY;
-constexpr int kLanguageCardHeight =
-    kInnerPadY + kSectionLabelHeight + kSectionLabelGap + kLanguageRowHeight + kInnerPadY;
-
-// Five cards are always present - Rendering, Language, Time, Pitch and UI
-// Brightness - so four gaps sit between them.
+// 0.5.9 (D-500): la tarjeta de idioma se retiró de este panel; la elección
+// vive en Configuración > General. Quedan cuatro tarjetas y tres huecos.
 constexpr int kPreferredPanelHeight =
-    kCardPadY * 2 + kCardGap * 4 + kSynthesisCardHeight + kLanguageCardHeight +
-    kTimeCardHeight + kPitchCardHeight + kBrightnessCardHeight;
+    kCardPadY * 2 + kCardGap * 3 + kSynthesisCardHeight + kTimeCardHeight +
+    kPitchCardHeight + kBrightnessCardHeight;
 
 // "System default" sits above the real languages in the picker.
 constexpr int kLanguageMenuAutoId = 7601;
@@ -258,12 +255,13 @@ ParameterPanel::ParameterPanel()
                                      juce::Colour(0xFF9B9B9Bu));
     brightnessSectionLabel.setFont(AppFont::getBoldFont(16.0f));
 
-    // Language card: always present, directly below Rendering.
-    addAndMakeVisible(languageSectionLabel);
+    // 0.5.9 (D-500): idioma movido a Configuración > General. El botón queda
+    // construido (la clase se conserva) pero no se muestra ni se coloca.
     languageSectionLabel.setColour(juce::Label::textColourId, juce::Colour(0xFF9B9B9Bu));
     languageSectionLabel.setFont(AppFont::getBoldFont(16.0f));
-    addAndMakeVisible(languageSelectorButton);
     languageSelectorButton.addListener(this);
+    languageSectionLabel.setVisible(false);
+    languageSelectorButton.setVisible(false);
     selectedLanguageCode = Localization::getInstance().getPersistedLanguageCode();
 
     for (auto* toggle : { &snapToSemitonesToggle, &timelineSnapCycleToggle })
@@ -599,30 +597,17 @@ void ParameterPanel::resized()
         synthesisCardBottom - synthesisCardStart);
 
     // =========================================================================
-    // LANGUAGE CARD
-    //
-    // Sits directly below Rendering and is always present, so its height is
-    // part of kPreferredPanelHeight.
+    // 0.5.9 (D-500): la tarjeta de idioma se retiró de este panel. La clase
+    // conserva sus miembros y el menú, pero no se coloca ni se pinta.
     // =========================================================================
-    const int languageCardStart = synthesisCardBottom + cardGap;
-    bounds = juce::Rectangle<int>(cardArea.getX() + innerPadX,
-                                  languageCardStart + innerPadY,
-                                  cardArea.getWidth() - innerPadX * 2,
-                                  cardArea.getBottom() - languageCardStart - innerPadY * 2);
-
-    languageSectionLabel.setBounds(bounds.removeFromTop(kSectionLabelHeight));
-    bounds.removeFromTop(kSectionLabelGap);
-    languageSelectorButton.setBounds(bounds.removeFromTop(kLanguageRowHeight));
-
-    const int languageCardBottom = bounds.getY() + innerPadY;
-    languageCardBounds = juce::Rectangle<int>(cardArea.getX(), languageCardStart,
-                                              cardArea.getWidth(),
-                                              languageCardBottom - languageCardStart);
+    languageCardBounds = {};
+    languageSectionLabel.setBounds({});
+    languageSelectorButton.setBounds({});
 
     // =========================================================================
     // TIME CARD
     // =========================================================================
-    const int timeCardStart = languageCardBottom + cardGap;
+    const int timeCardStart = synthesisCardBottom + cardGap;
     bounds = juce::Rectangle<int>(cardArea.getX() + innerPadX, timeCardStart + innerPadY,
                                    cardArea.getWidth() - innerPadX * 2, cardArea.getBottom() - timeCardStart - innerPadY * 2);
 

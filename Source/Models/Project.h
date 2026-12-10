@@ -3,6 +3,7 @@
 #include "../JuceHeader.h"
 #include "Note.h"
 #include "MidiGuide.h"
+#include <cstdint>
 #include <optional>
 #include <vector>
 #include <memory>
@@ -263,6 +264,19 @@ public:
     }
     // Buffer autoritativo para el publish (procesado u original con crossfade).
     juce::AudioBuffer<float> buildPublishAudio() const;
+    // 0.5.9 (D-494): buffer que se persiste como audio editado. Es el render
+    // procesado, sin la vista de bypass: guardar con bypass activo no puede
+    // convertir el original en el audio del archivo.
+    juce::AudioBuffer<float> buildPersistenceAudio() const;
+
+    // 0.5.9 (D-494): revisión del modelo (huella de notas y parámetros
+    // audibles) y revisión del modelo que produjo el audio persistido. Se
+    // guardan en el archivo para decidir si el audio está vigente al cargar.
+    std::uint64_t computeModelFingerprint() const;
+    std::uint64_t getModelRevision() const { return modelRevision; }
+    void setModelRevision(std::uint64_t revision) { modelRevision = revision; }
+    std::uint64_t getAudioRevision() const { return audioRevision; }
+    void setAudioRevision(std::uint64_t revision) { audioRevision = revision; }
 
     float getFormantShift() const { return formantShift; }
     void setFormantShift(float shift) { formantShift = shift; }
@@ -463,6 +477,10 @@ private:
     int editedBlockCursor = -1;
 
     bool modified = false;
+
+    // 0.5.9 (D-494): revisiones de modelo/audio persistidas con el archivo.
+    std::uint64_t modelRevision = 0;
+    std::uint64_t audioRevision = 0;
 
     LoopRange loopRange;
     bool useProjectKey = true;

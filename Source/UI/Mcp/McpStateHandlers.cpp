@@ -500,7 +500,55 @@ void McpCommandController::handleUiState(MainComponent::McpCommandContext &ctx)
   response->setProperty("engine_editing_enabled",
                         owner.enginePanel.isEngineEditingEnabled());
   response->setProperty("host_playing", owner.queryHostPlaying());
+  // 0.5.9 (D-501): puertas de la audición por clic de nota.
+  response->setProperty(
+      "audition_requests",
+      static_cast<int>(owner.auditionRequests.load(std::memory_order_relaxed)));
+  response->setProperty(
+      "audition_played",
+      static_cast<int>(owner.auditionPlayed.load(std::memory_order_relaxed)));
+  response->setProperty("audition_gate", owner.lastAuditionGate);
+  // 0.5.9 (D-499): zoom vertical, escrituras medidas y slider.
+  response->setProperty("pps_writes", owner.pianoRoll.getPpsWriteCount());
+  response->setProperty("pps_origin", owner.pianoRoll.getLastPpsOrigin());
+  response->setProperty("pps_y", owner.pianoRoll.getPixelsPerSemitone());
+  response->setProperty("zoom_y_slider",
+                        owner.pianoRollView.getZoomYSliderValue());
   response->setProperty("render_phase",
                         RenderState::phaseName(owner.renderState.phase()));
   response->setProperty("ok", true);
 }
+
+void MainComponent::handleMcpAuditionNote(McpCommandContext &ctx)
+{
+  auto *project = ctx.project;
+  auto &request = ctx.request;
+  auto *response = &ctx.response;
+  const auto indicesVar = request.getProperty("indices", juce::var());
+  std::vector<int> indices;
+  if (indicesVar.isArray())
+    for (const auto &value : *indicesVar.getArray())
+      indices.push_back(static_cast<int>(value));
+  if (indices.empty())
+  {
+    response->setProperty("error", "audition_note necesita indices.");
+    return;
+  }
+
+  auto &notes = project->getNotes();
+  const int playedBefore = auditionPlayed.load(std::memory_order_relaxed);
+  for (int index : indices)
+  {
+    if (index < 0 || index >= static_cast<int>(notes.size()))
+      continue;
+    auditionSelectedNote(notes[static_cast<size_t>(index)]);
+  }
+  response->setProperty("requests",
+                        auditionRequests.load(std::memory_order_relaxed));
+  response->setProperty("played", auditionPlayed.load(std::memory_order_relaxed));
+  response->setProperty("played_delta",
+                        auditionPlayed.load(std::memory_order_relaxed) - playedBefore);
+  response->setProperty("gate", lastAuditionGate);
+  response->setProperty("ok", true);
+}
+

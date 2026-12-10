@@ -43,6 +43,12 @@ public:
   bool isTrackViewMode() const { return pianoRoll.isTrackViewMode(); }
   void setShowSegmentsDebug(bool show);
   PianoRollComponent &getPianoRoll() { return pianoRoll; }
+  // 0.5.9 (D-499): el slider vertical debe seguir al piano roll en cada
+  // escritura, no sólo en el tick del timer.
+  float getZoomYSliderValue() const
+  {
+    return static_cast<float>(zoomYSlider.getValue());
+  }
   std::function<void()> onAutoZoomRequested;
 
   // Melodyne tool pill: shown on a right click over the canvas.

@@ -1,4 +1,4 @@
-ï»¿#include "Main/DeferredRenderQueue.h"
+#include "Main/DeferredRenderQueue.h"
 #include "MainComponent.h"
 #include "GpuDeviceList.h"
 #include "AraViewFocusPolicy.h"
@@ -308,7 +308,7 @@ void MainComponent::restoreViewportState(
     return;
 
   pianoRoll.setPixelsPerSecond(state.pixelsPerSecond, false);
-  pianoRoll.setPixelsPerSemitone(state.pixelsPerSemitone, 0.0f);
+  pianoRoll.setPixelsPerSemitone(state.pixelsPerSemitone, 0.0f, "restore");
   pianoRoll.setScrollX(state.scrollX);
   pianoRoll.setScrollY(state.scrollY);
   toolbar.setZoom(pianoRoll.getPixelsPerSecond());
@@ -619,7 +619,7 @@ void MainComponent::handleMcpViewSet(McpCommandContext &ctx)
   if (numberProperty("pixels_per_second", value))
     pianoRoll.setPixelsPerSecond(static_cast<float>(value));
   if (numberProperty("pixels_per_semitone", value))
-    pianoRoll.setPixelsPerSemitone(static_cast<float>(value));
+    pianoRoll.setPixelsPerSemitone(static_cast<float>(value), -1.0f, "mcp");
 
   bool centeredTime = false;
   double centerSeconds = 0.0;
@@ -1006,12 +1006,12 @@ void MainComponent::handleMcpSetNoteEngine(McpCommandContext &ctx)
     for (const auto &value : *indicesVar.getArray())
       indices.push_back(static_cast<int>(value));
   if (!engineValid || indices.empty())
-    response->setProperty("error", "Se requieren Ã­ndices de nota y un motor vÃ¡lido: Inherit, Vocoder, PSOLA o Pitchcore.");
+    response->setProperty("error", "Se requieren índices de nota y un motor válido: Inherit, Vocoder, PSOLA o Pitchcore.");
   else if (isPlaying || queryHostPlaying())
   {
     // D-288: misma regla que la UI; el canal no puede discrepar de ella.
     response->setProperty("error",
-                          "Para cambiar de motor hay que parar la reproducciÃ³n (D-288).");
+                          "Para cambiar de motor hay que parar la reproducción (D-288).");
     response->setProperty("blocked_while_playing", true);
   }
   else
@@ -1022,7 +1022,7 @@ void MainComponent::handleMcpSetNoteEngine(McpCommandContext &ctx)
     {
       if (index < 0 || index >= static_cast<int>(notes.size()))
       {
-        response->setProperty("error", "Ãndice de nota fuera de rango; no se aplicÃ³ ningÃºn cambio.");
+        response->setProperty("error", "Índice de nota fuera de rango; no se aplicó ningún cambio.");
         break;
       }
       before.add(noteEngineToString(notes[static_cast<size_t>(index)].getEngine()));
@@ -1056,7 +1056,7 @@ void MainComponent::handleMcpSetNoteEngine(McpCommandContext &ctx)
       response->setProperty("engine", engineText);
       response->setProperty("ok", refused == 0);
       if (refused > 0)
-        response->setProperty("error", "D-129 rechazÃ³ notas sin silencio vÃ¡lido; ver refused y unchanged_indices.");
+        response->setProperty("error", "D-129 rechazó notas sin silencio válido; ver refused y unchanged_indices.");
     }
   }
 }
@@ -1173,7 +1173,7 @@ void MainComponent::handleMcpSetSynthesisEngine(McpCommandContext &ctx)
   {
     // D-288: misma regla que la UI.
     response->setProperty("error",
-                          "Para cambiar de motor hay que parar la reproducciÃ³n (D-288).");
+                          "Para cambiar de motor hay que parar la reproducción (D-288).");
     response->setProperty("blocked_while_playing", true);
   }
   else
@@ -1524,7 +1524,7 @@ void MainComponent::serviceEditRender()
 // D-285: red por si un cierre se pierde igual. Si el estado dice que hay un
 // render en vuelo pero no hay ninguna peticion viva durante 3 s, se suelta la
 // cadena y se re-arma un intento (uno por revision). No es un parche del
-// sintoma â€”ese lo cierran los pestillos de finishBackendRenderâ€”, es lo que
+// sintoma —ese lo cierran los pestillos de finishBackendRender—, es lo que
 // impide que un cierre perdido vuelva a dejar el editor sin poder renderizar.
 void MainComponent::rescueStalledRender()
 {
@@ -1863,22 +1863,15 @@ void MainComponent::applyBypassProcessing(bool bypassed)
   if (project->isBypassProcessing() == bypassed)
     return;
 
-  // D-267 (S5): mismo camino que cualquier edicion audible (D-247): estado del
-  // documento, dirty y render. Sin el render, el ARA silencia la region
-  // mientras hay algo pendiente.
+  // 0.5.9 (D-495): el bypass es una vista del audio ya renderizado, no una
+  // edicion. Se publica por intercambio del buffer (abajo, vía
+  // notifyProjectDataChanged) sin marcar dirty, sin agendar render y sin
+  // pasar por la cadena de bloques. El estado del documento sigue siendo la
+  // fuente de verdad para el botón y la curva.
   project->setBypassProcessing(bypassed);
-  markRenderDirty();
-  // Tarea 3: la vista sigue al estado del documento (curva de fuente en gris).
   pianoRoll.setBypassView(bypassed);
   toolbar.setBypassState(bypassed);
-  // El bypass no tiene notas sucias que renderizar: la publicacion la pide
-  // onPitchEditFinished. La cola de bloques queda vacia para que el estado
-  // derivado no se quede en Dirty (D-266) ni el ARA silencie la region.
-  renderState.deferredRenderPending = false;
-  renderState.editRenderScheduled = false;
   notifyProjectDataChanged();
-  if (isPluginMode() && onPitchEditFinished)
-    onPitchEditFinished();
 }
 
 void MainComponent::onZoomChanged(float pixelsPerSecond)

@@ -153,14 +153,24 @@ PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
   zoomYSlider.setSliderStyle(juce::Slider::LinearVertical);
   zoomYSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
   zoomYSlider.setLookAndFeel(&floatingZoomSliderLookAndFeel);
-  zoomYSlider.setRange(MIN_PIXELS_PER_SEMITONE, MAX_PIXELS_PER_SEMITONE, 0.1);
+  // 0.5.9 (D-499): paso 0,01 para que el slider pueda representar el valor
+  // exacto que escribe el piano roll (con 0,1 el redondeo daba deriva falsa).
+  zoomYSlider.setRange(MIN_PIXELS_PER_SEMITONE, MAX_PIXELS_PER_SEMITONE, 0.01);
   zoomYSlider.setValue(pianoRoll.getPixelsPerSemitone(),
                        juce::dontSendNotification);
   zoomYSlider.onValueChange = [this]()
   {
     pianoRoll.setPixelsPerSemitone(static_cast<float>(zoomYSlider.getValue()),
                                    static_cast<float>(pianoRoll.getVisibleContentHeight()) *
-                                       0.5f);
+                                       0.5f,
+                                   "slider");
+  };
+  // 0.5.9 (D-499): cualquier escritura del piano roll se refleja en el slider
+  // al instante (sin esperar al timer). El timer sigue como red de seguridad.
+  pianoRoll.onPitchZoomChanged = [this](float pps)
+  {
+    if (std::abs(zoomYSlider.getValue() - pps) > 0.01)
+      zoomYSlider.setValue(pps, juce::dontSendNotification);
   };
 
   autoZoomButton.setImage(juce::ImageFileFormat::loadFrom(

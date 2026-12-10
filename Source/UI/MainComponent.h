@@ -275,6 +275,7 @@ public:
   void updateHostAudioTimelineOffset(double timelineOffsetSeconds) override;
   void clearHostAudio() override;
   void focusTimelineRange(double startSeconds, double endSeconds) override;
+  void focusTimelineRangeOnFirstView(double startSeconds, double endSeconds); // D-498
 
   // Plugin mode callbacks
   std::function<void()>
@@ -588,6 +589,7 @@ private:
   void handleMcpSetNoteEngine(McpCommandContext &ctx);
   void handleMcpSetBypass(McpCommandContext &ctx);
   void handleMcpClickBypass(McpCommandContext &ctx);
+  void handleMcpAuditionNote(McpCommandContext &ctx); // D-501
   void handleMcpResetNotes(McpCommandContext &ctx);
   void handleMcpProbeAudio(McpCommandContext &ctx);
   void handleMcpDumpAudio(McpCommandContext &ctx);
@@ -741,7 +743,7 @@ private:
   // 0.4.0 (V2): selection preview state. The generation token invalidates an
   // in-flight stop timer when a new click or a transport command takes over.
   bool selectionAuditionEnabled = false;
-  bool selectionAuditionActive = false;
+  std::atomic<int> auditionRequests{0}, auditionPlayed{0}; juce::String lastAuditionGate; bool selectionAuditionActive = false; // D-501
   int selectionAuditionGeneration = 0;
 
   // Sync flag to prevent infinite loops
@@ -970,8 +972,7 @@ private:
   // V3 0.2.x: once the first project has framed its pitch range, switching
   // layers keeps the vertical view (like the horizontal slider) instead of
   // re-fitting every project. Explicit fits reset/force it.
-  bool pitchViewInitialized = false;
-  bool pendingViewRetryScheduled = false;
+  bool pitchViewInitialized = false, firstHorizontalFocusDone = false, firstVerticalFitDone = false, pendingViewRetryScheduled = false; // D-498
   int pendingViewRetries = 0;
   double pendingTimelineFocusStart = 0.0;
   double pendingTimelineFocusEnd = 0.0;

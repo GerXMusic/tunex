@@ -11,22 +11,13 @@
 #include "../ARADocumentController.h"
 #include "../PitchNetAudioModification.h"
 #include "../../Utils/Diagnostics/AraDiagnostics.h"
+#include "../../Audio/Render/RenderMergePolicy.h"
 #include "../Ara/AraRegionSpan.h"
 
 #include <cmath>
 
 namespace {
 #if JucePlugin_Enable_ARA
-void mergeRenderedState(Project &target, const Project &rendered) {
-  auto &targetAudio = target.getAudioData();
-  const auto &renderedAudio = rendered.getAudioData();
-  targetAudio.waveform.makeCopyOf(renderedAudio.waveform);
-  targetAudio.timelineOffsetSeconds = renderedAudio.timelineOffsetSeconds;
-  targetAudio.playbackRegionRanges = renderedAudio.playbackRegionRanges;
-
-  target.applyRenderedNoteState(rendered);
-}
-
 bool clearProcessedRegionAudio(PitchNetAudioModification *modification) {
   if (modification == nullptr)
     return false;
@@ -97,6 +88,10 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
   juce::Component::SafePointer<juce::Component> safeMain(
       mainComponent ? mainComponent->getComponent() : nullptr);
 
+  // 0.5.9 (D-496): huella del modelo que se manda a renderizar. Al volver, si
+  // el modelo vivo ya no es éste, el resultado es viejo y no se publica.
+  const auto renderModelFingerprint = projectToRender.computeModelFingerprint();
+
   const auto renderRegionKey = target != nullptr ? targetKey : activeRegionKey;
   const auto renderRegionRevision =
       renderActiveAraRegion ? araRegions[renderRegionKey].revision : 0;
@@ -126,7 +121,7 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
       [this, controller, renderActiveAraRegion, renderRegionKey, renderRegionRevision,
        renderModification, renderStartSampleInModification,
        renderRegionStartSeconds, renderRegionEndSeconds,
-       target, clearFlushGate](bool success) {
+       renderModelFingerprint, target, clearFlushGate](bool success) {
         if (renderActiveAraRegion) {
           const auto current = araRegions.find(renderRegionKey);
           if (current == araRegions.end() ||
@@ -164,12 +159,22 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
             if (persistentProject == nullptr)
               persistentProject = araRegions[renderRegionKey].project.get();
 
-            if (persistentProject != nullptr)
-              mergeRenderedState(*persistentProject, *renderedProject);
-            else
+            // 0.5.9 (D-496): un render tardío no puede pisar una edición más
+            // nueva. Si el modelo vivo cambió desde la petición, se descarta
+            // entero; la edición nueva ya tiene su propio render encolado.
+            const bool renderIsCurrent =
+                persistentProject == nullptr ||
+                renderedStateIsCurrent(
+                    persistentProject->computeModelFingerprint(),
+                    renderModelFingerprint);
+            if (persistentProject != nullptr) {
+              if (renderIsCurrent)
+                mergeRenderedState(*persistentProject, *renderedProject);
+            } else {
               araRegions[renderRegionKey].project =
                   std::make_unique<Project>(*renderedProject);
-            if (renderRegionKey == activeRegionKey)
+            }
+            if (renderIsCurrent && renderRegionKey == activeRegionKey)
               publishPersistentProjectSnapshot(*renderedProject);
 
             if (renderModification != nullptr) {
@@ -179,7 +184,7 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
                     projectArchive.getData(), projectArchive.getSize());
             }
 
-            if (renderModification != nullptr &&
+            if (renderIsCurrent && renderModification != nullptr &&
                 projectHasRegionEdits(*renderedProject) &&
                 audioData.waveform.getNumSamples() > 0) {
               const double processedRate =
@@ -197,6 +202,9 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
               // synthesizer commits whole engine blocks now, so that copy both
               // discarded the block's outer audio and created a hard splice
               // inside a sounding note. The whole buffer is authoritative.
+              // El buffer publicado es la vista (con bypass, el original); la
+              // persistencia es la waveform procesada del archivo del proyecto
+              // (D-494). Aquí se publica lo que el host debe sonar ahora.
               juce::AudioBuffer<float> processedSlice;
               processedSlice = renderedProject->buildPublishAudio();
               ARA_DIAG("publish[render] mod=" + ARA_DIAG_PTR(renderModification) +
@@ -210,22 +218,38 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
               renderModification->setProcessedAudio(
                   processedSlice, processedRate,
                   /*startSampleInModification*/ 0);
+              // 0.5.9 (D-497): lo publicado corresponde al modelo que se
+              // acaba de renderizar; el renderer offline puede servirlo.
+              renderModification->setLiveModelRevision(
+                  static_cast<juce::uint64>(renderModelFingerprint));
+              renderModification->setPublishedModelRevision(
+                  static_cast<juce::uint64>(renderModelFingerprint));
               renderModification->notifyContentChanged(
                   juce::ARAContentUpdateScopes::samplesAreAffected(), true);
               for (auto *region : renderModification->getPlaybackRegions())
                 if (region != nullptr)
                   region->notifyContentChanged(
                       juce::ARAContentUpdateScopes::samplesAreAffected(), true);
-            } else if (ARA_DIAG("clear[render] mod=" +
-                                ARA_DIAG_PTR(renderModification) + " key=" +
-                                renderRegionKey),
-                       clearProcessedRegionAudio(renderModification)) {
-              renderModification->notifyContentChanged(
-                  juce::ARAContentUpdateScopes::samplesAreAffected(), true);
-              for (auto *region : renderModification->getPlaybackRegions())
-                if (region != nullptr)
-                  region->notifyContentChanged(
-                      juce::ARAContentUpdateScopes::samplesAreAffected(), true);
+            } else if (renderIsCurrent && renderModification != nullptr) {
+              // Sin ediciones la fuente es el audio vigente.
+              renderModification->setLiveModelRevision(
+                  static_cast<juce::uint64>(renderModelFingerprint));
+              renderModification->setPublishedModelRevision(
+                  static_cast<juce::uint64>(renderModelFingerprint));
+            }
+            if (renderIsCurrent && renderModification != nullptr &&
+                !projectHasRegionEdits(*renderedProject)) {
+              ARA_DIAG("clear[render] mod=" +
+                       ARA_DIAG_PTR(renderModification) + " key=" +
+                       renderRegionKey);
+              if (clearProcessedRegionAudio(renderModification)) {
+                renderModification->notifyContentChanged(
+                    juce::ARAContentUpdateScopes::samplesAreAffected(), true);
+                for (auto *region : renderModification->getPlaybackRegions())
+                  if (region != nullptr)
+                    region->notifyContentChanged(
+                        juce::ARAContentUpdateScopes::samplesAreAffected(), true);
+              }
             }
           } else
 #endif
@@ -374,6 +398,11 @@ void PitchNetAudioProcessor::updateProjectStateFromEditor(
     // analysis-time audio. Only for regions that were actually CHANGED —
     // an unedited region stores nothing and keeps playing its original source.
     if (activeModification != nullptr && projectHasRegionEdits(stateProject)) {
+      // El buffer publicado es la vista (con bypass, el original). La
+      // persistencia del render procesado vive en el archivo del proyecto.
+      const auto modelFingerprint =
+          static_cast<juce::uint64>(stateProject.computeModelFingerprint());
+      activeModification->setLiveModelRevision(modelFingerprint);
       const auto published = stateProject.buildPublishAudio();
       const auto &processed = published;
       const double processedRate =
@@ -392,6 +421,9 @@ void PitchNetAudioProcessor::updateProjectStateFromEditor(
 #endif
         activeModification->setProcessedAudio(processed, processedRate,
                                               /*startSampleInModification*/ 0);
+        // 0.5.9 (D-497): publicar la vista no cambia el modelo; el audio
+        // servible en offline es el de este modelo.
+        activeModification->setPublishedModelRevision(modelFingerprint);
 
         // Tell the host the rendered samples changed (ARAPluginDemo pattern).
         // ARA hosts prefetch/pre-render playback-renderer output ahead of the
@@ -408,6 +440,11 @@ void PitchNetAudioProcessor::updateProjectStateFromEditor(
     } else if (activeModification != nullptr) {
       ARA_DIAG("clear[edit] mod=" + ARA_DIAG_PTR(activeModification) +
                " key=" + activeRegionKey + " reason=noRegionEdits");
+      // Sin ediciones la fuente es el audio vigente para cualquier modelo.
+      const auto modelFingerprint =
+          static_cast<juce::uint64>(stateProject.computeModelFingerprint());
+      activeModification->setLiveModelRevision(modelFingerprint);
+      activeModification->setPublishedModelRevision(modelFingerprint);
       if (clearProcessedRegionAudio(activeModification)) {
         activeModification->notifyContentChanged(
             juce::ARAContentUpdateScopes::samplesAreAffected(), true);

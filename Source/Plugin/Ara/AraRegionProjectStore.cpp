@@ -12,6 +12,7 @@
 #include "../../Audio/DSP/MelSpectrogram.h"
 #include "../../Utils/Core/Localization.h"
 #include "../../Utils/Diagnostics/AraDiagnostics.h"
+#include "../../Audio/Render/RestoredAudioPolicy.h"
 #include "../PitchNetAudioModification.h"
 #include "../ARADocumentController.h"
 #include "AraProjectCoverage.h"
@@ -66,7 +67,16 @@ const Project *PitchNetAudioProcessor::getAraProjectForPreview(
     juce::AudioBuffer<float> processed;
     double rate = 0.0;
     juce::int64 start = 0;
-    if (modification->copyProcessedAudio(processed, rate, start) && start == 0) {
+    const bool hasProcessed =
+        modification->copyProcessedAudio(processed, rate, start) && start == 0;
+    // 0.5.9 (D-494): sólo se acepta el audio guardado si corresponde al
+    // modelo que lo acompaña; si es más viejo, la vista previa queda sin
+    // waveform y la activación pedirá hidratación/re-render. Un archivo v5
+    // (revisiones en cero) mantiene el comportamiento anterior.
+    const auto decision = decideRestoredAudio(
+        it->second.project->getModelRevision(),
+        it->second.project->getAudioRevision(), hasProcessed);
+    if (hasProcessed && decision.useProcessedAudio) {
       const double projectRate = audio.sampleRate > 0 ? audio.sampleRate : rate;
       if (juce::approximatelyEqual(rate, projectRate))
         audio.waveform.makeCopyOf(processed);
@@ -192,9 +202,16 @@ bool PitchNetAudioProcessor::hydrateAraRegionProject(
 
   auto &audioData = project->getAudioData();
 
-  // A freshly split clone arrives with everything already populated, so
-  // hydration is a no-op for it.
-  const bool takesEarlyOut = audioData.waveform.getNumSamples() > 0 &&
+  // A freshly split clone arrives with everything already populated. When the
+  // modification carries processed audio, the revision check below still has
+  // to run: a waveform filled by a previous analysis is the source, not the
+  // saved render (0.5.9/D-494).
+  const bool modificationHasProcessedAudio =
+      regionKey == activeRegionKey && activeModification != nullptr &&
+      activeModification->hasProcessedAudio();
+  const bool takesEarlyOut = !modificationHasProcessedAudio &&
+                             !project->hasRegionEdits() &&
+                             audioData.waveform.getNumSamples() > 0 &&
                              audioData.originalWaveform.getNumSamples() > 0 &&
                              !audioData.melSpectrogram.empty();
   if (takesEarlyOut)
@@ -243,34 +260,61 @@ bool PitchNetAudioProcessor::hydrateAraRegionProject(
   // already contains every saved edit, including global processing. Start from
   // the pristine source - the whole modification, in modification time, with no
   // timeline padding - and let the processed audio replace it where present.
-  if (audioData.waveform.getNumSamples() <= 0) {
+  //
+  // 0.5.9 (D-494): only when the saved audio corresponds to the saved model.
+  // Saving with bypass on used to persist the bypass view (the source), and a
+  // render that finished after a newer edit used to overwrite the model. The
+  // archive now carries the model fingerprint, so stale audio is discarded and
+  // the project is marked for a re-render instead of publishing old audio.
+  // 0.5.9 (D-494): el archivo guarda la waveform procesada y la huella del
+  // modelo que la produjo. La copia publicada en la modificación es la vista
+  // (con bypass puede ser el original) y no se usa como persistencia. Sólo un
+  // archivo v5, sin waveform, recurre a ella como antes.
+  const bool hasArchivedWaveform = audioData.waveform.getNumSamples() > 0;
+  juce::AudioBuffer<float> legacyProcessedAudio;
+  double legacyProcessedRate = 0.0;
+  juce::int64 legacyProcessedStart = 0;
+  bool hasLegacyProcessedAudio = false;
+  if (!hasArchivedWaveform && regionKey == activeRegionKey &&
+      activeModification != nullptr)
+    hasLegacyProcessedAudio = activeModification->copyProcessedAudio(
+        legacyProcessedAudio, legacyProcessedRate, legacyProcessedStart);
+
+  const auto restoredAudioDecision =
+      decideRestoredAudio(project->getModelRevision(),
+                          project->getAudioRevision(),
+                          hasArchivedWaveform || hasLegacyProcessedAudio);
+
+  if (restoredAudioDecision.needsRender) {
+    // The saved render is older than the saved model: keep the source and
+    // schedule the edited ranges again.
+    ARA_DIAG("hydrateStaleAudio key=" + regionKey + " model=" +
+             juce::String(static_cast<juce::int64>(project->getModelRevision())) +
+             " audio=" +
+             juce::String(static_cast<juce::int64>(project->getAudioRevision())));
     audioData.waveform.makeCopyOf(*hydratedSource);
-
-    if (regionKey == activeRegionKey && activeModification != nullptr) {
-      juce::AudioBuffer<float> processedAudio;
-      double processedRate = 0.0;
-      juce::int64 processedStartInModification = 0;
-      const bool hasProcessedAudio = activeModification->copyProcessedAudio(
-          processedAudio, processedRate, processedStartInModification);
-
-      // Processed audio is modification-scoped and stored at offset zero, so
-      // it already IS the edited waveform for the whole take. The previous
-      // timeline splice rebuilt the buffer starting at the region's offset
-      // into the modification, which then got published at offset zero - so
-      // every region read its own offset into an already-offset buffer and
-      // played the wrong part of the take.
-      if (hasProcessedAudio && processedAudio.getNumSamples() > 0) {
-        jassert(processedStartInModification == 0);
-        if (!juce::approximatelyEqual(processedRate, projectSampleRate)) {
-          auto converted = AudioResampler::resample(
-              processedAudio, processedRate, projectSampleRate);
-          if (converted.getNumSamples() > 0)
-            audioData.waveform.makeCopyOf(converted);
-        } else {
-          audioData.waveform.makeCopyOf(processedAudio);
-        }
-      }
+    project->markEditedNotesDirty();
+  } else if (hasArchivedWaveform) {
+    // La waveform del archivo es la procesada vigente: se conserva tal cual.
+    project->setAudioRevision(project->getModelRevision());
+  } else if (hasLegacyProcessedAudio &&
+             legacyProcessedAudio.getNumSamples() > 0) {
+    // Processed audio is modification-scoped and stored at offset zero, so it
+    // already IS the edited waveform for the whole take.
+    jassert(legacyProcessedStart == 0);
+    if (!juce::approximatelyEqual(legacyProcessedRate, projectSampleRate)) {
+      auto converted = AudioResampler::resample(
+          legacyProcessedAudio, legacyProcessedRate, projectSampleRate);
+      if (converted.getNumSamples() > 0)
+        audioData.waveform.makeCopyOf(converted);
+      else
+        audioData.waveform.makeCopyOf(*hydratedSource);
+    } else {
+      audioData.waveform.makeCopyOf(legacyProcessedAudio);
     }
+    project->setAudioRevision(project->getModelRevision());
+  } else {
+    audioData.waveform.makeCopyOf(*hydratedSource);
   }
 
   // Untouched regions and processed renders that no longer cover a
@@ -409,7 +453,7 @@ void PitchNetAudioProcessor::restoreAraRegionProject(const juce::String &regionK
     {
       const auto span = activeRegionSpanInModificationTime();
       const double focusStartMs = juce::Time::getMillisecondCounterHiRes();
-      mainComponent->focusTimelineRange(span.first, span.second);
+      mainComponent->focusTimelineRangeOnFirstView(span.first, span.second);
       lastActivationFocusMs.store(
           juce::Time::getMillisecondCounterHiRes() - focusStartMs);
     }

@@ -279,9 +279,10 @@ void PitchNetAudioProcessor::analyzeAraRegionForCanvas(
           mainComponent->bindRealtimeProcessor(realtimeProcessor);
           canvasShowsActiveAraRegion = true;
 
-          // Once the newly analysed project is on the canvas, bring its ARA
-          // region into view instead of leaving the viewport at the prior one.
-          mainComponent->focusTimelineRange(latestSpan.first, latestSpan.second);
+          // 0.5.9 (D-498): el cierre del análisis NO recoloca la vista. Si el
+          // usuario ya estaba mirando un tramo, moverlo ahí es el síntoma de
+          // "la ventana se mueve entre pistas".
+          juce::ignoreUnused(latestSpan);
         }
 
         if (modification != nullptr) {
