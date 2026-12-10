@@ -4,11 +4,14 @@
 # Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 #
 # Builds the macOS installer from an unpacked macOS release folder (the one
-# that goes into TuneX-<version>-macOS-arm64.zip), so the installer holds
+# that goes into TuneX-<version>-macOS-<arch>.zip), so the installer holds
 # exactly the files of the zip:
 #
-#   packaging/macos/build-pkg.sh <release folder> <version> <output .pkg>
+#   packaging/macos/build-pkg.sh <release folder> <version> <output .pkg> [<TuneXMidiGuide.vst3>]
 #
+# The optional fourth argument (or TUNEX_MIDI_GUIDE) adds the standalone
+# companion as an optional choice; it must be a bundle that was already built
+# and tested in the same cloud run, never a local build (D-276).
 # The installer puts everything into the current user's home, at the same
 # places as the manual steps in INSTALL-macOS.txt, so it replaces a manual
 # install instead of adding a second copy, and needs no administrator
@@ -22,13 +25,14 @@
 # "Open Anyway" or xattr step; only the unsigned .pkg itself does.
 set -euo pipefail
 
-if [ $# -ne 3 ]; then
-    echo "usage: $0 <release folder> <version> <output .pkg>" >&2
+if [ $# -lt 3 ] || [ $# -gt 4 ]; then
+    echo "usage: $0 <release folder> <version> <output .pkg> [<TuneXMidiGuide.vst3>]" >&2
     exit 1
 fi
 src=$1
 version=$2
 out=$3
+guide=${4:-${TUNEX_MIDI_GUIDE:-}}
 here=$(cd "$(dirname "$0")" && pwd)
 
 docs=(LICENSE THIRD_PARTY_NOTICES.txt MODIFICATIONS.md README.md MANUAL.md UNINSTALL-macOS.command licenses)
@@ -36,18 +40,28 @@ for item in "TuneX.vst3" "TuneX.component" models "${docs[@]}"; do
     [ -e "$src/$item" ] || { echo "missing: $src/$item" >&2; exit 1; }
 done
 
+if [ -n "$guide" ]; then
+    [ -d "$guide" ] || { echo "MIDI Guide bundle not found: $guide" >&2; exit 1; }
+    guide_src=$(dirname "$guide")
+    guide_item=$(basename "$guide")
+    [ "$guide_item" = "TuneXMidiGuide.vst3" ] || {
+        echo "the MIDI Guide bundle must be named TuneXMidiGuide.vst3: $guide" >&2; exit 1; }
+    codesign --verify --deep --strict "$guide" 2>/dev/null || {
+        echo "the MIDI Guide bundle is not signed (even ad hoc): $guide" >&2; exit 1; }
+fi
+
 work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
 
 # One component package per choice. Each root holds only what goes into its
 # install location.
 component() {
-    local name=$1 location=$2
-    shift 2
+    local name=$1 location=$2 root=$3
+    shift 3
     mkdir -p "$work/root-$name"
     local item
     for item in "$@"; do
-        ditto --noextattr --noqtn --noacl "$src/$item" "$work/root-$name/$item"
+        ditto --noextattr --noqtn --noacl "$root/$item" "$work/root-$name/$item"
     done
     # Installer "relocates" a bundle to wherever a bundle with the same
     # identifier already is (a build folder, another disk). Turn that off so
@@ -111,9 +125,12 @@ strip_xattrs() {
 }
 
 mkdir -p "$work/pkgs"
-component vst3 "/Library/Audio/Plug-Ins/VST3" "TuneX.vst3"
-component au "/Library/Audio/Plug-Ins/Components" "TuneX.component"
-component models "/Library/Application Support/GerX/TuneX" models "${docs[@]}"
+component vst3 "/Library/Audio/Plug-Ins/VST3" "$src" "TuneX.vst3"
+component au "/Library/Audio/Plug-Ins/Components" "$src" "TuneX.component"
+component models "/Library/Application Support/GerX/TuneX" "$src" models "${docs[@]}"
+if [ -n "$guide" ]; then
+    component midiguide "/Library/Audio/Plug-Ins/VST3" "$guide_src" "$guide_item"
+fi
 
 mkdir -p "$work/resources"
 for lang in en ja; do
@@ -123,6 +140,11 @@ for lang in en ja; do
     done
 done
 sed "s/@VERSION@/$version/g" "$here/installer/distribution.xml" > "$work/distribution.xml"
+if [ -z "$guide" ]; then
+    # El bloque marcado describe la eleccion opcional del companero; sin bundle
+    # no puede quedar ninguna referencia a un paquete que no existe.
+    sed -i '' '/<!-- MIDIGUIDE:BEGIN -->/,/<!-- MIDIGUIDE:END -->/d' "$work/distribution.xml"
+fi
 
 mkdir -p "$(dirname "$out")"
 productbuild --distribution "$work/distribution.xml" \

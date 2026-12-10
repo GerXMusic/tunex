@@ -10,6 +10,23 @@ name: macOS installer (pkg)
 # herramientas de build; el .pkg no se sube si el check falla.
 on:
   workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or commit to build (empty = the ref this run is dispatched from)"
+        required: false
+        default: ""
+      arch:
+        description: "universal2, arm64 or x86_64"
+        type: choice
+        options:
+          - universal2
+          - arm64
+          - x86_64
+        default: universal2
+      midi_guide:
+        description: "Include the standalone TuneX MIDI Guide as an optional component"
+        type: boolean
+        default: true
 
 permissions:
   actions: read
@@ -23,8 +40,18 @@ jobs:
       - name: Checkout the source with submodules
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref || github.ref }}
           submodules: recursive
           persist-credentials: false
+
+      - name: Resolve the architecture list
+        run: |
+          case "${{ inputs.arch }}" in
+            universal2) echo "ARCHS=arm64;x86_64" >> "$GITHUB_ENV" ;;
+            arm64|x86_64) echo "ARCHS=${{ inputs.arch }}" >> "$GITHUB_ENV" ;;
+            *) echo "arquitectura no soportada: ${{ inputs.arch }}" >&2; exit 1 ;;
+          esac
+          echo "ARCH_LABEL=${{ inputs.arch }}" >> "$GITHUB_ENV"
 
       - name: Fetch and verify the vocoder model
         run: |
@@ -32,19 +59,26 @@ jobs:
           curl -sSfL -o Resources/models/pc_nsf_hifigan.onnx "https://github.com/GerXMusic/tunex/releases/download/models-vocoder-1/pc_nsf_hifigan.onnx"
           echo "d1d0edcbd45a9fbbbb5387d8a2913f4d5a0fc21755692c5d511951fdb910c00b  Resources/models/pc_nsf_hifigan.onnx" | shasum -a 256 -c -
 
-      - name: Configure (Release, arm64)
-        run: >
+      - name: Configure (Release)
+        run: >-
           cmake -B build -DCMAKE_BUILD_TYPE=Release
           -DUSE_DIRECTML=OFF
           -DPITCHNET_ARA_DIAGNOSTICS=OFF
           -DPITCHNET_BUILD_TESTS=OFF
-          -DCMAKE_OSX_ARCHITECTURES=arm64
+          -DCMAKE_OSX_ARCHITECTURES="$ARCHS"
 
       - name: Build the VST3 and the Audio Unit
-        run: |
+        run: |-
           set -o pipefail
           cmake --build build --config Release --target PitchNetPlugin_VST3 --parallel 3
           cmake --build build --config Release --target PitchNetPlugin_AU --parallel 3
+
+      - name: Build the standalone MIDI Guide
+        if: ${{ inputs.midi_guide }}
+        run: |
+          cmake -S midi-guide -B build-midi-guide -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="$ARCHS"
+          cmake --build build-midi-guide --config Release --target TuneXMidiGuide_VST3 --parallel 3
 
       - name: Locate the bundles and sign them ad hoc
         run: |
@@ -67,6 +101,13 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$au" || true
           echo "VST3_PATH=$vst3" >> "$GITHUB_ENV"
           echo "AU_PATH=$au" >> "$GITHUB_ENV"
+          if [ "${{ inputs.midi_guide }}" = "true" ]; then
+            guide=$(find build-midi-guide -name "TuneXMidiGuide.vst3" -maxdepth 6 -type d | head -n1)
+            [ -n "$guide" ] || { echo "no encontre TuneXMidiGuide.vst3" >&2; exit 1; }
+            codesign --force --deep --sign - "$guide"
+            codesign --verify --deep --strict --verbose=2 "$guide" || true
+            echo "GUIDE_PATH=$guide" >> "$GITHUB_ENV"
+          fi
 
       - name: Assemble the release folder
         run: |
@@ -75,6 +116,7 @@ jobs:
           mkdir -p "$rel"
           ditto "$VST3_PATH" "$rel/TuneX.vst3"
           ditto "$AU_PATH" "$rel/TuneX.component"
+          if [ -n "${GUIDE_PATH:-}" ]; then ditto "$GUIDE_PATH" "$rel/TuneXMidiGuide.vst3"; fi
           ditto Resources/models "$rel/models"
           cp LICENSE THIRD_PARTY_NOTICES.txt MODIFICATIONS.md README.md MANUAL.md "$rel/"
           cp packaging/macos/UNINSTALL-macOS.command "$rel/"
@@ -90,9 +132,12 @@ jobs:
       - name: Build the .pkg
         run: |
           set -euo pipefail
-          bash packaging/macos/build-pkg.sh "$RELEASE_DIR" "$VERSION" "dist/TuneX-$VERSION-macOS-arm64.pkg"
+          guide_arg=()
+          if [ -n "${GUIDE_PATH:-}" ]; then guide_arg=("$RELEASE_DIR/TuneXMidiGuide.vst3"); fi
+          bash packaging/macos/build-pkg.sh "$RELEASE_DIR" "$VERSION" \
+            "dist/TuneX-$VERSION-macOS-$ARCH_LABEL.pkg" "${guide_arg[@]}"
           ls -l dist
-          echo "PKG=dist/TuneX-$VERSION-macOS-arm64.pkg" >> "$GITHUB_ENV"
+          echo "PKG=dist/TuneX-$VERSION-macOS-$ARCH_LABEL.pkg" >> "$GITHUB_ENV"
 
       - name: Inspect the .pkg
         run: |
@@ -113,6 +158,13 @@ jobs:
           printf 'stale\n' > "$vst3/Contents/Resources/STALE.txt"
           printf 'old backup\n' > "$au/Contents/MacOS/TuneX.old.component"
           printf 'stale\n' > "$au/Contents/Resources/STALE.txt"
+          if [ "${{ inputs.midi_guide }}" = "true" ]; then
+            guide="$HOME/Library/Audio/Plug-Ins/VST3/TuneXMidiGuide.vst3"
+            mkdir -p "$guide/Contents/MacOS" "$guide/Contents/Resources"
+            printf 'old backup\n' > "$guide/Contents/MacOS/TuneXMidiGuide.old.vst3"
+            printf 'stale\n' > "$guide/Contents/Resources/STALE.txt"
+            find "$guide" -type f -print
+          fi
           echo "Seeded:"
           find "$vst3" "$au" -type f -print
 
@@ -124,6 +176,7 @@ jobs:
           au="$HOME/Library/Audio/Plug-Ins/Components/TuneX.component"
           app="$HOME/Library/Application Support/GerX/TuneX"
           models="$app/models"
+          guide="$HOME/Library/Audio/Plug-Ins/VST3/TuneXMidiGuide.vst3"
           echo "VST3=$vst3" >> "$GITHUB_ENV"
           echo "AU=$au" >> "$GITHUB_ENV"
           for p in "$vst3" "$au" "$models/fcpe.onnx" "$models/cent_table.bin" \
@@ -131,6 +184,16 @@ jobs:
                    "$app/LICENSE" "$app/THIRD_PARTY_NOTICES.txt" "$app/licenses"; do
             [ -e "$p" ] || { echo "missing after install: $p" >&2; exit 1; }
           done
+          if [ "${{ inputs.midi_guide }}" = "true" ]; then
+            [ -e "$guide" ] || { echo "missing after install: $guide" >&2; exit 1; }
+            [ ! -e "$guide/Contents/Resources/STALE.txt" ] || {
+              echo "stale file survived the guide install" >&2; exit 1; }
+            [ ! -e "$guide/Contents/MacOS/TuneXMidiGuide.old.vst3" ] || {
+              echo "guide backup survived the install" >&2; exit 1; }
+            find "$guide/Contents/MacOS" -type f -perm -u+x | grep -q . || {
+              echo "the MIDI Guide binary is missing" >&2; exit 1; }
+            echo "GUIDE=$guide" >> "$GITHUB_ENV"
+          fi
           # D-300: ni el bundle sembrado ni el backup pueden sobrevivir.
           for stale in "$vst3/Contents/MacOS/TuneX.old.vst3" \
                        "$vst3/Contents/Resources/STALE.txt" \
@@ -159,6 +222,7 @@ jobs:
           pkgutil --check-signature "$PKG" || true
           codesign -dv --verbose=4 "$VST3" 2>&1 || true
           codesign -dv --verbose=4 "$AU" 2>&1 || true
+          [ -z "${GUIDE:-}" ] || codesign -dv --verbose=4 "$GUIDE" 2>&1 || true
 
       - name: Download pluginval 1.0.4
         run: |
@@ -179,41 +243,54 @@ jobs:
           "$bin" --help > help.txt 2>&1 || true
           grep -q -- "--strictness-level" help.txt || {
             echo "pluginval does not support --strictness-level" >&2; exit 1; }
-          args=(--strictness-level 5 --verbose --output-dir "$RUNNER_TEMP/pluginval-logs")
-          if grep -q -- "--skip-gui-tests" help.txt; then args+=(--skip-gui-tests); fi
-          if grep -q -- "--validate" help.txt; then args+=(--validate "$VST3"); else args+=("$VST3"); fi
-          echo "pluginval ${args[*]}"
-          "$bin" "${args[@]}"
+          validate() {
+            local bundle="$1"
+            local args=(--strictness-level 5 --verbose --output-dir "$RUNNER_TEMP/pluginval-logs")
+            if grep -q -- "--skip-gui-tests" help.txt; then args+=(--skip-gui-tests); fi
+            if grep -q -- "--validate" help.txt; then args+=(--validate "$bundle"); else args+=("$bundle"); fi
+            echo "pluginval ${args[*]}"
+            "$bin" "${args[@]}"
+          }
+          runner_arch=$(uname -m)
+          case "${{ inputs.arch }}" in
+            universal2|"$runner_arch")
+              validate "$VST3"
+              [ -z "${GUIDE:-}" ] || validate "$GUIDE"
+              ;;
+            *)
+              echo "pluginval omitido: ${{ inputs.arch }} en runner $runner_arch; se valida en su Mac" >&2
+              ;;
+          esac
 
       - name: Zip the macOS installer with README, manual and uninstaller
         run: |
           set -euo pipefail
-          bundle=dist/TuneX-bundle-macOS-arm64
+          bundle=dist/TuneX-bundle-macOS-$ARCH_LABEL
           rm -rf "$bundle"
           mkdir -p "$bundle"
           cp "$PKG" "$bundle/"
           cp README.md MANUAL.md packaging/macos/UNINSTALL-macOS.command "$bundle/"
           chmod +x "$bundle/UNINSTALL-macOS.command"
           (cd "$bundle" && shasum -a 256 * > SHA256SUMS.txt)
-          (cd "$bundle" && zip -r -X "../TuneX-$VERSION-macOS-arm64.zip" .)
-          unzip -l "dist/TuneX-$VERSION-macOS-arm64.zip"
-          du -h "dist/TuneX-$VERSION-macOS-arm64.zip"
+          (cd "$bundle" && zip -r -X "../TuneX-$VERSION-macOS-$ARCH_LABEL.zip" .)
+          unzip -l "dist/TuneX-$VERSION-macOS-$ARCH_LABEL.zip"
+          du -h "dist/TuneX-$VERSION-macOS-$ARCH_LABEL.zip"
 
       # Solo despues de instalar y pasar pluginval. Este es el artefacto que
       # puede acabar en un release.
       - name: Upload the verified .pkg
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: TuneX-macOS-arm64-pkg
-          path: dist/TuneX-*-macOS-arm64.pkg
+          name: TuneX-macOS-${{ inputs.arch }}-pkg
+          path: dist/TuneX-*-macOS-${{ inputs.arch }}.pkg
           retention-days: 7
           if-no-files-found: error
 
       - name: Upload the macOS bundle (installer + docs + uninstaller)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: TuneX-macOS-arm64-bundle
-          path: dist/TuneX-*-macOS-arm64.zip
+          name: TuneX-macOS-${{ inputs.arch }}-bundle
+          path: dist/TuneX-*-macOS-${{ inputs.arch }}.zip
           retention-days: 7
           if-no-files-found: error
 

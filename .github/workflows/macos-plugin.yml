@@ -1,158 +1,185 @@
 name: macOS plugin build
 
-# Se lanza a mano: build de produccion arm64 (Apple silicon M1 Pro / M4),
-# validada con pluginval y publicada como artefacto. Sin firma ni notarizacion.
+# Se lanza a mano: build de produccion (Universal 2 por defecto) validado con
+# pluginval y publicado como artefacto. Sin firma ni notarizacion.
+#
+# V3 del plan MIDI Guide macOS: un solo SHA produce TuneX.vst3 y, si
+# midi_guide=true, TuneXMidiGuide.vst3. El runner acredita la compilacion y
+# pluginval de SU arquitectura; la otra mitad de un Universal 2 se valida en el
+# Mac correspondiente (V4 Apple Silicon, V5 Intel).
 on:
   workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or commit to build (empty = the ref this run is dispatched from)"
+        required: false
+        default: ""
+      arch:
+        description: "universal2, arm64 or x86_64"
+        type: choice
+        options:
+          - universal2
+          - arm64
+          - x86_64
+        default: universal2
+      midi_guide:
+        description: "Build the standalone TuneX MIDI Guide alongside TuneX"
+        type: boolean
+        default: true
+      midi_guide_only:
+        description: "With midi_guide, build only the companion (no TuneX VST3)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
-  macos-arm64:
+  macos-vst3:
     runs-on: macos-15
     timeout-minutes: 120
     steps:
       - name: Checkout the source with submodules
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref || github.ref }}
           submodules: recursive
           persist-credentials: false
 
+      - name: Resolve the architecture list
+        run: |
+          case "${{ inputs.arch }}" in
+            universal2) echo "ARCHS=arm64;x86_64" >> "$GITHUB_ENV" ;;
+            arm64|x86_64) echo "ARCHS=${{ inputs.arch }}" >> "$GITHUB_ENV" ;;
+            *) echo "arquitectura no soportada: ${{ inputs.arch }}" >&2; exit 1 ;;
+          esac
+          echo "ARCH_LABEL=${{ inputs.arch }}" >> "$GITHUB_ENV"
+
       - name: Fetch and verify the vocoder model
+        if: ${{ !inputs.midi_guide_only }}
         run: |
           mkdir -p Resources/models
           curl -sSfL -o Resources/models/pc_nsf_hifigan.onnx "https://github.com/GerXMusic/tunex/releases/download/models-vocoder-1/pc_nsf_hifigan.onnx"
           echo "d1d0edcbd45a9fbbbb5387d8a2913f4d5a0fc21755692c5d511951fdb910c00b  Resources/models/pc_nsf_hifigan.onnx" | shasum -a 256 -c -
 
-      - name: Configure (Release, arm64)
-        run: >
+      - name: Configure TuneX (Release)
+        if: ${{ !inputs.midi_guide_only }}
+        run: >-
           cmake -B build -DCMAKE_BUILD_TYPE=Release
           -DUSE_DIRECTML=OFF
           -DPITCHNET_ARA_DIAGNOSTICS=OFF
           -DPITCHNET_BUILD_TESTS=OFF
-          -DCMAKE_OSX_ARCHITECTURES=arm64
+          -DCMAKE_OSX_ARCHITECTURES="$ARCHS"
 
-      # El runner hospedado tiene 3 CPUs; --parallel 3 evita lanzar decenas de compiladores.
-      - name: Build the VST3
+      - name: Build TuneX VST3
+        if: ${{ !inputs.midi_guide_only }}
+        run: cmake --build build --config Release --target PitchNetPlugin_VST3 --parallel 3
+
+      - name: Build TuneX MIDI Guide
+        if: ${{ inputs.midi_guide }}
         run: |
-          set -o pipefail
-          target="PitchNetPlugin_VST3"
-          if ! cmake --build build --config Release --target "$target" --parallel 3; then
-            echo "Target $target no existe; buscando el nombre real..."
-            target=$(cmake --build build --target help | grep -i vst3 | head -n1 | tr -d '\r' | sed 's/:.*//' | xargs)
-            if [ -z "$target" ]; then
-              echo "No se encontro ningun target VST3" >&2
-              exit 1
-            fi
-            echo "Usando target: $target"
-            cmake --build build --config Release --target "$target" --parallel 3
-          fi
-          echo "TARGET_USED=$target" >> "$GITHUB_ENV"
+          cmake -S midi-guide -B build-midi-guide -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="$ARCHS"
+          cmake --build build-midi-guide --config Release --target TuneXMidiGuide_VST3 --parallel 3
 
-      - name: Locate the built VST3
+      - name: Locate, sign ad hoc and record the bundles
         run: |
-          vst3=$(find build -name "*.vst3" -maxdepth 6 -type d | head -n1)
-          if [ -z "$vst3" ]; then
-            echo "No se genero ningun .vst3" >&2
-            exit 1
-          fi
-          echo "VST3_PATH=$vst3" >> "$GITHUB_ENV"
-          echo "Encontrado: $vst3"
+          set -euo pipefail
+          mkdir -p dist
+          : > dist/BUILD-INFO.txt
+          version=$(sed -n 's/^project(PitchNet VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          guide_version=$(sed -n 's/^project(TuneXMidiGuide VERSION \([0-9.]*\).*/\1/p' midi-guide/CMakeLists.txt)
+          echo "commit=$(git rev-parse HEAD)" >> dist/BUILD-INFO.txt
+          echo "arch=${{ inputs.arch }} ($ARCHS)" >> dist/BUILD-INFO.txt
+          echo "tunex_version=$version" >> dist/BUILD-INFO.txt
+          echo "midi_guide_version=$guide_version" >> dist/BUILD-INFO.txt
 
-      # Version fijada a proposito (no "latest").
+          pack() { # pack <bundle> <artifact zip>
+            local bundle="$1" zip="$2"
+            codesign --force --deep --sign - "$bundle"
+            codesign --verify --deep --strict --verbose=2 "$bundle"
+            local exe
+            exe=$(find "$bundle/Contents/MacOS" -maxdepth 1 -type f -print -quit)
+            echo "$(basename "$bundle"): $(shasum -a 256 "$exe" | awk '{print toupper($1)}') ($(file -b "$exe"))" >> dist/BUILD-INFO.txt
+            ditto -c -k --sequesterRsrc --keepParent "$bundle" "$zip"
+            echo "$(basename "$zip") $(shasum -a 256 "$zip" | awk '{print toupper($1)}')" >> dist/BUILD-INFO.txt
+          }
+
+          if [ -n "$version" ] && [ "${{ inputs.midi_guide_only }}" != "true" ]; then
+            vst3=$(find build -name "TuneX.vst3" -maxdepth 6 -type d | head -n1)
+            [ -n "$vst3" ] || { echo "no encontre TuneX.vst3" >&2; exit 1; }
+            echo "TUNEX_VST3=$vst3" >> "$GITHUB_ENV"
+            pack "$vst3" "dist/TuneX-macOS-${{ inputs.arch }}.zip"
+          fi
+          if [ "${{ inputs.midi_guide }}" = "true" ]; then
+            guide=$(find build-midi-guide -name "TuneXMidiGuide.vst3" -maxdepth 6 -type d | head -n1)
+            [ -n "$guide" ] || { echo "no encontre TuneXMidiGuide.vst3" >&2; exit 1; }
+            echo "GUIDE_VST3=$guide" >> "$GITHUB_ENV"
+            pack "$guide" "dist/TuneXMidiGuide-macOS-${{ inputs.arch }}.zip"
+          fi
+          cat dist/BUILD-INFO.txt
+
       - name: Download pluginval 1.0.4
         run: |
-          mkdir -p "$RUNNER_TEMP/pluginval"
+          mkdir -p "$RUNNER_TEMP/pluginval" "$RUNNER_TEMP/pluginval-logs"
           curl -fsSL -o "$RUNNER_TEMP/pluginval/pluginval.zip" \
             https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip
           ditto -x -k "$RUNNER_TEMP/pluginval/pluginval.zip" "$RUNNER_TEMP/pluginval"
 
-      # Firma ad-hoc: sin certificado, solo para que el bundle cargue en el runner.
-      - name: Ad-hoc sign the bundle
-        run: codesign --force --deep --sign - "$VST3_PATH"
-
-      # Se ejecuta despues de firmar para que codesign --verify vea el bundle final.
-      - name: Diagnose the bundle
-        run: |
-          ls -R "$VST3_PATH/Contents" || true
-          codesign --verify --deep --strict --verbose=2 "$VST3_PATH" || true
-          BIN=$(ls "$VST3_PATH/Contents/MacOS" | head -1)
-          otool -L "$VST3_PATH/Contents/MacOS/$BIN" || true
-          otool -D "$VST3_PATH/Contents/Frameworks/libonnxruntime.dylib" || true
-          uname -m || true
-          PV=$(command -v pluginval || find "$RUNNER_TEMP" "$HOME" -name pluginval -type f 2>/dev/null | head -1); echo "pluginval en: $PV"; file "$PV" || true
-          file "$VST3_PATH/Contents/MacOS/$BIN" || true
-          otool -L "$VST3_PATH/Contents/Frameworks/libonnxruntime.dylib" || true
-          otool -L "$VST3_PATH/Contents/MacOS/$BIN" || true
-
-      # Solo se pasan los flags que el binario declara en --help.
-      - name: Inspect exports and bundle metadata
-        run: |
-          BIN=$(ls "$VST3_PATH/Contents/MacOS" | head -1)
-          echo "== exports =="; nm -gU "$VST3_PATH/Contents/MacOS/$BIN" | grep -E "bundleEntry|bundleExit|GetPluginFactory" || echo "NO VST3 ENTRY SYMBOLS"
-          echo "== Info.plist =="; plutil -p "$VST3_PATH/Contents/Info.plist" || true
-          echo "== MacOS dir =="; ls -la "$VST3_PATH/Contents/MacOS" || true
-          cat "$VST3_PATH/Contents/Info.plist" || true
-
-      - name: Show inspection summary
-        run: |
-          echo "Pega este bloque:"
-          echo "----"
-          cat "$VST3_PATH/Contents/Info.plist" | grep -E "CFBundleExecutable|CFBundlePackageType|CFBundleIdentifier" || true
-          ls "$VST3_PATH/Contents/MacOS" || true
-          echo "----"
-
-      # pluginval escribe sus logs aqui; el directorio tiene que existir de antemano.
-      - name: Prepare pluginval log directory
-        run: mkdir -p "$RUNNER_TEMP/pluginval-logs"
-
-      - name: Validate the VST3 with pluginval (strictness 5)
+      - name: Validate every built bundle with pluginval (strictness 5)
         env:
           DYLD_PRINT_LIBRARIES: 1
           DYLD_PRINT_RPATHS: 1
         run: |
-          set -o pipefail
+          set -euo pipefail
           bin=$(find "$RUNNER_TEMP/pluginval" -type f -name pluginval -perm -u+x | head -n1)
-          if [ -z "$bin" ]; then
-            echo "No se encontro el binario pluginval" >&2
-            exit 1
-          fi
+          [ -n "$bin" ] || { echo "no encontre pluginval" >&2; exit 1; }
           "$bin" --help > help.txt 2>&1 || true
-          cat help.txt
-
-          if ! grep -q -- "--strictness-level" help.txt; then
-            echo "pluginval no admite --strictness-level" >&2
-            exit 1
+          grep -q -- "--strictness-level" help.txt || {
+            echo "pluginval no admite --strictness-level" >&2; exit 1; }
+          validate() { # validate <bundle>
+            local bundle="$1"
+            local args=(--strictness-level 5 --verbose --output-dir "$RUNNER_TEMP/pluginval-logs")
+            if grep -q -- "--skip-gui-tests" help.txt; then args+=(--skip-gui-tests); fi
+            if grep -q -- "--validate" help.txt; then args+=(--validate "$bundle"); else args+=("$bundle"); fi
+            echo "pluginval ${args[*]}"
+            "$bin" "${args[@]}"
+          }
+          runner_arch=$(uname -m)
+          can_validate() {
+            case "${{ inputs.arch }}" in
+              universal2) return 0 ;;
+              "$runner_arch") return 0 ;;
+              *) echo "pluginval omitido: ${{ inputs.arch }} en runner $runner_arch; se valida en su Mac" >&2; return 1 ;;
+            esac
+          }
+          if can_validate; then
+            [ -z "${TUNEX_VST3:-}" ] || validate "$TUNEX_VST3"
+            [ -z "${GUIDE_VST3:-}" ] || validate "$GUIDE_VST3"
           fi
 
-          args=(--strictness-level 5 --verbose --output-dir "$RUNNER_TEMP/pluginval-logs")
-          if grep -q -- "--skip-gui-tests" help.txt; then
-            args+=(--skip-gui-tests)
-          fi
-          if grep -q -- "--validate" help.txt; then
-            args+=(--validate "$VST3_PATH")
-          else
-            args+=("$VST3_PATH")
-          fi
+      - name: Upload the TuneX bundle
+        if: ${{ !inputs.midi_guide_only }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: TuneX-macOS-${{ inputs.arch }}
+          path: dist/TuneX-macOS-${{ inputs.arch }}.zip
+          if-no-files-found: error
 
-          echo "pluginval ${args[*]}"
-          "$bin" "${args[@]}"
+      - name: Upload the MIDI Guide bundle
+        if: ${{ inputs.midi_guide }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: TuneXMidiGuide-macOS-${{ inputs.arch }}
+          path: dist/TuneXMidiGuide-macOS-${{ inputs.arch }}.zip
+          if-no-files-found: error
 
-      - name: Upload pluginval logs
+      - name: Upload BUILD-INFO and pluginval logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pluginval-logs
-          path: ${{ runner.temp }}/pluginval-logs
+          name: macos-build-info-${{ inputs.arch }}
+          path: |
+            dist/BUILD-INFO.txt
+            ${{ runner.temp }}/pluginval-logs
           if-no-files-found: warn
-
-      - name: Package the VST3
-        run: |
-          mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent "$VST3_PATH" "dist/TuneX-macOS-arm64.zip"
-          ls -l dist
-
-      - name: Upload the artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: TuneX-macOS-arm64
-          path: dist/TuneX-macOS-arm64.zip
-          if-no-files-found: error

@@ -2,3 +2,10 @@
 # Nucleo de Pitchcore vendorizado: bytes tal cual (D-095).
 third_party/pitchcore/** -text
 
+# macOS: estos ficheros se ejecutan tal cual; Git no debe convertirlos a CRLF.
+*.sh text eol=lf
+*.lua text eol=lf
+packaging/macos/build-pkg.sh text eol=lf
+packaging/macos/UNINSTALL-macOS.command text eol=lf
+packaging/macos/scripts/** text eol=lf
+

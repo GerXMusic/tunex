@@ -8,7 +8,7 @@
     <!-- Install into the current user's home only: the same places as the
          manual install, and no administrator password. -->
     <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
-    <options customize="allow" require-scripts="false" hostArchitectures="arm64"/>
+    <options customize="allow" require-scripts="false" hostArchitectures="arm64,x86_64"/>
     <volume-check>
         <allowed-os-versions>
             <os-version min="13.0"/>
@@ -17,6 +17,9 @@
     <choices-outline>
         <line choice="vst3"/>
         <line choice="au"/>
+        <!-- MIDIGUIDE:BEGIN -->
+        <line choice="midiguide"/>
+        <!-- MIDIGUIDE:END -->
         <line choice="models"/>
     </choices-outline>
     <choice id="vst3" title="VST3_TITLE" description="VST3_DESCRIPTION">
@@ -25,6 +28,13 @@
     <choice id="au" title="AU_TITLE" description="AU_DESCRIPTION">
         <pkg-ref id="com.gerx.tunex.au"/>
     </choice>
+    <!-- MIDIGUIDE:BEGIN -->
+    <!-- Optional: the standalone companion is only useful in REAPER and can be
+         left out; TuneX itself works without it. -->
+    <choice id="midiguide" title="MIDIGUIDE_TITLE" description="MIDIGUIDE_DESCRIPTION">
+        <pkg-ref id="com.gerx.tunex.midiguide"/>
+    </choice>
+    <!-- MIDIGUIDE:END -->
     <!-- Both plug-ins need the models, and the licence texts go with them,
          so this one cannot be unticked. -->
     <choice id="models" title="MODELS_TITLE" description="MODELS_DESCRIPTION" enabled="false" selected="true">
@@ -32,5 +42,8 @@
     </choice>
     <pkg-ref id="com.gerx.tunex.vst3" version="@VERSION@">vst3.pkg</pkg-ref>
     <pkg-ref id="com.gerx.tunex.au" version="@VERSION@">au.pkg</pkg-ref>
+    <!-- MIDIGUIDE:BEGIN -->
+    <pkg-ref id="com.gerx.tunex.midiguide" version="@VERSION@">midiguide.pkg</pkg-ref>
+    <!-- MIDIGUIDE:END -->
     <pkg-ref id="com.gerx.tunex.models" version="@VERSION@">models.pkg</pkg-ref>
 </installer-gui-script>

@@ -1,13 +1,14 @@
 # TuneX MIDI Guide
 
-VST3 independiente para Windows x64. El alcance medido de identidad es
-REAPER 7.86/x64 con carga nativa. Para capturar, detén el transporte,
-coloca el cursor antes del primer ítem MIDI de la pista, pulsa
-**Capturar**, reproduce una pasada completa y detén el transporte
-después del último ítem. El nombre provisional se puede sustituir.
-Usa una sola instancia del compañero por pista. REAPER permite insertar dos,
-pero cada una captura por separado y la fila conserva la última pasada válida.
-La pista debe estar desarmada y sin recepciones MIDI activas.
+VST3 independiente para Windows x64 y macOS (Universal 2). El alcance medido
+de identidad es REAPER 7.86 con carga nativa (x64 en Windows; Apple Silicon e
+Intel en macOS). Para capturar, detén el transporte, coloca el cursor antes
+del primer ítem MIDI de la pista, pulsa **Capturar**, reproduce una pasada
+completa y detén el transporte después del último ítem. El nombre provisional
+se puede sustituir. Usa una sola instancia del compañero por pista. REAPER
+permite insertar dos, pero cada una captura por separado y la fila conserva la
+última pasada válida. La pista debe estar desarmada y sin recepciones MIDI
+activas. En macOS la verificación nativa está en `VERIFICACION-macOS.md`.
 
 ## Perfil de prueba (2026-12-02)
 
@@ -27,9 +28,15 @@ ARA activa tengan el mismo GUID; las guías de otras pistas sirven de referencia
 Al guardar el proyecto se guardan sus guías: se pueden reabrir sin el compañero.
 
 Para construir los dos bundles desde la rama de trabajo:
-`gh workflow run windows-vst3.yml --ref feat/midi-guide-c1-c4 -f ref=<SHA-completo> -f midi_guide=true`.
+`gh workflow run windows-vst3.yml --ref feat/midi-guide-macos -f ref=<SHA-completo> -f midi_guide=true`.
 Descargar los artefactos en una carpeta temporal y configurar su ruta VST3
 en un perfil desechable de REAPER. `TuneX.vst3` de trabajo permanece instalado.
+
+En macOS, una sola tanda produce los dos VST3 Universal 2:
+`gh workflow run macos-plugin.yml --ref feat/midi-guide-macos -f ref=<SHA-completo> -f arch=universal2 -f midi_guide=true`.
+El pase nativo en REAPER (C1–C5) se hace con
+`tools/reaper/start-reaper-test-macos.sh`; el detalle está en
+`VERIFICACION-macOS.md`.
 
 Para comprobar el host, crear el perfil desechable con
 `tools/reaper/new-reaper-profile.ps1` (`New-ReaperTestProfile`), que lo siembra

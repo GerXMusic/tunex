@@ -5,3 +5,5 @@
 "AU_DESCRIPTION" = "Logic Pro などの AU 対応 DAW 用です。Mac の ARA は VST3 で使います（Apple Silicon ネイティブの Logic は AU の ARA に対応していません）。使わない場合は外せます。";
 "MODELS_TITLE" = "AI のモデルとライセンス文書";
 "MODELS_DESCRIPTION" = "AI のモデルは音程の検出と声の合成に使います。プラグインに必要なので外せません。ライセンス文書も同じ場所(~/Library/Application Support/GerX/TuneX)に入ります。";
+"MIDIGUIDE_TITLE" = "TuneX MIDI Guide";
+"MIDIGUIDE_DESCRIPTION" = "REAPER 用の独立した VST3 コンパニオンです。TuneX 用の MIDI ガイドを読み込むかキャプチャします。TuneX 本体はこれがなくても動くので、外してもかまいません。";

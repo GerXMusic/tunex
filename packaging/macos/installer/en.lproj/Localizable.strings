@@ -5,3 +5,5 @@
 "AU_DESCRIPTION" = "For Audio Unit hosts such as Logic Pro. On Mac, ARA uses the VST3; this AU is for normal insertion (Logic on native Apple Silicon does not support ARA in AU). You can leave it out.";
 "MODELS_TITLE" = "AI models and licences";
 "MODELS_DESCRIPTION" = "The AI models are used for pitch detection and voice resynthesis; both plug-ins need them. The licence texts go to the same folder (~/Library/Application Support/GerX/TuneX).";
+"MIDIGUIDE_TITLE" = "TuneX MIDI Guide";
+"MIDIGUIDE_DESCRIPTION" = "Standalone VST3 companion for REAPER: imports or captures a MIDI guide for TuneX. TuneX works without it, so you can leave it out.";
