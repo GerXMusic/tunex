@@ -66,6 +66,20 @@ SettingsComponent::SettingsComponent(
     label.setJustificationType(juce::Justification::centredLeft);
   };
 
+  // 0.5.13 (D-504): version del plugin, visible sin abrir un dialogo.
+  {
+#ifdef TUNEX_VERSION_STRING
+    const juce::String versionText = juce::String("TuneX v") + TUNEX_VERSION_STRING;
+#else
+    const juce::String versionText = "TuneX";
+#endif
+    versionLabel.setText(versionText, juce::dontSendNotification);
+    versionLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
+    versionLabel.setFont(AppFont::getFont(12.0f));
+    versionLabel.setJustificationType(juce::Justification::centredLeft);
+    addAndMakeVisible(versionLabel);
+  }
+
   // Title
   titleLabel.setText(TR("settings.title"), juce::dontSendNotification);
   titleLabel.setFont(AppFont::getBoldFont(20.0f));
@@ -494,6 +508,16 @@ void SettingsComponent::resized()
     place(generalTabButton, {});
     place(audioTabButton, {});
   }
+
+  if (kShowSettingsTabSelector)
+    place(versionLabel,
+          juce::Rectangle<int>(sidebarBounds.getX() + 8,
+                               sidebarBounds.getBottom() - 26,
+                               sidebarBounds.getWidth() - 16, 20));
+  else
+    place(versionLabel,
+          juce::Rectangle<int>(getLocalBounds().getX() + 16,
+                               getLocalBounds().getBottom() - 24, 200, 20));
 
   auto titleArea = bounds.removeFromTop(34);
   place(titleLabel, titleArea);

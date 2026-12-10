@@ -8,7 +8,7 @@ if(CMAKE_HOST_APPLE AND NOT CMAKE_OSX_ARCHITECTURES)
         "macOS target architectures" FORCE)
 endif()
 
-project(PitchNet VERSION 0.5.12) # TuneX version (based on PitchNet 0.7.2)
+project(PitchNet VERSION 0.5.13) # TuneX version (based on PitchNet 0.7.2)
 
 # Fail fast on a 32-bit toolchain. Every ONNX Runtime package selected below is
 # x64/arm64 only, so a 32-bit build cannot link - it dies much later with a wall
@@ -624,6 +624,8 @@ endif()
 # Core/UI libraries (stage 1 modularization)
 add_library(pitchnet_core STATIC ${PITCHNET_CORE_SOURCES})
 add_library(pitchnet_ui STATIC ${PITCHNET_UI_SOURCES})
+# 0.5.13 (D-504): version visible en Configuracion y en el canal MCP.
+target_compile_definitions(pitchnet_ui PUBLIC TUNEX_VERSION_STRING="${PROJECT_VERSION}")
 
 target_include_directories(pitchnet_core PRIVATE ${R8BRAIN_INCLUDE_DIR})
 

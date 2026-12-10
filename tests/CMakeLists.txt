@@ -585,6 +585,12 @@ target_link_libraries(PitchZoomTests PRIVATE pitchnet_ui)
 target_compile_features(PitchZoomTests PRIVATE cxx_std_17)
 add_test(NAME PitchZoomTests COMMAND PitchZoomTests)
 
+# 0.5.13 (D-504): altura de onda visible (pixeles) y slider del workspace.
+add_executable(WaveformHeightTests WaveformHeightTests.cpp)
+target_link_libraries(WaveformHeightTests PRIVATE pitchnet_ui)
+target_compile_features(WaveformHeightTests PRIVATE cxx_std_17)
+add_test(NAME WaveformHeightTests COMMAND WaveformHeightTests)
+
 # 0.3.0 (V2): catalogo de herramientas compartido por la barra superior y la
 # tarjeta flotante, submenu al pasar el raton y Mano/Lupa sin editar.
 add_executable(ToolCatalogTests ToolCatalogTests.cpp)

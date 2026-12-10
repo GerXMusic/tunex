@@ -30,6 +30,9 @@ void McpCommandController::poll()
     owner.mcpLastHeartbeatMs = now;
     auto instance = new juce::DynamicObject();
     instance->setProperty("instance_id", owner.mcpInstanceId);
+#ifdef TUNEX_VERSION_STRING
+    instance->setProperty("plugin_version", TUNEX_VERSION_STRING);
+#endif
     instance->setProperty("plugin_editor_open", true);
     instance->setProperty("project_loaded", project != nullptr);
     instance->setProperty("project_notes", project

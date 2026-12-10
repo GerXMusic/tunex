@@ -49,6 +49,11 @@ public:
   {
     return static_cast<float>(zoomYSlider.getValue());
   }
+  // 0.5.13 (D-504): medición del slider de altura de onda.
+  float getWaveformHeightSliderValue() const
+  {
+    return static_cast<float>(waveformHeightSlider.getValue());
+  }
   std::function<void()> onAutoZoomRequested;
 
   // Melodyne tool pill: shown on a right click over the canvas.

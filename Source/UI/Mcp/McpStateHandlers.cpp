@@ -514,6 +514,13 @@ void McpCommandController::handleUiState(MainComponent::McpCommandContext &ctx)
   response->setProperty("pps_y", owner.pianoRoll.getPixelsPerSemitone());
   response->setProperty("zoom_y_slider",
                         owner.pianoRollView.getZoomYSliderValue());
+#ifdef TUNEX_VERSION_STRING
+  response->setProperty("plugin_version", TUNEX_VERSION_STRING);
+#endif
+  // 0.5.13 (D-504): altura de onda (slider flotante vs gain real).
+  response->setProperty("waveform_gain", owner.pianoRoll.getWaveformVisualGain());
+  response->setProperty("waveform_height_slider",
+                        owner.pianoRollView.getWaveformHeightSliderValue());
   response->setProperty("render_phase",
                         RenderState::phaseName(owner.renderState.phase()));
   response->setProperty("ok", true);

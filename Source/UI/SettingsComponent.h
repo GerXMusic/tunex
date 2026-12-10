@@ -177,6 +177,8 @@ private:
   SettingsLookAndFeel settingsLookAndFeel;
 
   juce::Label titleLabel;
+  // 0.5.13 (D-504): version visible para saber que build esta cargado.
+  juce::Label versionLabel;
 
   juce::Label deviceLabel;
   StyledComboBox deviceComboBox;
