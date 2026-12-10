@@ -92,6 +92,7 @@ void PianoRollComponent::drawInactiveRegionEdits(
   key.showDeltaPitch = showDeltaPitch;
   key.showBasePitch = showBasePitch;
   key.bypassView = bypassView;
+  key.waveformVisualGain = waveformVisualGain;
   // N10 (D-350): the notes are live, so the cached layer must follow an edit
   // made in another item (a track-wide gesture, an undo, another editor) even
   // when no republication happened. The fingerprint reads the live Notes.
@@ -150,6 +151,7 @@ void PianoRollComponent::drawInactiveRegionEdits(
       // items vecinos se pintan igual (grises, en su posición de fuente).
       previewNoteRenderer->setGreyscale(bypassView);
       previewNoteRenderer->setOriginalPitchView(bypassView);
+      previewNoteRenderer->setWaveformVisualGain(waveformVisualGain);
       previewNoteRenderer->draw(lg, NoteRenderer::Pass::Body, false, getWidth());
 
       PitchCurveRenderer::Params params;
@@ -208,6 +210,7 @@ void PianoRollComponent::drawPinnedTrackNotes(
   key.displayOffset = projectToTimeline(0.0);
   key.notesFingerprint = previewNotesFingerprint(regionPreviews);
   key.bypassView = bypassView;
+  key.waveformVisualGain = waveformVisualGain;
 
   if (!pinnedLayer.isValid() || !(key == pinnedLayerKey))
   {
@@ -288,6 +291,7 @@ void PianoRollComponent::drawPinnedTrackNotes(
         applyRegionNoteStyle(*previewNoteRenderer, regionStyle);
         previewNoteRenderer->setGreyscale(bypassView);
         previewNoteRenderer->setOriginalPitchView(bypassView);
+        previewNoteRenderer->setWaveformVisualGain(waveformVisualGain);
         previewNoteRenderer->draw(lg, NoteRenderer::Pass::Body, false,
                                   getWidth());
       }

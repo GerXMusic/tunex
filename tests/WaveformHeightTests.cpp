@@ -79,6 +79,49 @@ int main() {
   CHECK(std::abs(roll.getWaveformVisualGain() - 2.0f) < 0.001f);
   CHECK(std::abs(view.getWaveformHeightSliderValue() - 200.0f) < 0.5f);
 
+  // 0.5.14 (D-505): la altura de onda tambien manda en las capas cacheadas de
+  // items vecinos. Con un proyecto activo vacio y un vecino con nota, el
+  // unico dibujo de nota es el de la capa; el gain debe cambiarlo igual.
+  {
+    Project empty;
+    empty.getAudioData().sampleRate = 48000;
+    empty.getAudioData().waveform.setSize(1, 80 * HOP_SIZE);
+    empty.getAudioData().originalWaveform.setSize(1, 80 * HOP_SIZE);
+    empty.getAudioData().melSpectrogram.assign(80, std::vector<float>(NUM_MELS, 1.0f));
+    empty.getAudioData().denseF0.assign(80, 220.0f);
+    empty.getAudioData().voicedMask.assign(80, true);
+    Project neighbour = makeProject();
+
+    auto previews = std::make_shared<std::vector<MainViewRegionPreview>>();
+    MainViewRegionPreview preview;
+    preview.key = "neighbour";
+    preview.active = false;
+    preview.pinned = false;
+    preview.hasContent = true;
+    preview.project = &neighbour;
+    preview.startSeconds = 0.0;
+    preview.endSeconds = 10.0;
+    preview.sourceStartSeconds = 0.0;
+    preview.sourceEndSeconds = 10.0;
+    preview.projectHostOffsetSeconds = 0.0;
+    previews->push_back(preview);
+
+    PianoRollComponent layerRoll;
+    layerRoll.setProject(&empty);
+    layerRoll.setSize(900, 520);
+    layerRoll.setScrollX(0.0);
+    layerRoll.setPixelsPerSecond(100.0f);
+    layerRoll.setPixelsPerSemitone(20.0f);
+    layerRoll.setRegionPreviews(previews);
+    layerRoll.setWaveformVisualGain(1.0f);
+    const int normalNeighbour = paintedPixels(layerRoll);
+    layerRoll.setWaveformVisualGain(0.25f);
+    const int thinNeighbour = paintedPixels(layerRoll);
+    std::printf("capa vecina: 100%%=%d px, 25%%=%d px\n", normalNeighbour,
+                thinNeighbour);
+    CHECK(thinNeighbour < normalNeighbour);
+  }
+
   std::printf("WaveformHeightTests passed\n");
   return 0;
 }

@@ -3,6 +3,19 @@
 
 // 0.5.9 (D-499): zoom vertical del piano roll (escrituras medidas y slider).
 
+void PianoRollComponent::setWaveformVisualGain(float gain)
+{
+  const float clamped = juce::jlimit(0.25f, 8.0f, gain);
+  if (std::abs(clamped - waveformVisualGain) < 1.0e-4f)
+    return;
+  waveformVisualGain = clamped;
+  // 0.5.14 (D-505): las capas de items vecinos/pinned pintan la silueta; hay
+  // que soltarlas o la altura de onda no cambia en ellas.
+  inactiveLayer = {};
+  pinnedLayer = {};
+  repaint();
+}
+
 void PianoRollComponent::setPixelsPerSemitone(float pps, float anchorContentY,
                                               const char *origin)
 {

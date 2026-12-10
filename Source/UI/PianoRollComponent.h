@@ -564,11 +564,7 @@ public:
   }
   // D-452: one global visual multiplier for every note waveform (1.0 = the
   // loudest sample of the source fills 85 % of its row).
-  void setWaveformVisualGain(float gain)
-  {
-    waveformVisualGain = juce::jlimit(0.25f, 8.0f, gain);
-    repaint();
-  }
+  void setWaveformVisualGain(float gain);
   float getWaveformVisualGain() const { return waveformVisualGain; }
   void setShowSegmentsDebug(bool show)
   {
@@ -928,8 +924,7 @@ private:
   double liveRecordingSampleRate = 0.0;
   std::unique_ptr<NoteRenderer> noteRenderer;
   std::unique_ptr<PitchCurveRenderer> pitchCurveRenderer;
-  std::unique_ptr<NoteRenderer> previewNoteRenderer;
-  std::unique_ptr<PitchCurveRenderer> previewCurveRenderer;
+  std::unique_ptr<NoteRenderer> previewNoteRenderer; std::unique_ptr<PitchCurveRenderer> previewCurveRenderer;
   int ppsWriteCount = 0; juce::String lastPpsOrigin;
   struct InactiveLayerKey
   {
@@ -941,6 +936,7 @@ private:
     // of them changes even if the preview list was not republished.
     std::size_t notesFingerprint = 0;
     bool showDeltaPitch = false, showBasePitch = false, bypassView = false; // D-502
+    float waveformVisualGain = 1.0f; // D-505: la altura de onda entra en la capa
     bool operator==(const InactiveLayerKey &o) const
     {
       return scrollX == o.scrollX && scrollY == o.scrollY &&
@@ -950,7 +946,8 @@ private:
              height == o.height && previews == o.previews &&
              notesFingerprint == o.notesFingerprint &&
              showDeltaPitch == o.showDeltaPitch &&
-             showBasePitch == o.showBasePitch && bypassView == o.bypassView;
+             showBasePitch == o.showBasePitch && bypassView == o.bypassView &&
+             waveformVisualGain == o.waveformVisualGain;
     }
   };
   // True while a track-wide preview (a macro drag, the quantize dialog) is
