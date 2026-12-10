@@ -83,14 +83,14 @@ find_bundle() {
     local name="$1"
     if [[ -d "$BUNDLE_DIR/$name" ]]; then echo "$BUNDLE_DIR/$name"; return; fi
     local hit
-    hit="$(find "$BUNDLE_DIR" -type d -name "$name" -print -quit)"
+    hit="$(find "$BUNDLE_DIR" -type d -name "$name" -print | head -n1)"
     [[ -n "$hit" ]] && echo "$hit"
 }
 TUNEX_BUNDLE="$(find_bundle TuneX.vst3)"
 GUIDE_BUNDLE="$(find_bundle 'TuneX MIDI Guide.vst3')"
 
 sha_of() { shasum -a 256 "$1" | awk '{print toupper($1)}'; }
-bundle_exe() { find "$1/Contents/MacOS" -type f -print -quit; }
+bundle_exe() { find "$1/Contents/MacOS" -type f -print | head -n1; }
 
 TUNEX_EXE=""; TUNEX_HASH=""
 GUIDE_EXE=""; GUIDE_HASH=""
