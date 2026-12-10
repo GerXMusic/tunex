@@ -83,14 +83,14 @@ find_bundle() {
     local name="$1"
     if [[ -d "$BUNDLE_DIR/$name" ]]; then echo "$BUNDLE_DIR/$name"; return; fi
     local hit
-    hit="$(find "$BUNDLE_DIR" -maxdepth 3 -type d -name "$name" -print -quit)"
+    hit="$(find "$BUNDLE_DIR" -type d -name "$name" -print -quit)"
     [[ -n "$hit" ]] && echo "$hit"
 }
 TUNEX_BUNDLE="$(find_bundle TuneX.vst3)"
 GUIDE_BUNDLE="$(find_bundle 'TuneX MIDI Guide.vst3')"
 
 sha_of() { shasum -a 256 "$1" | awk '{print toupper($1)}'; }
-bundle_exe() { find "$1/Contents/MacOS" -maxdepth 1 -type f -print -quit; }
+bundle_exe() { find "$1/Contents/MacOS" -type f -print -quit; }
 
 TUNEX_EXE=""; TUNEX_HASH=""
 GUIDE_EXE=""; GUIDE_HASH=""
@@ -212,7 +212,7 @@ close_instance() {
     kill -0 "$PID" 2>/dev/null && kill -KILL "$PID" 2>/dev/null || true
 }
 
-mapfile -t WANT < <(printf '%s' "$REQUIRE" | tr ',' '\n' | sed '/^$/d')
+IFS=',' read -r -a WANT <<< "$REQUIRE"
 module_loaded() { # module_loaded <bundle>
     vmmap -w "$PID" 2>/dev/null | grep -F "$1/Contents/MacOS/" >/dev/null 2>&1 && return 0
     lsof -p "$PID" 2>/dev/null | grep -F "$1/Contents/MacOS/" >/dev/null 2>&1
