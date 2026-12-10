@@ -78,7 +78,7 @@ find_bundle() {
     [[ -n "$hit" ]] && echo "$hit"
 }
 TUNEX_BUNDLE="$(find_bundle TuneX.vst3)"
-GUIDE_BUNDLE="$(find_bundle 'TuneXMidiGuide.vst3')"
+GUIDE_BUNDLE="$(find_bundle 'TuneX MIDI Guide.vst3')"
 
 sha_of() { shasum -a 256 "$1" | awk '{print toupper($1)}'; }
 bundle_exe() { find "$1/Contents/MacOS" -maxdepth 1 -type f -print -quit; }

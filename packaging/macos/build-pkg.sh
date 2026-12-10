@@ -7,7 +7,7 @@
 # that goes into TuneX-<version>-macOS-<arch>.zip), so the installer holds
 # exactly the files of the zip:
 #
-#   packaging/macos/build-pkg.sh <release folder> <version> <output .pkg> [<TuneXMidiGuide.vst3>]
+#   packaging/macos/build-pkg.sh <release folder> <version> <output .pkg> [<TuneX MIDI Guide.vst3>]
 #
 # The optional fourth argument (or TUNEX_MIDI_GUIDE) adds the standalone
 # companion as an optional choice; it must be a bundle that was already built
@@ -26,7 +26,7 @@
 set -euo pipefail
 
 if [ $# -lt 3 ] || [ $# -gt 4 ]; then
-    echo "usage: $0 <release folder> <version> <output .pkg> [<TuneXMidiGuide.vst3>]" >&2
+    echo "usage: $0 <release folder> <version> <output .pkg> [<TuneX MIDI Guide.vst3>]" >&2
     exit 1
 fi
 src=$1
@@ -44,8 +44,8 @@ if [ -n "$guide" ]; then
     [ -d "$guide" ] || { echo "MIDI Guide bundle not found: $guide" >&2; exit 1; }
     guide_src=$(dirname "$guide")
     guide_item=$(basename "$guide")
-    [ "$guide_item" = "TuneXMidiGuide.vst3" ] || {
-        echo "the MIDI Guide bundle must be named TuneXMidiGuide.vst3: $guide" >&2; exit 1; }
+    [ "$guide_item" = "TuneX MIDI Guide.vst3" ] || {
+        echo "the MIDI Guide bundle must be named TuneX MIDI Guide.vst3: $guide" >&2; exit 1; }
     codesign --verify --deep --strict "$guide" 2>/dev/null || {
         echo "the MIDI Guide bundle is not signed (even ad hoc): $guide" >&2; exit 1; }
 fi

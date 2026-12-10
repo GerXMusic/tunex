@@ -102,8 +102,8 @@ jobs:
           echo "VST3_PATH=$vst3" >> "$GITHUB_ENV"
           echo "AU_PATH=$au" >> "$GITHUB_ENV"
           if [ "${{ inputs.midi_guide }}" = "true" ]; then
-            guide=$(find build-midi-guide -name "TuneXMidiGuide.vst3" -maxdepth 6 -type d | head -n1)
-            [ -n "$guide" ] || { echo "no encontre TuneXMidiGuide.vst3" >&2; exit 1; }
+            guide=$(find build-midi-guide -name "TuneX MIDI Guide.vst3" -maxdepth 6 -type d | head -n1)
+            [ -n "$guide" ] || { echo "no encontre TuneX MIDI Guide.vst3" >&2; exit 1; }
             codesign --force --deep --sign - "$guide"
             codesign --verify --deep --strict --verbose=2 "$guide" || true
             echo "GUIDE_PATH=$guide" >> "$GITHUB_ENV"
@@ -116,7 +116,7 @@ jobs:
           mkdir -p "$rel"
           ditto "$VST3_PATH" "$rel/TuneX.vst3"
           ditto "$AU_PATH" "$rel/TuneX.component"
-          if [ -n "${GUIDE_PATH:-}" ]; then ditto "$GUIDE_PATH" "$rel/TuneXMidiGuide.vst3"; fi
+          if [ -n "${GUIDE_PATH:-}" ]; then ditto "$GUIDE_PATH" "$rel/TuneX MIDI Guide.vst3"; fi
           ditto Resources/models "$rel/models"
           cp LICENSE THIRD_PARTY_NOTICES.txt MODIFICATIONS.md README.md MANUAL.md "$rel/"
           cp packaging/macos/UNINSTALL-macOS.command "$rel/"
@@ -133,7 +133,7 @@ jobs:
         run: |
           set -euo pipefail
           guide_arg=()
-          if [ -n "${GUIDE_PATH:-}" ]; then guide_arg=("$RELEASE_DIR/TuneXMidiGuide.vst3"); fi
+          if [ -n "${GUIDE_PATH:-}" ]; then guide_arg=("$RELEASE_DIR/TuneX MIDI Guide.vst3"); fi
           bash packaging/macos/build-pkg.sh "$RELEASE_DIR" "$VERSION" \
             "dist/TuneX-$VERSION-macOS-$ARCH_LABEL.pkg" "${guide_arg[@]}"
           ls -l dist
@@ -159,9 +159,9 @@ jobs:
           printf 'old backup\n' > "$au/Contents/MacOS/TuneX.old.component"
           printf 'stale\n' > "$au/Contents/Resources/STALE.txt"
           if [ "${{ inputs.midi_guide }}" = "true" ]; then
-            guide="$HOME/Library/Audio/Plug-Ins/VST3/TuneXMidiGuide.vst3"
+            guide="$HOME/Library/Audio/Plug-Ins/VST3/TuneX MIDI Guide.vst3"
             mkdir -p "$guide/Contents/MacOS" "$guide/Contents/Resources"
-            printf 'old backup\n' > "$guide/Contents/MacOS/TuneXMidiGuide.old.vst3"
+            printf 'old backup\n' > "$guide/Contents/MacOS/TuneX MIDI Guide.old.vst3"
             printf 'stale\n' > "$guide/Contents/Resources/STALE.txt"
             find "$guide" -type f -print
           fi
@@ -176,7 +176,7 @@ jobs:
           au="$HOME/Library/Audio/Plug-Ins/Components/TuneX.component"
           app="$HOME/Library/Application Support/GerX/TuneX"
           models="$app/models"
-          guide="$HOME/Library/Audio/Plug-Ins/VST3/TuneXMidiGuide.vst3"
+          guide="$HOME/Library/Audio/Plug-Ins/VST3/TuneX MIDI Guide.vst3"
           echo "VST3=$vst3" >> "$GITHUB_ENV"
           echo "AU=$au" >> "$GITHUB_ENV"
           for p in "$vst3" "$au" "$models/fcpe.onnx" "$models/cent_table.bin" \
@@ -188,7 +188,7 @@ jobs:
             [ -e "$guide" ] || { echo "missing after install: $guide" >&2; exit 1; }
             [ ! -e "$guide/Contents/Resources/STALE.txt" ] || {
               echo "stale file survived the guide install" >&2; exit 1; }
-            [ ! -e "$guide/Contents/MacOS/TuneXMidiGuide.old.vst3" ] || {
+            [ ! -e "$guide/Contents/MacOS/TuneX MIDI Guide.old.vst3" ] || {
               echo "guide backup survived the install" >&2; exit 1; }
             find "$guide/Contents/MacOS" -type f -perm -u+x | grep -q . || {
               echo "the MIDI Guide binary is missing" >&2; exit 1; }

@@ -10,7 +10,7 @@ fixtures son los de D-413..D-417, portados a macOS (TMPDIR, `/` y
 Un solo SHA produce, en `macos-plugin.yml`:
 
 - `TuneX-macOS-universal2.zip` (`TuneX.vst3`, Universal 2).
-- `TuneXMidiGuide-macOS-universal2.zip` (`TuneXMidiGuide.vst3`, Universal 2).
+- `TuneXMidiGuide-macOS-universal2.zip` (`TuneX MIDI Guide.vst3`, Universal 2).
 - `macos-build-info-universal2` con commit, arquitecturas, versión, firma ad
   hoc y SHA-256 de cada ejecutable.
 
@@ -19,7 +19,7 @@ el mismo SHA.
 
 Descomprimir ambos zips en una carpeta, p. ej.
 `$TMPDIR/opencode/tunex-macos/`, de modo que la carpeta contenga
-`TuneX.vst3` y `TuneXMidiGuide.vst3`.
+`TuneX.vst3` y `TuneX MIDI Guide.vst3`.
 
 ## Arnés
 

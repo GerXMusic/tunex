@@ -2,10 +2,10 @@
 # TuneX MIDI Guide - Copyright (C) 2026 Germán Aguirre (GerX). AGPL-3.0.
 #
 # D-300: Installer merges a new bundle with an existing one, so a backup such
-# as TuneXMidiGuide.old.vst3 left inside the bundle would survive an upgrade.
-# Remove the whole previous bundle before the payload is written. The path is
-# checked against the exact plug-in locations: this script never removes a
-# generic directory.
+# as "TuneX MIDI Guide.old.vst3" left inside the bundle would survive an
+# upgrade. Remove the whole previous bundle before the payload is written. The
+# path is checked against the exact plug-in locations: this script never
+# removes a generic directory.
 set -euo pipefail
 
 echo "TuneX MIDI Guide preinstall: package=${1:-} target=${2:-} volume=${3:-} home=${HOME:-}"
@@ -13,6 +13,7 @@ echo "TuneX MIDI Guide preinstall: package=${1:-} target=${2:-} volume=${3:-} ho
 remove_bundle() {
     local path="$1"
     case "$path" in
+        */Library/Audio/Plug-Ins/VST3/TuneX\ MIDI\ Guide.vst3) ;;
         */Library/Audio/Plug-Ins/VST3/TuneXMidiGuide.vst3) ;;
         *) return 0 ;;
     esac
@@ -25,6 +26,8 @@ remove_bundle() {
 target="${2:-}"
 home="${HOME:-}"
 
-remove_bundle "${target%/}/TuneXMidiGuide.vst3"
-remove_bundle "${target%/}/Library/Audio/Plug-Ins/VST3/TuneXMidiGuide.vst3"
-remove_bundle "${home}/Library/Audio/Plug-Ins/VST3/TuneXMidiGuide.vst3"
+for name in "TuneX MIDI Guide.vst3" "TuneXMidiGuide.vst3"; do
+    remove_bundle "${target%/}/$name"
+    remove_bundle "${target%/}/Library/Audio/Plug-Ins/VST3/$name"
+    remove_bundle "${home}/Library/Audio/Plug-Ins/VST3/$name"
+done

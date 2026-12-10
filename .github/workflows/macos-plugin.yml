@@ -4,7 +4,7 @@ name: macOS plugin build
 # pluginval y publicado como artefacto. Sin firma ni notarizacion.
 #
 # V3 del plan MIDI Guide macOS: un solo SHA produce TuneX.vst3 y, si
-# midi_guide=true, TuneXMidiGuide.vst3. El runner acredita la compilacion y
+# midi_guide=true, TuneX MIDI Guide.vst3. El runner acredita la compilacion y
 # pluginval de SU arquitectura; la otra mitad de un Universal 2 se valida en el
 # Mac correspondiente (V4 Apple Silicon, V5 Intel).
 on:
@@ -112,8 +112,8 @@ jobs:
             pack "$vst3" "dist/TuneX-macOS-${{ inputs.arch }}.zip"
           fi
           if [ "${{ inputs.midi_guide }}" = "true" ]; then
-            guide=$(find build-midi-guide -name "TuneXMidiGuide.vst3" -maxdepth 6 -type d | head -n1)
-            [ -n "$guide" ] || { echo "no encontre TuneXMidiGuide.vst3" >&2; exit 1; }
+            guide=$(find build-midi-guide -name "TuneX MIDI Guide.vst3" -maxdepth 6 -type d | head -n1)
+            [ -n "$guide" ] || { echo "no encontre TuneX MIDI Guide.vst3" >&2; exit 1; }
             echo "GUIDE_VST3=$guide" >> "$GITHUB_ENV"
             pack "$guide" "dist/TuneXMidiGuide-macOS-${{ inputs.arch }}.zip"
           fi
