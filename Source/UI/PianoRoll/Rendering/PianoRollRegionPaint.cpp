@@ -166,6 +166,10 @@ void PianoRollComponent::drawInactiveRegionEdits(
       // de vecinos pintaba su curva editada blanca por encima; se omite.
       if (!bypassView)
         previewCurveRenderer->draw(lg, params);
+      else
+        // 0.5.16 (D-507): y en su lugar se dibuja la F0 de fuente del item,
+        // en las mismas coordenadas world que sus notas.
+        drawSourceCurveForProject(lg, *region.project);
     }
 
     coordMapper->setScrollX(savedScrollX);

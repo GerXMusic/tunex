@@ -729,6 +729,7 @@ private:
   // covers; keeps the note body untouched.
   void drawMidiGuideGhostOutlines(juce::Graphics &g);
   void drawBypassSourceCurve(juce::Graphics &g);
+  void drawSourceCurveForProject(juce::Graphics &g, const Project &sourceProject) const; // D-507
   bool bypassView = false;
   void drawPianoKeys(juce::Graphics &g);
   void drawSelectionRect(juce::Graphics &g); // Box selection rectangle

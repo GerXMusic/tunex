@@ -128,7 +128,13 @@ void PianoRollComponent::drawBypassSourceCurve(juce::Graphics &g)
 {
   if (project == nullptr)
     return;
-  const auto &audio = project->getAudioData();
+  drawSourceCurveForProject(g, *project);
+}
+
+void PianoRollComponent::drawSourceCurveForProject(juce::Graphics &g,
+                                                   const Project &sourceProject) const
+{
+  const auto &audio = sourceProject.getAudioData();
   const auto &f0 = audio.denseF0.empty() ? audio.f0 : audio.denseF0;
   if (f0.empty() || audio.sampleRate <= 0.0)
     return;
