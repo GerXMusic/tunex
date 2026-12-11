@@ -90,6 +90,10 @@ void MainComponent::constructWireCallbacks() {
   parameterPanel.onWaveformHeightChanged = [this](double heightPercent)
   {
     settingsManager->setWaveformHeightPercent(heightPercent);
+    // 0.5.15 (D-506): el alto de onda se guarda al momento. Sin saveConfig, al
+    // cerrar y reabrir el editor un SettingsManager nuevo releia el valor viejo
+    // del config y la altura volvia sola.
+    settingsManager->saveConfig();
     pianoRollView.setWaveformVisualGain(
         static_cast<float>(heightPercent / 100.0));
   };
@@ -97,6 +101,7 @@ void MainComponent::constructWireCallbacks() {
   pianoRollView.onWaveformHeightChanged = [this](double heightPercent)
   {
     settingsManager->setWaveformHeightPercent(heightPercent);
+    settingsManager->saveConfig();
     parameterPanel.setWaveformHeight(heightPercent);
   };
   parameterPanel.onLanguageChanged = [this](const juce::String &languageCode)

@@ -162,7 +162,10 @@ void PianoRollComponent::drawInactiveRegionEdits(
       params.showCleanedF0Debug = false;
       params.showVocoderF0Debug = false;
       params.componentWidth = getWidth();
-      previewCurveRenderer->draw(lg, params);
+      // 0.5.15 (D-506): con bypass la vista muestra la F0 de fuente. La capa
+      // de vecinos pintaba su curva editada blanca por encima; se omite.
+      if (!bypassView)
+        previewCurveRenderer->draw(lg, params);
     }
 
     coordMapper->setScrollX(savedScrollX);
