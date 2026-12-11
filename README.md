@@ -1,5 +1,5 @@
 <div align="center">
-  <h1>TuneX 0.5.8</h1>
+  <h1>TuneX 0.5.16</h1>
   <p>Editor monofónico de afinación vocal, estilo VariAudio/Melodyne, como plugin VST3 / ARA 2.<br>
   A monophonic vocal pitch editor with VariAudio/Melodyne-style controls, shipped as a VST3 / ARA 2 plug-in.</p>
 </div>
@@ -11,6 +11,21 @@ formantes, separar sílabas, crear armonías y trabajar con guías MIDI.
 - **Manual de uso:** [MANUAL.md](MANUAL.md).
 - **Descargas:** [github.com/GerXMusic/tunex/releases](https://github.com/GerXMusic/tunex/releases).
 - **Código:** [github.com/GerXMusic/tunex](https://github.com/GerXMusic/tunex).
+
+## Novedades 0.5.16
+
+- **El audio y las ediciones ya no se contradicen.** El render que suena, el que se
+  guarda y el que se exporta corresponden a la última edición, también al cerrar el
+  editor o al exportar con la ventana cerrada.
+- **Bypass coherente.** Botón, curva y audio cambian juntos; activarlo no lanza un
+  render y la vista de fuente se dibuja igual en el item activo y en los vecinos.
+- **Idioma en Configuración.** El selector se mudó a **Configuración > General**.
+- **Zoom y altura de onda estables.** Se conservan al cambiar de pista y al reabrir;
+  el slider manda y la altura de la onda se guarda.
+- **Menos recentrados.** Cambiar de pista mantiene el encuadre y el zoom.
+- **Audición al tocar.** Con la audición vocal activa y el transporte parado, tocar
+  una nota suena.
+- **Versión visible:** Configuración muestra `TuneX v0.5.16`.
 
 ## Qué incluye
 
@@ -50,8 +65,8 @@ formantes, separar sílabas, crear armonías y trabajar con guías MIDI.
 
 ### Windows
 
-1. Descarga `TuneX-0.5.8-Windows-x64.zip`, descomprímelo y ejecuta
-   `TuneX-0.5.8-Windows-x64-Setup.exe`.
+1. Descarga `TuneX-0.5.16-Windows-x64.zip`, descomprímelo y ejecuta
+   `TuneX-0.5.16-Windows-x64-Setup.exe`.
 2. Si SmartScreen avisa, elige **Más información > Ejecutar de todas formas**
    (el instalador no está firmado).
 3. Reinicia el DAW y vuelve a escanear plugins.
@@ -61,8 +76,8 @@ Desinstalar: **Configuración > Aplicaciones > TuneX**, o el
 
 ### macOS
 
-1. Descarga `TuneX-0.5.8-macOS-arm64.zip`, descomprímelo y abre
-   `TuneX-0.5.8-macOS-arm64.pkg`.
+1. Descarga `TuneX-0.5.16-macOS-arm64.zip`, descomprímelo y abre
+   `TuneX-0.5.16-macOS-arm64.pkg`.
 2. Si Gatekeeper lo bloquea, ve a **Ajustes del Sistema > Privacidad y
    seguridad** y pulsa **Abrir igualmente** (el paquete no está notarizado).
 3. Reinicia el DAW y vuelve a escanear plugins.

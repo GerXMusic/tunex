@@ -1,4 +1,4 @@
-# TuneX 0.5.8 — manual de uso
+# TuneX 0.5.16 — manual de uso
 
 Este manual cubre lo básico para empezar, las herramientas, los motores y las
 cosas que conviene saber. TuneX es un editor **monofónico** de afinación: una
@@ -8,7 +8,7 @@ voz por instancia.
 
 ### Windows (instalador)
 
-1. Ejecuta `TuneX-0.5.8-Windows-x64-Setup.exe`.
+1. Ejecuta `TuneX-0.5.16-Windows-x64-Setup.exe`.
 2. SmartScreen puede avisar porque el instalador no está firmado:
    **Más información > Ejecutar de todas formas**.
 3. El instalador copia el VST3, los modelos de IA, las licencias y el
@@ -20,7 +20,7 @@ en `C:\ProgramData\GerX\TuneX\models`.
 
 ### macOS (instalador)
 
-1. Abre `TuneX-0.5.8-macOS-arm64.pkg`.
+1. Abre `TuneX-0.5.16-macOS-arm64.pkg`.
 2. Si Gatekeeper lo bloquea, ve a **Ajustes del Sistema > Privacidad y
    seguridad** y pulsa **Abrir igualmente**.
 3. El paquete instala el VST3, el Audio Unit (opcional), los modelos y las
