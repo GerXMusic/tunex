@@ -25,6 +25,8 @@ set(PITCHNET_TEST_SOURCES
     DocumentEngineTests.cpp
     EngineBlocksTests.cpp
     CommitSeamTests.cpp
+    # D-509 (0.5.17): cache en memoria por bloque, solo unidad.
+    BlockCacheTests.cpp
     D197BlockDirtyTests.cpp
     FormantRetirementTests.cpp
     FormantShiftTests.cpp
