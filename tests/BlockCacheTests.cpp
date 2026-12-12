@@ -355,7 +355,7 @@ void markAllDirty(Project &project, int totalFrames)
 }
 
 constexpr std::size_t kCacheByteLimit =
-    192u * 1024u * 1024u;
+    256u * 1024u * 1024u;
 
 // Criterio 2: 5 ediciones +2/-2/+2/-2/+2 => 2 llamadas y 3 hits; los dos +2
 // bit-identicos; dirty limpio en los 5 pases.
@@ -601,7 +601,7 @@ void testHitThroughputAndMemoryLimit()
 
     BlockRenderCache bounded;
     const std::size_t blockBytes = 6500000;
-    for (int i = 0; i < 33; ++i)
+    for (int i = 0; i < 45; ++i)
     {
         Key block = baseKey();
         block.melHash += static_cast<std::uint64_t>(i + 1);
@@ -616,7 +616,7 @@ void testHitThroughputAndMemoryLimit()
               << " entradas, desalojos=" << bounded.stats().evictions << "\n";
 
     // Repetir los mismos bloques no crece.
-    for (int i = 0; i < 33; ++i)
+    for (int i = 0; i < 45; ++i)
     {
         Key block = baseKey();
         block.melHash += static_cast<std::uint64_t>(i + 1);
