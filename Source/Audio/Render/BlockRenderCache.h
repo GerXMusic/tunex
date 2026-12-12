@@ -97,6 +97,9 @@ struct Stats
     std::uint64_t evictions = 0;
     std::size_t bytes = 0;
     std::size_t entries = 0;
+    // D-509: hash del ultimo valor guardado/devuelto (diagnostico y tests).
+    std::uint64_t lastStoreValueHash = 0;
+    std::uint64_t lastHitValueHash = 0;
 };
 
 class BlockRenderCache
@@ -144,6 +147,8 @@ class BlockRenderCache
     std::uint64_t misses_ = 0;
     std::uint64_t stores_ = 0;
     std::uint64_t evictions_ = 0;
+    std::uint64_t lastStoreValueHash_ = 0;
+    std::uint64_t lastHitValueHash_ = 0;
 };
 
 } // namespace blockCache

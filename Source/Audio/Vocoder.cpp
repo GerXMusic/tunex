@@ -1052,6 +1052,21 @@ Vocoder::inferWithPitchShift(const std::vector<std::vector<float>> &mel,
   return infer(mel, shiftedF0);
 }
 
+#if PITCHNET_BUILD_TESTS
+namespace
+{
+std::atomic<int> inferenceCallCount{0};
+}
+int Vocoder::getInferenceCallCount()
+{
+  return inferenceCallCount.load();
+}
+void Vocoder::resetInferenceCallCount()
+{
+  inferenceCallCount.store(0);
+}
+#endif
+
 void Vocoder::inferAsync(std::vector<std::vector<float>> mel,
                          std::vector<float> f0,
                          std::function<void(std::vector<float>)> callback,
@@ -1069,6 +1084,9 @@ void Vocoder::inferAsync(std::vector<std::vector<float>> mel,
     if (isShuttingDown.load())
       return;
     activeAsyncTasks.fetch_add(1);
+#if PITCHNET_BUILD_TESTS
+    inferenceCallCount.fetch_add(1);
+#endif
     asyncQueue.emplace_back(
         AsyncTask{std::move(mel), std::move(f0), std::move(callback),
                   std::move(cancelFlag)});

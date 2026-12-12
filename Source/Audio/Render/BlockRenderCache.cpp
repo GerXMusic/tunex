@@ -151,6 +151,7 @@ bool BlockRenderCache::get(const Key &key, Value &out)
     ++hits_;
     lru_.splice(lru_.begin(), lru_, it->second);
     out = it->second->value;
+    lastHitValueHash_ = out.valueHash;
     return true;
 }
 
@@ -194,6 +195,7 @@ void BlockRenderCache::put(const Key &key, Value value)
 
     bytes_ += incoming;
     ++stores_;
+    lastStoreValueHash_ = index_[key]->value.valueHash;
     evictToFit(0);
 }
 
@@ -207,6 +209,8 @@ void BlockRenderCache::clear()
     misses_ = 0;
     stores_ = 0;
     evictions_ = 0;
+    lastStoreValueHash_ = 0;
+    lastHitValueHash_ = 0;
 }
 
 Stats BlockRenderCache::stats() const
@@ -219,6 +223,8 @@ Stats BlockRenderCache::stats() const
     out.evictions = evictions_;
     out.bytes = bytes_;
     out.entries = lru_.size();
+    out.lastStoreValueHash = lastStoreValueHash_;
+    out.lastHitValueHash = lastHitValueHash_;
     return out;
 }
 

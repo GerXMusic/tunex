@@ -1288,5 +1288,7 @@ endif()
 # with -DPITCHNET_BUILD_TESTS=ON and run with ctest --test-dir <build-dir>.
 if(PITCHNET_BUILD_TESTS)
     enable_testing()
+    # D-509: el contador de inferencias del vocoder solo existe con tests.
+    target_compile_definitions(pitchnet_core PUBLIC PITCHNET_BUILD_TESTS=1)
     add_subdirectory(tests)
 endif()

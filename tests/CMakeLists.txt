@@ -178,6 +178,17 @@ foreach(test_source IN LISTS PITCHNET_TEST_SOURCES)
     # that does not depend on NDEBUG instead; see TestAssert.h.
 endforeach()
 
+# D-509: la parte de render de BlockCacheTests carga el vocoder real del repo.
+target_compile_definitions(BlockCacheTests PRIVATE
+    BLOCK_CACHE_MODELS_DIR="${CMAKE_SOURCE_DIR}/Resources/models")
+if(WIN32 AND ONNXRUNTIME_DLLS)
+    foreach(DLL ${ONNXRUNTIME_DLLS})
+        add_custom_command(TARGET BlockCacheTests POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${DLL}" "$<TARGET_FILE_DIR:BlockCacheTests>")
+    endforeach()
+endif()
+
 # The capture state machine belongs to the plug-in rather than pitchnet_core.
 target_sources(NonAraLifecycleTests PRIVATE
     ../Source/Plugin/NonAraCaptureController.cpp)
