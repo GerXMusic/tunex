@@ -27,10 +27,11 @@
 namespace blockCache {
 
 constexpr std::uint32_t kFormatVersion = 1;
-// D-509: medido en haru-teto-c5 (37,9 s): 91 bloques x ~0,73 MB = 66,6 MB. Con
-// 64 MB el LRU expulsaba el conjunto entero en cada pase y no habia ni un hit;
-// 128 MB deja margen para el proyecto real y sigue acotado.
-constexpr std::size_t kDefaultMaxBytes = 128u * 1024u * 1024u;
+// D-509: medido en haru-teto-c5 (37,9 s): ~92 bloques por estado, 67-101 MB.
+// Con 64 MB el LRU expulsaba el conjunto entero en cada pase y no habia ni un
+// hit. Para reutilizar un estado tras una edicion intermedia hacen falta dos
+// estados a la vez (~168 MB); 192 MiB los retiene con margen y sigue acotado.
+constexpr std::size_t kDefaultMaxBytes = 192u * 1024u * 1024u;
 
 /// FNV-1a de 64 bits. `seed` permite encadenar trozos: el resultado de un
 /// trozo se pasa como semilla del siguiente.
