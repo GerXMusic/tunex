@@ -80,14 +80,7 @@ bool Key::operator==(const Key &other) const
     return formatVersion == other.formatVersion && modelId == other.modelId &&
            device == other.device && deviceId == other.deviceId &&
            sampleRate == other.sampleRate && hopSize == other.hopSize &&
-           engine == other.engine &&
-           blockStartFrame == other.blockStartFrame &&
-           blockEndFrame == other.blockEndFrame &&
-           commitStartFrame == other.commitStartFrame &&
-           commitEndFrame == other.commitEndFrame &&
-           sampleOffset == other.sampleOffset &&
-           numSamples == other.numSamples &&
-           sourceHash == other.sourceHash && melHash == other.melHash &&
+           engine == other.engine && melHash == other.melHash &&
            f0Hash == other.f0Hash;
 }
 
@@ -101,13 +94,6 @@ std::size_t KeyHash::operator()(const Key &key) const
     mixU64(hash, static_cast<std::uint64_t>(key.sampleRate));
     mixU64(hash, static_cast<std::uint64_t>(key.hopSize));
     mixU64(hash, static_cast<std::uint64_t>(key.engine));
-    mixU64(hash, static_cast<std::uint64_t>(key.blockStartFrame));
-    mixU64(hash, static_cast<std::uint64_t>(key.blockEndFrame));
-    mixU64(hash, static_cast<std::uint64_t>(key.commitStartFrame));
-    mixU64(hash, static_cast<std::uint64_t>(key.commitEndFrame));
-    mixU64(hash, static_cast<std::uint64_t>(key.sampleOffset));
-    mixU64(hash, static_cast<std::uint64_t>(key.numSamples));
-    mixU64(hash, key.sourceHash);
     mixU64(hash, key.melHash);
     mixU64(hash, key.f0Hash);
     return static_cast<std::size_t>(hash);

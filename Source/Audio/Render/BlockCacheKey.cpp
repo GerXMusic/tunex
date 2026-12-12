@@ -81,11 +81,7 @@ void BlockCacheSession::beginPass(const Vocoder &vocoder)
     identityValid_ = true;
 }
 
-Key BlockCacheSession::makeKey(int blockStartFrame, int blockEndFrame,
-                               int commitStartFrame, int commitEndFrame,
-                               int sampleOffset, int numSamples,
-                               std::uint64_t sourceHash, std::uint64_t melHash,
-                               std::uint64_t f0Hash)
+Key BlockCacheSession::makeKey(std::uint64_t melHash, std::uint64_t f0Hash)
 {
     Key key;
     {
@@ -98,13 +94,6 @@ Key BlockCacheSession::makeKey(int blockStartFrame, int blockEndFrame,
         key.hopSize = hopSize_;
     }
     key.engine = static_cast<int>(SynthesisEngineType::Vocoder);
-    key.blockStartFrame = blockStartFrame;
-    key.blockEndFrame = blockEndFrame;
-    key.commitStartFrame = commitStartFrame;
-    key.commitEndFrame = commitEndFrame;
-    key.sampleOffset = sampleOffset;
-    key.numSamples = numSamples;
-    key.sourceHash = sourceHash;
     key.melHash = melHash;
     key.f0Hash = f0Hash;
     return key;

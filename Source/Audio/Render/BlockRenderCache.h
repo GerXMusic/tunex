@@ -27,7 +27,10 @@
 namespace blockCache {
 
 constexpr std::uint32_t kFormatVersion = 1;
-constexpr std::size_t kDefaultMaxBytes = 64u * 1024u * 1024u;
+// D-509: medido en haru-teto-c5 (37,9 s): 91 bloques x ~0,73 MB = 66,6 MB. Con
+// 64 MB el LRU expulsaba el conjunto entero en cada pase y no habia ni un hit;
+// 128 MB deja margen para el proyecto real y sigue acotado.
+constexpr std::size_t kDefaultMaxBytes = 128u * 1024u * 1024u;
 
 /// FNV-1a de 64 bits. `seed` permite encadenar trozos: el resultado de un
 /// trozo se pasa como semilla del siguiente.
@@ -48,8 +51,11 @@ std::uint64_t hashMel(const std::vector<std::vector<float>> &mel);
 std::uint64_t hashSource(const float *samples, std::size_t numSamples,
                          int numChannels, int sampleRate);
 
-/// Clave completa de un bloque. La igualdad es por campos: los hashes solo
-/// comprimen mel, F0, fuente y parametros, nunca sustituyen a la tupla.
+/// Clave de un bloque: solo los inputs reales del motor. El audio cacheado es
+/// funcion de (modelo, dispositivo, sample rate, hop, motor, mel, F0); el
+/// rango, el commit y la fuente solo colocan el resultado despues del hit, asi
+/// que no participan (dos controladores con copias distintas del proyecto
+/// producen la misma clave si el bloque suena igual).
 struct Key
 {
     std::uint32_t formatVersion = kFormatVersion;
@@ -59,13 +65,6 @@ struct Key
     int sampleRate = 0;
     int hopSize = 0;
     int engine = 0;                   // SynthesisEngineType como entero
-    int blockStartFrame = 0;
-    int blockEndFrame = 0;
-    int commitStartFrame = -1;
-    int commitEndFrame = -1;
-    int sampleOffset = 0;
-    int numSamples = 0;
-    std::uint64_t sourceHash = 0;
     std::uint64_t melHash = 0;
     std::uint64_t f0Hash = 0;
 

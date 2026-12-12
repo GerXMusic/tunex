@@ -484,29 +484,6 @@ struct CommitFrameRange {
   int end = 0;
 };
 
-// D-509: tramo de commit que cae dentro de un bloque, para la clave.
-bool intersectCommitRanges(const std::vector<CommitFrameRange> &ranges,
-                           int startFrame, int endFrame, int &outStart,
-                           int &outEnd)
-{
-  bool found = false;
-  for (const auto &range : ranges) {
-    const int start = std::max(range.start, startFrame);
-    const int end = std::min(range.end, endFrame);
-    if (end <= start)
-      continue;
-    if (!found) {
-      outStart = start;
-      outEnd = end;
-      found = true;
-    } else {
-      outStart = std::min(outStart, start);
-      outEnd = std::max(outEnd, end);
-    }
-  }
-  return found;
-}
-
 bool hasTimingEdit(const Note &note) {
   return note.getStartFrame() != note.getSrcStartFrame() ||
          note.getEndFrame() != note.getSrcEndFrame();
@@ -1494,18 +1471,9 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
     return;
   }
 
-  // D-509: identidad de la fuente para la cache. Se calcula una vez por pase y
-  // solo si hay bloques Vocoder; PSOLA/Pitchcore no la pagan.
-  std::uint64_t blockCacheSourceHash = 0;
-  if (needsVocoder) {
-    const auto &sourceForHash =
-        audioData.originalWaveform.getNumSamples() > 0
-            ? audioData.originalWaveform
-            : audioData.waveform;
-    blockCacheSourceHash =
-        blockCache::hashSourceWaveform(sourceForHash, audioData.sampleRate);
+  // D-509: identidad del vocoder para la cache; PSOLA/Pitchcore no la pagan.
+  if (needsVocoder)
     blockCacheSession->beginPass(*vocoder);
-  }
   // Kept deliberately, not leftover debugging. Four lines and roughly 250
   // bytes per pass, against a log already dominated by model loading and
   // detection - cheap enough to leave on, and it turns "editing one note
@@ -2811,14 +2779,8 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
       // D-509: cache por bloque tambien en la ruta de un solo bloque. Un hit
       // entrega el audio por el mismo callback, en el hilo del mensaje, y no
       // toca commit, dirty ni publicacion.
-      int cacheCommitStart = startFrame;
-      int cacheCommitEnd = endFrame;
-      intersectCommitRanges(commitFrameRanges, startFrame, endFrame,
-                            cacheCommitStart, cacheCommitEnd);
       const auto cacheKey = blockCacheSession->makeKey(
-          startFrame, endFrame, cacheCommitStart, cacheCommitEnd, 0,
-          static_cast<int>(adjustedF0Range.size()) * hopSize,
-          blockCacheSourceHash, blockCache::hashMel(melRange),
+          blockCache::hashMel(melRange),
           blockCache::hashF0(adjustedF0Range));
 
       blockCache::Value cached;
@@ -2873,17 +2835,10 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
                       adjustedF0Range.begin() + offset + frames);
 
       // D-509: clave por bloque Vocoder de la cadena multi-bloque.
-      int cacheCommitStart = block.startFrame;
-      int cacheCommitEnd = block.endFrame;
-      intersectCommitRanges(commitFrameRanges, block.startFrame,
-                            block.endFrame, cacheCommitStart, cacheCommitEnd);
       entry.cache = &blockCacheSession->cache();
       entry.cacheable = true;
       entry.cacheKey = blockCacheSession->makeKey(
-          block.startFrame, block.endFrame, cacheCommitStart,
-          cacheCommitEnd, entry.sampleOffset, entry.numSamples,
-          blockCacheSourceHash, blockCache::hashMel(entry.mel),
-          blockCache::hashF0(entry.f0));
+          blockCache::hashMel(entry.mel), blockCache::hashF0(entry.f0));
     } else {
       entry.request.sourceFrame.assign(
           dspRequest.sourceFrame.begin() + offset,

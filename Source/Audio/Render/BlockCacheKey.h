@@ -46,10 +46,7 @@ class BlockCacheSession
     /// cambiaron, vacia la cache. La fuente no vacia: esta en la clave.
     void beginPass(const Vocoder &vocoder);
 
-    Key makeKey(int blockStartFrame, int blockEndFrame,
-                int commitStartFrame, int commitEndFrame, int sampleOffset,
-                int numSamples, std::uint64_t sourceHash,
-                std::uint64_t melHash, std::uint64_t f0Hash);
+    Key makeKey(std::uint64_t melHash, std::uint64_t f0Hash);
 
     BlockRenderCache &cache() { return cache_; }
     const BlockRenderCache &cache() const { return cache_; }

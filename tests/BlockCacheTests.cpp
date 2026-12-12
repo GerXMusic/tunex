@@ -1,4 +1,4 @@
-﻿// D-509 (0.5.17): unidad de la cache por bloque.
+// D-509 (0.5.17): unidad de la cache por bloque.
 //
 // Pinea los criterios pre-registrados de V1:
 // 1. misma entrada -> misma clave; cambiar cualquier input -> clave distinta;
@@ -42,13 +42,6 @@ Key baseKey()
     key.sampleRate = 44100;
     key.hopSize = 256;
     key.engine = 2; // Vocoder
-    key.blockStartFrame = 100;
-    key.blockEndFrame = 400;
-    key.commitStartFrame = 100;
-    key.commitEndFrame = 400;
-    key.sampleOffset = 0;
-    key.numSamples = 300 * 256;
-    key.sourceHash = 0xabc0000000000001ull;
     key.melHash = 0xabc0000000000002ull;
     key.f0Hash = 0xabc0000000000003ull;
     return key;
@@ -112,13 +105,6 @@ void testEveryInputChangesKey()
     add([](Key &k) { k.sampleRate = 48000; });
     add([](Key &k) { k.hopSize = 128; });
     add([](Key &k) { k.engine = 1; });
-    add([](Key &k) { k.blockStartFrame += 1; });
-    add([](Key &k) { k.blockEndFrame += 1; });
-    add([](Key &k) { k.commitStartFrame += 1; });
-    add([](Key &k) { k.commitEndFrame += 1; });
-    add([](Key &k) { k.sampleOffset += 1; });
-    add([](Key &k) { k.numSamples += 1; });
-    add([](Key &k) { k.sourceHash += 1; });
     add([](Key &k) { k.melHash += 1; });
     add([](Key &k) { k.f0Hash += 1; });
 
@@ -369,7 +355,7 @@ void markAllDirty(Project &project, int totalFrames)
 }
 
 constexpr std::size_t kCacheByteLimit =
-    64u * 1024u * 1024u;
+    128u * 1024u * 1024u;
 
 // Criterio 2: 5 ediciones +2/-2/+2/-2/+2 => 2 llamadas y 3 hits; los dos +2
 // bit-identicos; dirty limpio en los 5 pases.
@@ -505,10 +491,12 @@ void testRenderInvalidatesOnSourceChange(const juce::File &modelFile)
     CHECK(renderAndWait(synthesizer, project, "fuente repetida"));
     CHECK(renderChain::getVocoderInferenceCallCount() == 1);
 
-    // La fuente cambia: la identidad de la cache se vacia.
-    auto &source = project.getAudioData().originalWaveform;
-    for (int i = 0; i < source.getNumSamples(); i += 997)
-        source.setSample(0, i, source.getSample(0, i) * 0.5f);
+    // La fuente cambia en el analisis: el mel del bloque cambia y la clave
+    // tambien. Cambiar solo la onda original no cambia lo que recibe el
+    // vocoder (la clave es mel+F0), asi que ese caso no invalida.
+    auto &mel = project.getAudioData().melSpectrogram;
+    for (int frame = noteStart; frame < noteEnd; ++frame)
+        mel[static_cast<std::size_t>(frame)][0] += 0.25f;
     editSingleNote(project, 1.5f, noteStart, noteEnd);
     CHECK(renderAndWait(synthesizer, project, "fuente cambiada"));
     CHECK(renderChain::getVocoderInferenceCallCount() == 2);
@@ -613,7 +601,7 @@ void testHitThroughputAndMemoryLimit()
 
     BlockRenderCache bounded;
     const std::size_t blockBytes = 6500000;
-    for (int i = 0; i < 11; ++i)
+    for (int i = 0; i < 21; ++i)
     {
         Key block = baseKey();
         block.melHash += static_cast<std::uint64_t>(i + 1);
@@ -628,7 +616,7 @@ void testHitThroughputAndMemoryLimit()
               << " entradas, desalojos=" << bounded.stats().evictions << "\n";
 
     // Repetir los mismos bloques no crece.
-    for (int i = 0; i < 11; ++i)
+    for (int i = 0; i < 21; ++i)
     {
         Key block = baseKey();
         block.melHash += static_cast<std::uint64_t>(i + 1);
