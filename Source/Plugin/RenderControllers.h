@@ -21,9 +21,11 @@
  * EditorController(false) outside this file.
  */
 inline std::unique_ptr<EditorController>
-makeSharedEngineController(std::shared_ptr<SynthesisEnginePreference> engine)
+makeSharedEngineController(std::shared_ptr<SynthesisEnginePreference> engine,
+                           std::shared_ptr<blockCache::BlockCacheSession> cache)
 {
   auto controller = std::make_unique<EditorController>(false);
   controller->shareSynthesisEngine(std::move(engine));
+  controller->shareBlockCache(std::move(cache));
   return controller;
 }

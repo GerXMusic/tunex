@@ -105,8 +105,7 @@ copyCachedAudio(const std::shared_ptr<const std::vector<float>> &audio)
     return std::vector<float>(audio->begin(), audio->end());
 }
 
-void BlockCacheSession::beginPass(const Vocoder &vocoder,
-                                  std::uint64_t sourceHash)
+void BlockCacheSession::beginPass(const Vocoder &vocoder)
 {
     std::uint64_t modelId = 0;
     const auto modelFile = vocoder.getModelFile();
@@ -128,16 +127,16 @@ void BlockCacheSession::beginPass(const Vocoder &vocoder,
     const int sampleRate = vocoder.getSampleRate();
     const int hopSize = vocoder.getHopSize();
 
+    std::lock_guard<std::mutex> lock(identityMutex_);
     const bool changed =
-        !identityValid_ || modelId != modelId_ || sourceHash != sourceHash_ ||
-        device != device_ || deviceId != deviceId_ ||
-        sampleRate != sampleRate_ || hopSize != hopSize_;
+        !identityValid_ || modelId != modelId_ || device != device_ ||
+        deviceId != deviceId_ || sampleRate != sampleRate_ ||
+        hopSize != hopSize_;
     if (!changed)
         return;
 
     cache_.clear();
     modelId_ = modelId;
-    sourceHash_ = sourceHash;
     device_ = device;
     deviceId_ = deviceId;
     sampleRate_ = sampleRate;
@@ -152,12 +151,15 @@ Key BlockCacheSession::makeKey(const Project &project, int blockStartFrame,
                                std::uint64_t melHash, std::uint64_t f0Hash)
 {
     Key key;
-    key.formatVersion = kFormatVersion;
-    key.modelId = modelId_;
-    key.device = device_.toStdString();
-    key.deviceId = deviceId_;
-    key.sampleRate = sampleRate_;
-    key.hopSize = hopSize_;
+    {
+        std::lock_guard<std::mutex> lock(identityMutex_);
+        key.formatVersion = kFormatVersion;
+        key.modelId = modelId_;
+        key.device = device_.toStdString();
+        key.deviceId = deviceId_;
+        key.sampleRate = sampleRate_;
+        key.hopSize = hopSize_;
+    }
     key.engine = static_cast<int>(SynthesisEngineType::Vocoder);
     key.blockStartFrame = blockStartFrame;
     key.blockEndFrame = blockEndFrame;

@@ -60,6 +60,14 @@ public:
   // member. Pass the same object to every controller of one plug-in instance.
   void shareSynthesisEngine(std::shared_ptr<SynthesisEnginePreference> shared);
 
+  // D-509: la cache de bloques es de la instancia del plugin; todos los
+  // controladores de render comparten la misma.
+  void shareBlockCache(std::shared_ptr<blockCache::BlockCacheSession> shared)
+  {
+    if (incrementalSynth)
+      incrementalSynth->shareBlockCache(std::move(shared));
+  }
+
   void setDeviceConfig(const juce::String &deviceName, int gpuDeviceId)
   {
     device = deviceName;

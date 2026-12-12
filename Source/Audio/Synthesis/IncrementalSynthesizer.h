@@ -76,7 +76,15 @@ public:
   // diagnostico; no cambia el render).
   blockCache::Stats getBlockCacheStats() const
   {
-    return blockCacheSession.stats();
+    return blockCacheSession ? blockCacheSession->stats() : blockCache::Stats{};
+  }
+
+  // D-509: la cache puede ser compartida por todos los controladores de la
+  // instancia del plugin (cada uno tiene su propio IncrementalSynthesizer).
+  void shareBlockCache(std::shared_ptr<blockCache::BlockCacheSession> shared)
+  {
+    if (shared)
+      blockCacheSession = std::move(shared);
   }
 
 private:
@@ -120,10 +128,9 @@ private:
   bool hasPlanBlock = false;
   renderPlan::Block planBlock;
 
-  // D-509: cache en memoria por bloque del motor Vocoder. Vive entre renders de
-  // esta instancia; se vacia al cambiar modelo, dispositivo, sample rate o
-  // fuente. La identidad se refresca en el hilo del mensaje al empezar el pase.
-  blockCache::BlockCacheSession blockCacheSession;
-
+  // D-509: cache compartida por instancia del plugin. El controlador la
+  // comparte entre sus IncrementalSynthesizer; se vacia al cambiar modelo,
+  // dispositivo o sample rate. La fuente vive en la clave.
+  std::shared_ptr<blockCache::BlockCacheSession> blockCacheSession;
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(IncrementalSynthesizer)
 };

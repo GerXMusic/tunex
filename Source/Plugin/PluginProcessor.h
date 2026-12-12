@@ -453,9 +453,13 @@ private:
   // editor would show.
   std::shared_ptr<SynthesisEnginePreference> renderEngine =
       std::make_shared<SynthesisEnginePreference>();
+  // D-509: una sola cache de bloques por instancia del plugin; todos los
+  // controladores de render la comparten para que un estado repetido acierte.
+  std::shared_ptr<blockCache::BlockCacheSession> renderBlockCache =
+      std::make_shared<blockCache::BlockCacheSession>();
   std::unique_ptr<EditorController> makeRenderController() const
   {
-    return makeSharedEngineController(renderEngine);
+    return makeSharedEngineController(renderEngine, renderBlockCache);
   }
   std::unique_ptr<EditorController> araAnalysisController;
   std::unique_ptr<EditorController> araIncrementalAnalysisController;

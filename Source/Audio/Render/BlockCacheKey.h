@@ -9,6 +9,12 @@
 // Vive fuera de IncrementalSynthesizer.cpp para no engordar ese fichero (el
 // guard de modularidad no deja crecerlo). La cache en si es BlockRenderCache.
 
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <vector>
+
 #include "BlockRenderCache.h"
 
 #include "../../JuceHeader.h"
@@ -34,14 +40,16 @@ std::vector<float> storeAudio(BlockRenderCache &cache, const Key &key,
 std::vector<float>
 copyCachedAudio(const std::shared_ptr<const std::vector<float>> &audio);
 
-/// Una cache por instancia de render. Conserva la identidad del vocoder y de la
-/// fuente; si cualquiera cambia, se vacia antes de la primera clave del pase.
+/// Una cache compartida por instancia de plugin. Conserva la identidad del
+/// vocoder; si el modelo, el dispositivo o el sample rate cambian, se vacia. La
+/// fuente no vacia: vive en la clave, porque varios controladores pueden
+/// renderizar fuentes distintas y comparten la cache. Thread-safe.
 class BlockCacheSession
 {
   public:
-    /// Refresca la identidad. Si modelo, dispositivo, sample rate o fuente
-    /// cambiaron, vacia la cache.
-    void beginPass(const Vocoder &vocoder, std::uint64_t sourceHash);
+    /// Refresca la identidad. Si modelo, dispositivo, sample rate o hop
+    /// cambiaron, vacia la cache. La fuente no vacia: esta en la clave.
+    void beginPass(const Vocoder &vocoder);
 
     Key makeKey(const Project &project, int blockStartFrame, int blockEndFrame,
                 int commitStartFrame, int commitEndFrame, int sampleOffset,
@@ -54,8 +62,8 @@ class BlockCacheSession
 
   private:
     BlockRenderCache cache_;
+    mutable std::mutex identityMutex_;
     std::uint64_t modelId_ = 0;
-    std::uint64_t sourceHash_ = 0;
     juce::String device_;
     int deviceId_ = 0;
     int sampleRate_ = 0;

@@ -1024,7 +1024,7 @@ selectConnectedEditedNotes(const Project &project, bool hasDirtyNoteAnchors,
 }
 } // namespace
 
-IncrementalSynthesizer::IncrementalSynthesizer() = default;
+IncrementalSynthesizer::IncrementalSynthesizer() : blockCacheSession(std::make_shared<blockCache::BlockCacheSession>()) {}
 IncrementalSynthesizer::~IncrementalSynthesizer() { cancel(); }
 
 void IncrementalSynthesizer::cancel() {  if (cancelFlag)
@@ -1504,7 +1504,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
             : audioData.waveform;
     blockCacheSourceHash =
         blockCache::hashSourceWaveform(sourceForHash, audioData.sampleRate);
-    blockCacheSession.beginPass(*vocoder, blockCacheSourceHash);
+    blockCacheSession->beginPass(*vocoder);
   }
   // Kept deliberately, not leftover debugging. Four lines and roughly 250
   // bytes per pass, against a log already dominated by model loading and
@@ -2815,14 +2815,14 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
       int cacheCommitEnd = endFrame;
       intersectCommitRanges(commitFrameRanges, startFrame, endFrame,
                             cacheCommitStart, cacheCommitEnd);
-      const auto cacheKey = blockCacheSession.makeKey(
+      const auto cacheKey = blockCacheSession->makeKey(
           *project, startFrame, endFrame, cacheCommitStart, cacheCommitEnd, 0,
           static_cast<int>(adjustedF0Range.size()) * hopSize,
           blockCacheSourceHash, blockCache::hashMel(melRange),
           blockCache::hashF0(adjustedF0Range));
 
       blockCache::Value cached;
-      if (blockCacheSession.cache().get(cacheKey, cached)) {
+      if (blockCacheSession->cache().get(cacheKey, cached)) {
         auto cachedAudio = cached.audio;
         juce::MessageManager::callAsync(
             [onRendered = std::move(onRendered), cachedAudio]() mutable {
@@ -2833,7 +2833,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
 
       auto wrapped = [this, cacheKey, onRendered = std::move(onRendered)](
                          std::vector<float> audio) mutable {
-        audio = blockCache::storeAudio(blockCacheSession.cache(), cacheKey,
+        audio = blockCache::storeAudio(blockCacheSession->cache(), cacheKey,
                                        std::move(audio));
         onRendered(std::move(audio));
       };
@@ -2877,9 +2877,9 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
       int cacheCommitEnd = block.endFrame;
       intersectCommitRanges(commitFrameRanges, block.startFrame,
                             block.endFrame, cacheCommitStart, cacheCommitEnd);
-      entry.cache = &blockCacheSession.cache();
+      entry.cache = &blockCacheSession->cache();
       entry.cacheable = true;
-      entry.cacheKey = blockCacheSession.makeKey(
+      entry.cacheKey = blockCacheSession->makeKey(
           *project, block.startFrame, block.endFrame, cacheCommitStart,
           cacheCommitEnd, entry.sampleOffset, entry.numSamples,
           blockCacheSourceHash, blockCache::hashMel(entry.mel),
