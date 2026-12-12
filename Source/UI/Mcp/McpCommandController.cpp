@@ -89,6 +89,10 @@ void McpCommandController::poll()
                               static_cast<juce::int64>(cache.stores));
         instance->setProperty("block_cache_bytes",
                               static_cast<juce::int64>(cache.bytes));
+        instance->setProperty("block_cache_last_miss_mel",
+                              static_cast<juce::int64>(cache.lastMissMelHash));
+        instance->setProperty("block_cache_last_miss_f0",
+                              static_cast<juce::int64>(cache.lastMissF0Hash));
       }
     }
     instance->setProperty("last_retry_revision",

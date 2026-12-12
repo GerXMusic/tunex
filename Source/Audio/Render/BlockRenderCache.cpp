@@ -130,6 +130,8 @@ bool BlockRenderCache::get(const Key &key, Value &out)
     if (it == index_.end())
     {
         ++misses_;
+        lastMissMelHash_ = key.melHash;
+        lastMissF0Hash_ = key.f0Hash;
         return false;
     }
 
@@ -196,6 +198,8 @@ void BlockRenderCache::clear()
     evictions_ = 0;
     lastStoreValueHash_ = 0;
     lastHitValueHash_ = 0;
+    lastMissMelHash_ = 0;
+    lastMissF0Hash_ = 0;
 }
 
 Stats BlockRenderCache::stats() const
@@ -210,6 +214,8 @@ Stats BlockRenderCache::stats() const
     out.entries = lru_.size();
     out.lastStoreValueHash = lastStoreValueHash_;
     out.lastHitValueHash = lastHitValueHash_;
+    out.lastMissMelHash = lastMissMelHash_;
+    out.lastMissF0Hash = lastMissF0Hash_;
     return out;
 }
 
