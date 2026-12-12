@@ -51,7 +51,6 @@ Key baseKey()
     key.sourceHash = 0xabc0000000000001ull;
     key.melHash = 0xabc0000000000002ull;
     key.f0Hash = 0xabc0000000000003ull;
-    key.paramsHash = 0xabc0000000000004ull;
     return key;
 }
 
@@ -122,7 +121,6 @@ void testEveryInputChangesKey()
     add([](Key &k) { k.sourceHash += 1; });
     add([](Key &k) { k.melHash += 1; });
     add([](Key &k) { k.f0Hash += 1; });
-    add([](Key &k) { k.paramsHash += 1; });
 
     for (const auto &variant : variants)
         CHECK(variant != base);
@@ -564,8 +562,10 @@ void testRenderMultiBlockChain(const juce::File &modelFile)
               << " (splice, no cache)\n";
     CHECK(worst <= 1.0e-7f);
 
-    // Editar la nota del bloque Vocoder invalida solo ese bloque.
+    // Editar la nota del bloque Vocoder invalida solo ese bloque. El cambio
+    // tiene que llegar a la curva (como el gesto real), no solo al parametro.
     project.getNotes()[0].setPitchOffset(1.0f);
+    PitchCurveProcessor::rebuildBaseFromNotes(project);
     markAllDirty(project, totalFrames);
     CHECK(renderAndWait(synthesizer, project, "cadena 3"));
     CHECK(renderChain::getVocoderInferenceCallCount() == 2);

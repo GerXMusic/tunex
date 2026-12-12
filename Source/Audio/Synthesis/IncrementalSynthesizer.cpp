@@ -2816,7 +2816,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
       intersectCommitRanges(commitFrameRanges, startFrame, endFrame,
                             cacheCommitStart, cacheCommitEnd);
       const auto cacheKey = blockCacheSession->makeKey(
-          *project, startFrame, endFrame, cacheCommitStart, cacheCommitEnd, 0,
+          startFrame, endFrame, cacheCommitStart, cacheCommitEnd, 0,
           static_cast<int>(adjustedF0Range.size()) * hopSize,
           blockCacheSourceHash, blockCache::hashMel(melRange),
           blockCache::hashF0(adjustedF0Range));
@@ -2880,7 +2880,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
       entry.cache = &blockCacheSession->cache();
       entry.cacheable = true;
       entry.cacheKey = blockCacheSession->makeKey(
-          *project, block.startFrame, block.endFrame, cacheCommitStart,
+          block.startFrame, block.endFrame, cacheCommitStart,
           cacheCommitEnd, entry.sampleOffset, entry.numSamples,
           blockCacheSourceHash, blockCache::hashMel(entry.mel),
           blockCache::hashF0(entry.f0));

@@ -68,7 +68,6 @@ struct Key
     std::uint64_t sourceHash = 0;
     std::uint64_t melHash = 0;
     std::uint64_t f0Hash = 0;
-    std::uint64_t paramsHash = 0;
 
     bool operator==(const Key &other) const;
     bool operator!=(const Key &other) const { return !(*this == other); }

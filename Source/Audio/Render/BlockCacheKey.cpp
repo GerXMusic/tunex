@@ -20,69 +20,6 @@ std::uint64_t hashSourceWaveform(const juce::AudioBuffer<float> &buffer,
     return hash;
 }
 
-std::uint64_t computeBlockParamsHash(const Project &project,
-                                     int blockStartFrame, int blockEndFrame)
-{
-    std::vector<float> values;
-    values.reserve(64);
-    const auto add = [&values](float value) { values.push_back(value); };
-
-    add(project.getGlobalPitchOffset());
-    add(project.getFormantShift());
-
-    for (const auto &note : project.getNotes())
-    {
-        if (note.isRest())
-            continue;
-        const bool overlapsDestination =
-            note.getStartFrame() < blockEndFrame &&
-            note.getEndFrame() > blockStartFrame;
-        const bool overlapsSource =
-            note.getSrcStartFrame() < blockEndFrame &&
-            note.getSrcEndFrame() > blockStartFrame;
-        if (!overlapsDestination && !overlapsSource)
-            continue;
-
-        add(static_cast<float>(note.getStartFrame()));
-        add(static_cast<float>(note.getEndFrame()));
-        add(static_cast<float>(note.getSrcStartFrame()));
-        add(static_cast<float>(note.getSrcEndFrame()));
-        add(static_cast<float>(static_cast<int>(note.getEngine())));
-        add(static_cast<float>(static_cast<int>(note.getBlockEngineOverride())));
-        add(note.getMidiNote());
-        add(note.getOriginalMidiNote());
-        add(note.getPitchOffset());
-        add(note.getVibrato());
-        add(note.getPitchDrift());
-        add(note.getTilt());
-        add(note.getTiltFineLeft());
-        add(note.getTiltFineRight());
-        add(note.getFormantShift());
-        add(note.getVolumeDb());
-        add(static_cast<float>(note.getFadeInFrames()));
-        add(static_cast<float>(note.getFadeOutFrames()));
-        add(note.getFadeInCurve());
-        add(note.getFadeOutCurve());
-        add(static_cast<float>(note.getTransitionOutMs()));
-        add(note.getTransitionMix());
-        add(static_cast<float>(note.getSmoothLeftFrames()));
-        add(static_cast<float>(note.getSmoothRightFrames()));
-        add(note.getDeltaScale());
-        add(note.getDeltaOffset());
-        add(note.isMuted() ? 1.0f : 0.0f);
-        add(note.isDeleted() ? 1.0f : 0.0f);
-        add(note.isGap() ? 1.0f : 0.0f);
-        for (float value : note.getPencilPitch())
-            add(value);
-        for (auto covered : note.getPencilMask())
-            add(static_cast<float>(covered));
-        for (float value : note.getBakedDeltaPitch())
-            add(value);
-    }
-
-    return hashFloats(values.data(), values.size());
-}
-
 std::vector<float> storeAudio(BlockRenderCache &cache, const Key &key,
                               std::vector<float> audio)
 {
@@ -144,11 +81,11 @@ void BlockCacheSession::beginPass(const Vocoder &vocoder)
     identityValid_ = true;
 }
 
-Key BlockCacheSession::makeKey(const Project &project, int blockStartFrame,
-                               int blockEndFrame, int commitStartFrame,
-                               int commitEndFrame, int sampleOffset,
-                               int numSamples, std::uint64_t sourceHash,
-                               std::uint64_t melHash, std::uint64_t f0Hash)
+Key BlockCacheSession::makeKey(int blockStartFrame, int blockEndFrame,
+                               int commitStartFrame, int commitEndFrame,
+                               int sampleOffset, int numSamples,
+                               std::uint64_t sourceHash, std::uint64_t melHash,
+                               std::uint64_t f0Hash)
 {
     Key key;
     {
@@ -170,8 +107,6 @@ Key BlockCacheSession::makeKey(const Project &project, int blockStartFrame,
     key.sourceHash = sourceHash;
     key.melHash = melHash;
     key.f0Hash = f0Hash;
-    key.paramsHash =
-        computeBlockParamsHash(project, blockStartFrame, blockEndFrame);
     return key;
 }
 

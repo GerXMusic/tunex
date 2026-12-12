@@ -27,11 +27,6 @@ namespace blockCache {
 std::uint64_t hashSourceWaveform(const juce::AudioBuffer<float> &buffer,
                                  int sampleRate);
 
-/// Parametros por nota que pueden cambiar la salida de un bloque. Se recorren
-/// las notas que tocan el bloque (destino o fuente) y se resumen en un hash.
-std::uint64_t computeBlockParamsHash(const Project &project,
-                                     int blockStartFrame, int blockEndFrame);
-
 /// Mueve el audio al valor cacheado y devuelve una copia bit-identica.
 std::vector<float> storeAudio(BlockRenderCache &cache, const Key &key,
                               std::vector<float> audio);
@@ -51,7 +46,7 @@ class BlockCacheSession
     /// cambiaron, vacia la cache. La fuente no vacia: esta en la clave.
     void beginPass(const Vocoder &vocoder);
 
-    Key makeKey(const Project &project, int blockStartFrame, int blockEndFrame,
+    Key makeKey(int blockStartFrame, int blockEndFrame,
                 int commitStartFrame, int commitEndFrame, int sampleOffset,
                 int numSamples, std::uint64_t sourceHash,
                 std::uint64_t melHash, std::uint64_t f0Hash);

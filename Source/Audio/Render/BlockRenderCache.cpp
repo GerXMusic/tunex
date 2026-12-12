@@ -88,7 +88,7 @@ bool Key::operator==(const Key &other) const
            sampleOffset == other.sampleOffset &&
            numSamples == other.numSamples &&
            sourceHash == other.sourceHash && melHash == other.melHash &&
-           f0Hash == other.f0Hash && paramsHash == other.paramsHash;
+           f0Hash == other.f0Hash;
 }
 
 std::size_t KeyHash::operator()(const Key &key) const
@@ -110,7 +110,6 @@ std::size_t KeyHash::operator()(const Key &key) const
     mixU64(hash, key.sourceHash);
     mixU64(hash, key.melHash);
     mixU64(hash, key.f0Hash);
-    mixU64(hash, key.paramsHash);
     return static_cast<std::size_t>(hash);
 }
 
