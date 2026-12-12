@@ -9,6 +9,74 @@
 #include <functional>
 
 /**
+ * Action for an explicit per-note pitch set (MCP `set_note_midi`, D-509 V6):
+ * stores each note's MIDI and Correct Pitch reference before and after, so
+ * undo/redo restores the exact rendered input. Unlike a drag, the new pitch is
+ * not a single delta, so every note carries its own old/new pair.
+ */
+class MultiNotePitchSetAction : public UndoableAction
+{
+public:
+    struct Entry
+    {
+        Note *note = nullptr;
+        float oldMidi = 0.0f;
+        float newMidi = 0.0f;
+        float oldSource = 0.0f;
+        float newSource = 0.0f;
+    };
+
+    MultiNotePitchSetAction(
+        std::vector<Entry> entries,
+        std::function<void(const std::vector<Note *> &)> onNotesChanged)
+        : entries(std::move(entries)),
+          onNotesChanged(std::move(onNotesChanged)) {}
+
+    void undo() override
+    {
+        for (auto &entry : entries)
+        {
+            if (entry.note == nullptr)
+                continue;
+            NotePitch::restore(*entry.note, entry.oldMidi, entry.oldSource);
+            entry.note->markDirty();
+            entry.note->markSynthDirty();
+        }
+        notify();
+    }
+
+    void redo() override
+    {
+        for (auto &entry : entries)
+        {
+            if (entry.note == nullptr)
+                continue;
+            NotePitch::restore(*entry.note, entry.newMidi, entry.newSource);
+            entry.note->markDirty();
+            entry.note->markSynthDirty();
+        }
+        notify();
+    }
+
+    juce::String getName() const override { return "Set Note Pitch"; }
+
+private:
+    void notify()
+    {
+        if (!onNotesChanged)
+            return;
+        std::vector<Note *> notes;
+        notes.reserve(entries.size());
+        for (const auto &entry : entries)
+            notes.push_back(entry.note);
+        onNotesChanged(notes);
+    }
+
+    std::vector<Entry> entries;
+    std::function<void(const std::vector<Note *> &)> onNotesChanged;
+};
+
+/**
  * Action for dragging a note to change pitch (MIDI note + F0 values).
  */
 class NotePitchDragAction : public UndoableAction
