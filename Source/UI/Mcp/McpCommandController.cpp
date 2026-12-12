@@ -74,6 +74,23 @@ void McpCommandController::poll()
     // un rango que ya no cubre ninguna nota sucia.
     instance->setProperty("fallback_commits",
                           IncrementalSynthesizer::getFallbackCommitCount());
+    // D-509: estado de la cache de bloques del vocoder (solo lectura). Permite
+    // medir hits/misses reales sin instrumentar el motor.
+    if (owner.editorController != nullptr)
+    {
+      if (auto *synth = owner.editorController->getIncrementalSynth())
+      {
+        const auto cache = synth->getBlockCacheStats();
+        instance->setProperty("block_cache_hits",
+                              static_cast<juce::int64>(cache.hits));
+        instance->setProperty("block_cache_misses",
+                              static_cast<juce::int64>(cache.misses));
+        instance->setProperty("block_cache_stores",
+                              static_cast<juce::int64>(cache.stores));
+        instance->setProperty("block_cache_bytes",
+                              static_cast<juce::int64>(cache.bytes));
+      }
+    }
     instance->setProperty("last_retry_revision",
                           static_cast<juce::int64>(owner.lastRetryRevision));
     instance->setProperty("retry_attempts", owner.retryAttemptsForRevision);
