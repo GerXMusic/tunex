@@ -4,7 +4,7 @@
 #include "../../Models/Project.h"
 #include "../../Models/RenderPlan.h"
 #include "../../Models/SynthesisEngineType.h"
-#include "../Render/BlockRenderCache.h"
+#include "../Render/BlockCacheKey.h"
 #include "../Vocoder.h"
 #include "PsolaSynthesizer.h"
 #include "PitchcoreSynthesizer.h"
@@ -74,7 +74,10 @@ public:
 
   // D-509: estadisticas de la cache de bloques (solo lectura, para pruebas y
   // diagnostico; no cambia el render).
-  blockCache::Stats getBlockCacheStats() const { return blockCache.stats(); }
+  blockCache::Stats getBlockCacheStats() const
+  {
+    return blockCacheSession.stats();
+  }
 
 private:
   /// Compute synthesis range: find voiced segments overlapping dirty range,
@@ -120,24 +123,7 @@ private:
   // D-509: cache en memoria por bloque del motor Vocoder. Vive entre renders de
   // esta instancia; se vacia al cambiar modelo, dispositivo, sample rate o
   // fuente. La identidad se refresca en el hilo del mensaje al empezar el pase.
-  void prepareBlockCache(std::uint64_t sourceHash);
-  std::uint64_t computeBlockParamsHash(int blockStartFrame,
-                                       int blockEndFrame) const;
-  blockCache::Key makeBlockCacheKey(int blockStartFrame, int blockEndFrame,
-                                    int commitStartFrame, int commitEndFrame,
-                                    int sampleOffset, int numSamples,
-                                    std::uint64_t sourceHash,
-                                    std::uint64_t melHash,
-                                    std::uint64_t f0Hash) const;
-
-  blockCache::BlockRenderCache blockCache;
-  std::uint64_t cacheModelId = 0;
-  std::uint64_t cacheSourceHash = 0;
-  juce::String cacheDevice;
-  int cacheDeviceId = 0;
-  int cacheSampleRate = 0;
-  int cacheHopSize = 0;
-  bool cacheIdentityValid = false;
+  blockCache::BlockCacheSession blockCacheSession;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(IncrementalSynthesizer)
 };

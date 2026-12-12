@@ -113,13 +113,6 @@ public:
     return effectiveExecutionDeviceId();
   }
 
-#if PITCHNET_BUILD_TESTS
-  // D-509: llamadas reales a la inferencia, solo para tests. En produccion el
-  // simbolo no existe.
-  static int getInferenceCallCount();
-  static void resetInferenceCallCount();
-#endif
-
   // Device settings
   void setExecutionDevice(const juce::String &device);
   /// Device the next session will use: the shared preference if one has been

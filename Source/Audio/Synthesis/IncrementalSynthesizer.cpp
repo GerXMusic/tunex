@@ -1,5 +1,6 @@
 #include "IncrementalSynthesizer.h"
 #include "../../Models/EngineBlocks.h"
+#include "../Render/BlockRenderChain.h"
 #include "FormantShifter.h"
 #include "OriginalWaveformRestore.h"
 #include "../../Utils/Core/NoteGainCurve.h"
@@ -19,49 +20,6 @@ namespace {
 std::atomic<int> gFallbackCommits{0};
 constexpr int kAdjacentFrameTolerance = 1;
 constexpr int kTimingClearFadeSamples = 128;
-
-// D-509: hash de la fuente en planar (JUCE guarda cada canal por separado).
-// Se calcula una vez por pase y lo comparten todos los bloques.
-std::uint64_t hashSourceWaveform(const juce::AudioBuffer<float> &buffer,
-                                 int sampleRate)
-{
-  if (buffer.getNumSamples() <= 0)
-    return 0;
-  std::uint64_t hash = blockCache::fnv1a64(nullptr, 0);
-  const std::int32_t meta[2] = {buffer.getNumChannels(), sampleRate};
-  hash = blockCache::fnv1a64(meta, sizeof(meta), hash);
-  for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
-    hash = blockCache::hashFloats(buffer.getReadPointer(channel),
-                                  static_cast<std::size_t>(buffer.getNumSamples()),
-                                  hash);
-  return hash;
-}
-
-// D-509: mueve el audio al valor cacheado y deja en el llamador una copia que
-// es exactamente la misma (bit a bit) que la que se guardo.
-std::vector<float> storeBlockAudioAndCopy(blockCache::BlockRenderCache &cache,
-                                          const blockCache::Key &key,
-                                          std::vector<float> audio)
-{
-  if (audio.empty())
-    return audio;
-  auto shared =
-      std::make_shared<const std::vector<float>>(std::move(audio));
-  blockCache::Value value;
-  value.audio = shared;
-  value.length = static_cast<int>(shared->size());
-  value.valueHash = blockCache::hashFloats(shared->data(), shared->size());
-  cache.put(key, std::move(value));
-  return std::vector<float>(shared->begin(), shared->end());
-}
-
-std::vector<float>
-copyCachedBlockAudio(const std::shared_ptr<const std::vector<float>> &audio)
-{
-  if (!audio)
-    return {};
-  return std::vector<float>(audio->begin(), audio->end());
-}
 
 /**
  * D-299 + D-302: apaga de verdad los tramos de las notas eliminadas.
@@ -497,116 +455,6 @@ void applySeparationGapShaping(juce::AudioBuffer<float> &waveform,
     }
   }
 }
-
-/**
- * Multi-block render (M2 paso 2, D-125 + D-129).
- *
- * Renders one engine block at a time and concatenates the results. Only used
- * when the plan has more than one block; a single-block render still goes
- * straight to its engine, so nothing about the existing path changes.
- *
- * A block that fails or returns fewer samples than it asked for leaves the
- * original audio in its slice (the buffer starts as the original), never
- * silence: the same degradation as the short-render guard in the single-block
- * path.
- *
- * Sequential on purpose: engine renders are already threaded, and running one
- * block at a time keeps peak memory at one block instead of all of them.
- */
-struct BlockRenderChain : std::enable_shared_from_this<BlockRenderChain> {
-  struct Block {
-    SynthesisEngineType engine = SynthesisEngineType::Psola;
-    DspSynthesisRequest request;
-    std::vector<std::vector<float>> mel;
-    std::vector<float> f0;
-    int sampleOffset = 0;
-    int numSamples = 0;
-    // D-509: cache del bloque. Solo los bloques Vocoder la usan.
-    blockCache::BlockRenderCache *cache = nullptr;
-    blockCache::Key cacheKey;
-    bool cacheable = false;
-  };
-
-  std::vector<Block> blocks;
-  std::vector<float> combined;      // prefilled with the original segment
-  std::function<void(std::vector<float>)> finalize;
-  std::function<bool()> isCancelled;
-  PsolaSynthesizer *psola = nullptr;
-  PitchcoreSynthesizer *pitchcore = nullptr;
-  Vocoder *vocoder = nullptr;
-  std::shared_ptr<std::atomic<bool>> cancelFlag;
-  size_t next = 0;
-
-  void start() { step(); }
-
-  void step() {
-    if (isCancelled && isCancelled()) {
-      finish({});
-      return;
-    }
-    if (next >= blocks.size()) {
-      finish(std::move(combined));
-      return;
-    }
-
-    auto &block = blocks[next++];
-    const int offset = block.sampleOffset;
-    const int count = block.numSamples;
-    auto self = shared_from_this();
-    auto done = [self, offset, count](std::vector<float> audio) {
-      const int rendered =
-          std::min(static_cast<int>(audio.size()), count);
-      if (rendered > 0 && offset >= 0 &&
-          offset + rendered <= static_cast<int>(self->combined.size()))
-        std::copy(audio.begin(), audio.begin() + rendered,
-                  self->combined.begin() + offset);
-      self->step();
-    };
-
-    if (block.engine == SynthesisEngineType::Pitchcore) {
-      pitchcore->renderAsync(std::move(block.request), std::move(done),
-                             cancelFlag);
-    } else if (block.engine == SynthesisEngineType::Psola) {
-      psola->renderAsync(std::move(block.request), std::move(done),
-                         cancelFlag);
-    } else {
-      // D-509: un hit salta solo la inferencia. El callback es el mismo, con el
-      // audio cacheado, y la cadena sigue igual (commit, dirty y publicacion no
-      // se tocan). Se entrega en el hilo del mensaje, como inferAsync.
-      blockCache::Value cached;
-      if (block.cacheable && block.cache != nullptr &&
-          block.cache->get(block.cacheKey, cached)) {
-        auto cachedAudio = cached.audio;
-        juce::MessageManager::callAsync(
-            [done = std::move(done), cachedAudio]() mutable {
-              done(copyCachedBlockAudio(cachedAudio));
-            });
-        return;
-      }
-
-      if (block.cacheable && block.cache != nullptr) {
-        auto *cache = block.cache;
-        const auto key = block.cacheKey;
-        auto wrapped = [cache, key, done = std::move(done)](
-                           std::vector<float> audio) mutable {
-          done(storeBlockAudioAndCopy(*cache, key, std::move(audio)));
-        };
-        vocoder->inferAsync(std::move(block.mel), std::move(block.f0),
-                            std::move(wrapped));
-      } else {
-        vocoder->inferAsync(std::move(block.mel), std::move(block.f0),
-                            std::move(done));
-      }
-    }
-  }
-
-  void finish(std::vector<float> audio) {
-    auto callback = std::move(finalize);
-    finalize = nullptr;
-    if (callback)
-      callback(std::move(audio));
-  }
-};
 
 struct EditedClusterSelection {
   std::vector<uint8_t> members;
@@ -1176,145 +1024,6 @@ selectConnectedEditedNotes(const Project &project, bool hasDirtyNoteAnchors,
 }
 } // namespace
 
-// D-509: identidad de la cache (modelo, dispositivo, sample rate, fuente). Si
-// cambia cualquiera, se vacia: una clave vieja jamas puede devolver audio.
-void IncrementalSynthesizer::prepareBlockCache(std::uint64_t sourceHash)
-{
-  if (vocoder == nullptr)
-    return;
-
-  std::uint64_t modelId = 0;
-  const auto modelFile = vocoder->getModelFile();
-  if (modelFile != juce::File()) {
-    const auto path = modelFile.getFullPathName();
-    modelId = blockCache::fnv1a64(path.toRawUTF8(),
-                                  static_cast<std::size_t>(path.getNumBytesAsUTF8()));
-    const std::int64_t size = modelFile.getSize();
-    const std::int64_t mtime =
-        modelFile.getLastModificationTime().toMilliseconds();
-    modelId = blockCache::fnv1a64(&size, sizeof(size), modelId);
-    modelId = blockCache::fnv1a64(&mtime, sizeof(mtime), modelId);
-  }
-
-  const auto device = vocoder->getEffectiveExecutionDevice();
-  const int deviceId = vocoder->getEffectiveExecutionDeviceId();
-  const int sampleRate = vocoder->getSampleRate();
-  const int hopSize = vocoder->getHopSize();
-
-  const bool changed =
-      !cacheIdentityValid || modelId != cacheModelId ||
-      sourceHash != cacheSourceHash || device != cacheDevice ||
-      deviceId != cacheDeviceId || sampleRate != cacheSampleRate ||
-      hopSize != cacheHopSize;
-  if (!changed)
-    return;
-
-  blockCache.clear();
-  cacheModelId = modelId;
-  cacheSourceHash = sourceHash;
-  cacheDevice = device;
-  cacheDeviceId = deviceId;
-  cacheSampleRate = sampleRate;
-  cacheHopSize = hopSize;
-  cacheIdentityValid = true;
-}
-
-// D-509: parametros por nota que pueden cambiar la salida del bloque. Se
-// resumen en un unico hash; el mel y el F0 ya cubren la curva, pero el commit y
-// el post-proceso dependen de estos valores y una edicion no puede compartir
-// entrada con otra.
-std::uint64_t
-IncrementalSynthesizer::computeBlockParamsHash(int blockStartFrame,
-                                               int blockEndFrame) const
-{
-  if (project == nullptr)
-    return 0;
-
-  std::vector<float> values;
-  values.reserve(64);
-  const auto add = [&values](float value) { values.push_back(value); };
-
-  add(project->getGlobalPitchOffset());
-  add(project->getFormantShift());
-
-  for (const auto &note : project->getNotes()) {
-    if (note.isRest())
-      continue;
-    const bool overlapsDestination = note.getStartFrame() < blockEndFrame &&
-                                     note.getEndFrame() > blockStartFrame;
-    const bool overlapsSource = note.getSrcStartFrame() < blockEndFrame &&
-                                note.getSrcEndFrame() > blockStartFrame;
-    if (!overlapsDestination && !overlapsSource)
-      continue;
-
-    add(static_cast<float>(note.getStartFrame()));
-    add(static_cast<float>(note.getEndFrame()));
-    add(static_cast<float>(note.getSrcStartFrame()));
-    add(static_cast<float>(note.getSrcEndFrame()));
-    add(static_cast<float>(static_cast<int>(note.getEngine())));
-    add(static_cast<float>(static_cast<int>(note.getBlockEngineOverride())));
-    add(note.getMidiNote());
-    add(note.getOriginalMidiNote());
-    add(note.getPitchOffset());
-    add(note.getVibrato());
-    add(note.getPitchDrift());
-    add(note.getTilt());
-    add(note.getTiltFineLeft());
-    add(note.getTiltFineRight());
-    add(note.getFormantShift());
-    add(note.getVolumeDb());
-    add(static_cast<float>(note.getFadeInFrames()));
-    add(static_cast<float>(note.getFadeOutFrames()));
-    add(note.getFadeInCurve());
-    add(note.getFadeOutCurve());
-    add(static_cast<float>(note.getTransitionOutMs()));
-    add(note.getTransitionMix());
-    add(static_cast<float>(note.getSmoothLeftFrames()));
-    add(static_cast<float>(note.getSmoothRightFrames()));
-    add(note.getDeltaScale());
-    add(note.getDeltaOffset());
-    add(note.isMuted() ? 1.0f : 0.0f);
-    add(note.isDeleted() ? 1.0f : 0.0f);
-    add(note.isGap() ? 1.0f : 0.0f);
-
-    for (float value : note.getPencilPitch())
-      add(value);
-    for (auto covered : note.getPencilMask())
-      add(static_cast<float>(covered));
-    for (float value : note.getBakedDeltaPitch())
-      add(value);
-  }
-
-  return blockCache::hashFloats(values.data(), values.size());
-}
-
-blockCache::Key IncrementalSynthesizer::makeBlockCacheKey(
-    int blockStartFrame, int blockEndFrame, int commitStartFrame,
-    int commitEndFrame, int sampleOffset, int numSamples,
-    std::uint64_t sourceHash, std::uint64_t melHash,
-    std::uint64_t f0Hash) const
-{
-  blockCache::Key key;
-  key.formatVersion = blockCache::kFormatVersion;
-  key.modelId = cacheModelId;
-  key.device = cacheDevice.toStdString();
-  key.deviceId = cacheDeviceId;
-  key.sampleRate = cacheSampleRate;
-  key.hopSize = cacheHopSize;
-  key.engine = static_cast<int>(SynthesisEngineType::Vocoder);
-  key.blockStartFrame = blockStartFrame;
-  key.blockEndFrame = blockEndFrame;
-  key.commitStartFrame = commitStartFrame;
-  key.commitEndFrame = commitEndFrame;
-  key.sampleOffset = sampleOffset;
-  key.numSamples = numSamples;
-  key.sourceHash = sourceHash;
-  key.melHash = melHash;
-  key.f0Hash = f0Hash;
-  key.paramsHash = computeBlockParamsHash(blockStartFrame, blockEndFrame);
-  return key;
-}
-
 IncrementalSynthesizer::IncrementalSynthesizer() = default;
 IncrementalSynthesizer::~IncrementalSynthesizer() { cancel(); }
 
@@ -1794,8 +1503,8 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
             ? audioData.originalWaveform
             : audioData.waveform;
     blockCacheSourceHash =
-        hashSourceWaveform(sourceForHash, audioData.sampleRate);
-    prepareBlockCache(blockCacheSourceHash);
+        blockCache::hashSourceWaveform(sourceForHash, audioData.sampleRate);
+    blockCacheSession.beginPass(*vocoder, blockCacheSourceHash);
   }
   // Kept deliberately, not leftover debugging. Four lines and roughly 250
   // bytes per pass, against a log already dominated by model loading and
@@ -3106,29 +2815,31 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
       int cacheCommitEnd = endFrame;
       intersectCommitRanges(commitFrameRanges, startFrame, endFrame,
                             cacheCommitStart, cacheCommitEnd);
-      const auto cacheKey = makeBlockCacheKey(
-          startFrame, endFrame, cacheCommitStart, cacheCommitEnd, 0,
+      const auto cacheKey = blockCacheSession.makeKey(
+          *project, startFrame, endFrame, cacheCommitStart, cacheCommitEnd, 0,
           static_cast<int>(adjustedF0Range.size()) * hopSize,
           blockCacheSourceHash, blockCache::hashMel(melRange),
           blockCache::hashF0(adjustedF0Range));
 
       blockCache::Value cached;
-      if (blockCache.get(cacheKey, cached)) {
+      if (blockCacheSession.cache().get(cacheKey, cached)) {
         auto cachedAudio = cached.audio;
         juce::MessageManager::callAsync(
             [onRendered = std::move(onRendered), cachedAudio]() mutable {
-              onRendered(copyCachedBlockAudio(cachedAudio));
+              onRendered(blockCache::copyCachedAudio(cachedAudio));
             });
         return;
       }
 
       auto wrapped = [this, cacheKey, onRendered = std::move(onRendered)](
                          std::vector<float> audio) mutable {
-        audio = storeBlockAudioAndCopy(blockCache, cacheKey, std::move(audio));
+        audio = blockCache::storeAudio(blockCacheSession.cache(), cacheKey,
+                                       std::move(audio));
         onRendered(std::move(audio));
       };
-      vocoder->inferAsync(std::move(melRange), std::move(adjustedF0Range),
-                          std::move(wrapped), capturedCancelFlag);
+      renderChain::inferAsyncCounted(*vocoder, std::move(melRange),
+                                     std::move(adjustedF0Range),
+                                     std::move(wrapped), capturedCancelFlag);
     }
     return;
   }
@@ -3136,7 +2847,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
   // Several blocks: each one renders only its own frames, in order. The
   // splice sits in the middle of the silence that allowed the change (D-129),
   // so no sounding material crosses it.
-  auto chain = std::make_shared<BlockRenderChain>();
+  auto chain = std::make_shared<renderChain::BlockRenderChain>();
   chain->psola = &psola;
   chain->pitchcore = &pitchcore;
   chain->vocoder = vocoder;
@@ -3148,7 +2859,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
   };
   chain->blocks.reserve(enginePlan.size());
   for (const auto &block : enginePlan) {
-    BlockRenderChain::Block entry;
+    renderChain::Block entry;
     entry.engine = block.engine;
     entry.sampleOffset = (block.startFrame - startFrame) * hopSize;
     entry.numSamples = block.getNumFrames() * hopSize;
@@ -3166,12 +2877,13 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
       int cacheCommitEnd = block.endFrame;
       intersectCommitRanges(commitFrameRanges, block.startFrame,
                             block.endFrame, cacheCommitStart, cacheCommitEnd);
-      entry.cache = &blockCache;
+      entry.cache = &blockCacheSession.cache();
       entry.cacheable = true;
-      entry.cacheKey = makeBlockCacheKey(
-          block.startFrame, block.endFrame, cacheCommitStart, cacheCommitEnd,
-          entry.sampleOffset, entry.numSamples, blockCacheSourceHash,
-          blockCache::hashMel(entry.mel), blockCache::hashF0(entry.f0));
+      entry.cacheKey = blockCacheSession.makeKey(
+          *project, block.startFrame, block.endFrame, cacheCommitStart,
+          cacheCommitEnd, entry.sampleOffset, entry.numSamples,
+          blockCacheSourceHash, blockCache::hashMel(entry.mel),
+          blockCache::hashF0(entry.f0));
     } else {
       entry.request.sourceFrame.assign(
           dspRequest.sourceFrame.begin() + offset,

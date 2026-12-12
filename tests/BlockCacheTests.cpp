@@ -1,4 +1,4 @@
-// D-509 (0.5.17): unidad de la cache por bloque.
+﻿// D-509 (0.5.17): unidad de la cache por bloque.
 //
 // Pinea los criterios pre-registrados de V1:
 // 1. misma entrada -> misma clave; cambiar cualquier input -> clave distinta;
@@ -7,6 +7,7 @@
 // No toca el camino de render: aqui solo se prueba el modulo.
 
 #include "../Source/Audio/Render/BlockRenderCache.h"
+#include "../Source/Audio/Render/BlockRenderChain.h"
 #include "../Source/Audio/DSP/MelSpectrogram.h"
 #include "../Source/Audio/Synthesis/IncrementalSynthesizer.h"
 #include "../Source/Audio/Vocoder.h"
@@ -391,7 +392,7 @@ void testRenderAlternatingPitch(const juce::File &modelFile)
     synthesizer.setVocoder(&vocoder);
     synthesizer.setSynthesisEngine(SynthesisEngineType::Vocoder);
 
-    Vocoder::resetInferenceCallCount();
+    renderChain::resetVocoderInferenceCallCount();
 
     const float offsets[5] = {2.0f, -2.0f, 2.0f, -2.0f, 2.0f};
     std::vector<float> firstPlus;
@@ -472,8 +473,8 @@ void testRenderAlternatingPitch(const juce::File &modelFile)
         }
     }
 
-    CHECK(Vocoder::getInferenceCallCount() == 2);
-    std::cout << "render +2/-2: llamadas=" << Vocoder::getInferenceCallCount()
+    CHECK(renderChain::getVocoderInferenceCallCount() == 2);
+    std::cout << "render +2/-2: llamadas=" << renderChain::getVocoderInferenceCallCount()
               << " hits=" << synthesizer.getBlockCacheStats().hits
               << " misses=" << synthesizer.getBlockCacheStats().misses
               << " cache=" << synthesizer.getBlockCacheStats().bytes << " B\n";
@@ -497,14 +498,14 @@ void testRenderInvalidatesOnSourceChange(const juce::File &modelFile)
     synthesizer.setVocoder(&vocoder);
     synthesizer.setSynthesisEngine(SynthesisEngineType::Vocoder);
 
-    Vocoder::resetInferenceCallCount();
+    renderChain::resetVocoderInferenceCallCount();
     editSingleNote(project, 1.5f, noteStart, noteEnd);
     CHECK(renderAndWait(synthesizer, project, "fuente original"));
-    CHECK(Vocoder::getInferenceCallCount() == 1);
+    CHECK(renderChain::getVocoderInferenceCallCount() == 1);
 
     editSingleNote(project, 1.5f, noteStart, noteEnd);
     CHECK(renderAndWait(synthesizer, project, "fuente repetida"));
-    CHECK(Vocoder::getInferenceCallCount() == 1);
+    CHECK(renderChain::getVocoderInferenceCallCount() == 1);
 
     // La fuente cambia: la identidad de la cache se vacia.
     auto &source = project.getAudioData().originalWaveform;
@@ -512,7 +513,7 @@ void testRenderInvalidatesOnSourceChange(const juce::File &modelFile)
         source.setSample(0, i, source.getSample(0, i) * 0.5f);
     editSingleNote(project, 1.5f, noteStart, noteEnd);
     CHECK(renderAndWait(synthesizer, project, "fuente cambiada"));
-    CHECK(Vocoder::getInferenceCallCount() == 2);
+    CHECK(renderChain::getVocoderInferenceCallCount() == 2);
 }
 
 // Criterio 3 (cadena multi-bloque): un bloque Vocoder + uno Psola; repetir el
@@ -536,11 +537,11 @@ void testRenderMultiBlockChain(const juce::File &modelFile)
     synthesizer.setVocoder(&vocoder);
     synthesizer.setSynthesisEngine(SynthesisEngineType::Vocoder);
 
-    Vocoder::resetInferenceCallCount();
+    renderChain::resetVocoderInferenceCallCount();
     markAllDirty(project, totalFrames);
     CHECK(renderAndWait(synthesizer, project, "cadena 1"));
     CHECK(!project.hasDirtyNotes());
-    CHECK(Vocoder::getInferenceCallCount() == 1);
+    CHECK(renderChain::getVocoderInferenceCallCount() == 1);
     const auto firstPass = channelCopy(project.getAudioData().waveform);
     const auto firstStats = synthesizer.getBlockCacheStats();
     CHECK(firstStats.stores == 1);
@@ -549,7 +550,7 @@ void testRenderMultiBlockChain(const juce::File &modelFile)
 
     markAllDirty(project, totalFrames);
     CHECK(renderAndWait(synthesizer, project, "cadena 2"));
-    CHECK(Vocoder::getInferenceCallCount() == 1);
+    CHECK(renderChain::getVocoderInferenceCallCount() == 1);
     const auto secondStats = synthesizer.getBlockCacheStats();
     CHECK(secondStats.hits == 1);
     CHECK(secondStats.lastHitValueHash == firstBlockHash);
@@ -567,7 +568,7 @@ void testRenderMultiBlockChain(const juce::File &modelFile)
     project.getNotes()[0].setPitchOffset(1.0f);
     markAllDirty(project, totalFrames);
     CHECK(renderAndWait(synthesizer, project, "cadena 3"));
-    CHECK(Vocoder::getInferenceCallCount() == 2);
+    CHECK(renderChain::getVocoderInferenceCallCount() == 2);
 }
 
 void runRenderIntegration()
@@ -591,6 +592,52 @@ void runRenderIntegration()
     testRenderMultiBlockChain(modelFile);
 }
 
+void testHitThroughputAndMemoryLimit()
+{
+    // Coste de un hit (copia del audio cacheado) y tope de memoria con bloques
+    // del tamano real del caso (37 s mono 44,1 kHz ~ 6,5 MB).
+    BlockRenderCache cache;
+    const Key key = baseKey();
+    cache.put(key, makeValue(4096, 0.0f));
+
+    const int hits = 1000;
+    Value out;
+    const double startMs = juce::Time::getMillisecondCounterHiRes();
+    for (int i = 0; i < hits; ++i)
+        CHECK(cache.get(key, out));
+    const double elapsedMs = juce::Time::getMillisecondCounterHiRes() - startMs;
+    std::cout << "1000 hits (" << (4096 * sizeof(float)) << " B/bloque): "
+              << elapsedMs << " ms total, " << (elapsedMs / hits * 1000.0)
+              << " us/hit\n";
+    CHECK(cache.stats().hits == static_cast<std::uint64_t>(hits));
+
+    BlockRenderCache bounded;
+    const std::size_t blockBytes = 6500000;
+    for (int i = 0; i < 11; ++i)
+    {
+        Key block = baseKey();
+        block.melHash += static_cast<std::uint64_t>(i + 1);
+        bounded.put(block, makeValue(static_cast<int>(blockBytes / 4), 0.0f));
+        CHECK(bounded.byteSize() <= bounded.maxBytes());
+    }
+    CHECK(bounded.maxBytes() == kCacheByteLimit);
+    CHECK(bounded.stats().evictions > 0);
+    const std::size_t boundedBytes = bounded.byteSize();
+    const std::size_t boundedEntries = bounded.stats().entries;
+    std::cout << "tope: " << boundedBytes << " B en " << boundedEntries
+              << " entradas, desalojos=" << bounded.stats().evictions << "\n";
+
+    // Repetir los mismos bloques no crece.
+    for (int i = 0; i < 11; ++i)
+    {
+        Key block = baseKey();
+        block.melHash += static_cast<std::uint64_t>(i + 1);
+        bounded.put(block, makeValue(static_cast<int>(blockBytes / 4), 0.0f));
+        CHECK(bounded.byteSize() <= bounded.maxBytes());
+    }
+    CHECK(bounded.stats().entries <= boundedEntries);
+}
+
 } // namespace
 
 int main()
@@ -603,6 +650,7 @@ int main()
     testOversizedEntryIsNotRetained();
     testClear();
     testHashHelpers();
+    testHitThroughputAndMemoryLimit();
     runRenderIntegration();
 
     std::cout << "BlockCacheTests: PASS\n";
