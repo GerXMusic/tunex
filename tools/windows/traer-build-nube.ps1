@@ -175,14 +175,26 @@ if ($Disparar) {
     }
     $id = $runId
 } else {
-    $runs = & gh run list -R $Repo --workflow=$Workflow --status success --limit 1 --json databaseId,headSha,createdAt | ConvertFrom-Json
+    # D-529: filtrar por la rama pedida. Sin --branch, `gh run list` devuelve
+    # el ultimo run verde de CUALQUIER rama: el 2026-12-13 se descargo e
+    # instalo un 0.7.0 ajeno creyendo que era el 0.5.19 de esta rama.
+    $listArgs = @('run', 'list', '-R', $Repo, "--workflow=$Workflow",
+                  '--status', 'success', '--limit', '1',
+                  '--json', 'databaseId,headSha,createdAt,headBranch')
+    $isSha = $Ref -match '^[0-9a-fA-F]{7,40}$'
+    if ($isSha) { $listArgs += @('--commit', $Ref) }
+    else { $listArgs += @('--branch', $Ref) }
+    $runs = & gh @listArgs | ConvertFrom-Json
     if (-not $runs) {
-        Write-Host "No hay ningun run exitoso de $Workflow todavia." -ForegroundColor Red
+        Write-Host "No hay ningun run exitoso de $Workflow para $Ref todavia." -ForegroundColor Red
         Write-Host 'Lanza uno con: ... -Disparar' -ForegroundColor Yellow
         exit 1
     }
+    if (-not $isSha -and $runs.headBranch -and $runs.headBranch -ne $Ref) {
+        throw "el run $($runs.databaseId) es de la rama '$($runs.headBranch)', no de '$Ref'"
+    }
     $id = $runs.databaseId
-    Write-Host ("[nube] ultimo run verde: {0}  {1}  {2}" -f $id, $runs.createdAt, $runs.headSha.Substring(0, 8))
+    Write-Host ("[nube] ultimo run verde de {0}: {1}  {2}  {3}" -f $Ref, $id, $runs.createdAt, $runs.headSha.Substring(0, 8))
 }
 
 # -------------------------------------------------------------- descargar ---
