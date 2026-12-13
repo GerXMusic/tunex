@@ -39,6 +39,8 @@ set(PITCHNET_TEST_SOURCES
     PublishCostTests.cpp
     # 0.6 V5 (estudio): arena de CPU del vocoder (solo medida).
     VocoderArenaTests.cpp
+    # 0.6.1 V2 (estudio): atribucion por etapa del miss in-product (solo medida).
+    MissAttributionTests.cpp
     D197BlockDirtyTests.cpp
     FormantRetirementTests.cpp
     FormantShiftTests.cpp
@@ -213,6 +215,9 @@ if(WIN32 AND ONNXRUNTIME_DLLS)
         add_custom_command(TARGET VocoderArenaTests POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${DLL}" "$<TARGET_FILE_DIR:VocoderArenaTests>")
+        add_custom_command(TARGET MissAttributionTests POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${DLL}" "$<TARGET_FILE_DIR:MissAttributionTests>")
     endforeach()
 endif()
 
