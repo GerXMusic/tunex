@@ -115,6 +115,16 @@ public:
   // que se cree (loadModel/reloadModel).
   static void setTestSessionOptions(int intraThreads, int interThreads,
                                     int allowSpinning);
+
+  // 0.6 V2 (estudio): una sola Run con batch=N. mel [N,128,maxFrames] y
+  // f0 [N,maxFrames] rellenados con 0 hasta el maximo; cada salida se recorta
+  // a frameCounts[n]*hop. Solo existe con PITCHNET_BUILD_TESTS y nunca se
+  // llama desde el render de producto.
+  std::vector<std::vector<float>> inferBatchForTesting(
+      const std::vector<std::vector<std::vector<float>>> &melBlocks,
+      const std::vector<std::vector<float>> &f0Blocks,
+      const std::vector<size_t> &frameCounts, double *packMsOut = nullptr,
+      double *runMsOut = nullptr);
 #endif
 
   // D-509: identidad para la cache de bloques (modelo y dispositivo efectivo).

@@ -1032,6 +1032,127 @@ Vocoder::inferChunkLocked(const std::vector<std::vector<float>> &mel,
 }
 #endif
 
+#if PITCHNET_BUILD_TESTS
+std::vector<std::vector<float>> Vocoder::inferBatchForTesting(
+    const std::vector<std::vector<std::vector<float>>> &melBlocks,
+    const std::vector<std::vector<float>> &f0Blocks,
+    const std::vector<size_t> &frameCounts, double *packMsOut,
+    double *runMsOut)
+{
+#ifdef HAVE_ONNXRUNTIME
+  const auto packStart = std::chrono::high_resolution_clock::now();
+  std::lock_guard<std::mutex> lock(inferenceMutex);
+  if (onnxSession == nullptr || melBlocks.empty() ||
+      melBlocks.size() != f0Blocks.size() ||
+      melBlocks.size() != frameCounts.size())
+    return {};
+
+  const size_t batch = melBlocks.size();
+  size_t maxFrames = 0;
+  for (const auto frames : frameCounts)
+    maxFrames = std::max(maxFrames, frames);
+  if (maxFrames == 0)
+    return {};
+
+  std::vector<float> melData(batch * static_cast<size_t>(numMels) * maxFrames,
+                             0.0f);
+  std::vector<float> f0Data(batch * maxFrames, 0.0f);
+  for (size_t n = 0; n < batch; ++n)
+  {
+    const size_t frames = std::min(frameCounts[n], melBlocks[n].size());
+    for (size_t frame = 0; frame < frames; ++frame)
+    {
+      const auto &sourceFrame = melBlocks[n][frame];
+      const int melCount =
+          juce::jmin(numMels, static_cast<int>(sourceFrame.size()));
+      for (int m = 0; m < melCount; ++m)
+      {
+        melData[(n * static_cast<size_t>(numMels) + static_cast<size_t>(m)) *
+                    maxFrames +
+                frame] =
+            std::clamp(sourceFrame[static_cast<size_t>(m)], kMelMinClamp,
+                       kMelMaxClamp);
+      }
+      const float freq =
+          frame < f0Blocks[n].size() ? f0Blocks[n][frame] : 0.0f;
+      f0Data[n * maxFrames + frame] =
+          (freq > 0.0f) ? std::clamp(freq, kF0MinValid, kF0MaxValid) : 0.0f;
+    }
+  }
+
+  int64_t melShape[3] = {static_cast<int64_t>(batch), static_cast<int64_t>(numMels),
+                         static_cast<int64_t>(maxFrames)};
+  int64_t f0Shape[2] = {static_cast<int64_t>(batch),
+                        static_cast<int64_t>(maxFrames)};
+  static const auto cpuMemoryInfo =
+      Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
+
+  std::vector<Ort::Value> inputs;
+  inputs.emplace_back(Ort::Value::CreateTensor<float>(
+      cpuMemoryInfo, melData.data(), melData.size(), melShape, 3));
+  inputs.emplace_back(Ort::Value::CreateTensor<float>(
+      cpuMemoryInfo, f0Data.data(), f0Data.size(), f0Shape, 2));
+
+  if (packMsOut != nullptr)
+  {
+    const auto packEnd = std::chrono::high_resolution_clock::now();
+    *packMsOut = std::chrono::duration<double, std::milli>(packEnd - packStart)
+                     .count();
+  }
+
+  static const Ort::RunOptions runOptions{nullptr};
+  std::vector<Ort::Value> outputs;
+  outputs.reserve(outputNames.size());
+  for (size_t i = 0; i < outputNames.size(); ++i)
+    outputs.emplace_back(nullptr);
+  const auto runStart = std::chrono::high_resolution_clock::now();
+  try
+  {
+    onnxSession->Run(runOptions, inputNames.data(), inputs.data(),
+                     inputs.size(), outputNames.data(), outputs.data(),
+                     outputs.size());
+  }
+  catch (const Ort::Exception &e)
+  {
+    log("batch infer (test) failed: " + std::string(e.what()));
+    return {};
+  }
+  if (runMsOut != nullptr)
+  {
+    const auto runEnd = std::chrono::high_resolution_clock::now();
+    *runMsOut = std::chrono::duration<double, std::milli>(runEnd - runStart)
+                    .count();
+  }
+
+  std::vector<std::vector<float>> result;
+  if (outputs.empty() || !outputs.front().HasValue())
+    return result;
+
+  auto typeInfo = outputs.front().GetTensorTypeAndShapeInfo();
+  const auto shape = typeInfo.GetShape();
+  const size_t elementCount = typeInfo.GetElementCount();
+  if (elementCount % batch != 0)
+    return result;
+  const size_t perItem = elementCount / batch;
+  float *outputData = outputs.front().GetTensorMutableData<float>();
+
+  result.resize(batch);
+  for (size_t n = 0; n < batch; ++n)
+  {
+    const size_t wanted = frameCounts[n] * static_cast<size_t>(hopSize);
+    const size_t count = std::min(wanted, perItem);
+    result[n].resize(count);
+    for (size_t i = 0; i < count; ++i)
+      result[n][i] = std::clamp(outputData[n * perItem + i], -1.0f, 1.0f);
+  }
+  return result;
+#else
+  juce::ignoreUnused(melBlocks, f0Blocks, frameCounts, packMsOut, runMsOut);
+  return {};
+#endif
+}
+#endif
+
 #if __APPLE__
 std::vector<float>
 Vocoder::inferCoreMLChunkLocked(const std::vector<std::vector<float>> &mel,

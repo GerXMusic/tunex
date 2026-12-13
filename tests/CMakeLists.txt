@@ -33,6 +33,8 @@ set(PITCHNET_TEST_SOURCES
     VocoderThreadSweepTests.cpp
     # 0.5.18 V4: prototipo de batching de bloques (medida y audio).
     VocoderBatchSweepTests.cpp
+    # 0.6 V2 (estudio): batching por dimension de batch (medida y audio).
+    VocoderBatchDimSweepTests.cpp
     D197BlockDirtyTests.cpp
     FormantRetirementTests.cpp
     FormantShiftTests.cpp
@@ -201,6 +203,9 @@ if(WIN32 AND ONNXRUNTIME_DLLS)
         add_custom_command(TARGET VocoderBatchSweepTests POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${DLL}" "$<TARGET_FILE_DIR:VocoderBatchSweepTests>")
+        add_custom_command(TARGET VocoderBatchDimSweepTests POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${DLL}" "$<TARGET_FILE_DIR:VocoderBatchDimSweepTests>")
     endforeach()
 endif()
 
