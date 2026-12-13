@@ -116,6 +116,11 @@ public:
   static void setTestSessionOptions(int intraThreads, int interThreads,
                                     int allowSpinning);
 
+  // 0.6 V5 (estudio): fuerza la arena de CPU de la proxima sesion. Solo
+  // existe con PITCHNET_BUILD_TESTS; el producto no lo llama.
+  static void setTestCpuArena(bool enabled);
+  static int getTestCpuArena();
+
   // 0.6 V2 (estudio): una sola Run con batch=N. mel [N,128,maxFrames] y
   // f0 [N,maxFrames] rellenados con 0 hasta el maximo; cada salida se recorta
   // a frameCounts[n]*hop. Solo existe con PITCHNET_BUILD_TESTS y nunca se

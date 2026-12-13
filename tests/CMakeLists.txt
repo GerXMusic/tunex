@@ -37,6 +37,8 @@ set(PITCHNET_TEST_SOURCES
     VocoderBatchDimSweepTests.cpp
     # 0.6 V3 (estudio): coste de publicacion/commit (solo medida).
     PublishCostTests.cpp
+    # 0.6 V5 (estudio): arena de CPU del vocoder (solo medida).
+    VocoderArenaTests.cpp
     D197BlockDirtyTests.cpp
     FormantRetirementTests.cpp
     FormantShiftTests.cpp
@@ -208,6 +210,9 @@ if(WIN32 AND ONNXRUNTIME_DLLS)
         add_custom_command(TARGET VocoderBatchDimSweepTests POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${DLL}" "$<TARGET_FILE_DIR:VocoderBatchDimSweepTests>")
+        add_custom_command(TARGET VocoderArenaTests POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${DLL}" "$<TARGET_FILE_DIR:VocoderArenaTests>")
     endforeach()
 endif()
 

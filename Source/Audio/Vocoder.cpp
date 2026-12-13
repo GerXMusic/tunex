@@ -44,6 +44,8 @@ namespace
   std::atomic<int> testIntraOpThreads{0};
   std::atomic<int> testInterOpThreads{0};
   std::atomic<int> testAllowSpinning{-1};
+  // 0.6 V5 (estudio): -1 = default del producto, 0 = arena OFF, 1 = arena ON.
+  std::atomic<int> testCpuArena{-1};
 #endif
 
   size_t effectiveMaxChunkFrames()
@@ -98,6 +100,17 @@ void Vocoder::setTestSessionOptions(int intraThreads, int interThreads,
   testIntraOpThreads.store(intraThreads, std::memory_order_relaxed);
   testInterOpThreads.store(interThreads, std::memory_order_relaxed);
   testAllowSpinning.store(allowSpinning, std::memory_order_relaxed);
+}
+
+// 0.6 V5: fuerza la arena de CPU de la proxima sesion (solo tests).
+void Vocoder::setTestCpuArena(bool enabled)
+{
+  testCpuArena.store(enabled ? 1 : 0, std::memory_order_relaxed);
+}
+
+int Vocoder::getTestCpuArena()
+{
+  return testCpuArena.load(std::memory_order_relaxed);
 }
 #endif
 
@@ -1380,7 +1393,16 @@ Ort::SessionOptions createCpuFallbackSessionOptions() {
   Ort::SessionOptions sessionOptions;
   sessionOptions.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
   sessionOptions.EnableMemPattern();
-  sessionOptions.DisableCpuMemArena();
+  bool cpuArenaEnabled = false;
+#if PITCHNET_BUILD_TESTS
+  const int arenaOverride = testCpuArena.load(std::memory_order_relaxed);
+  if (arenaOverride >= 0)
+    cpuArenaEnabled = arenaOverride > 0;
+#endif
+  if (cpuArenaEnabled)
+    sessionOptions.EnableCpuMemArena();
+  else
+    sessionOptions.DisableCpuMemArena();
 
   const int numThreads =
       std::max(1u, std::thread::hardware_concurrency()) / 2;
@@ -1406,7 +1428,19 @@ Ort::SessionOptions Vocoder::createSessionOptions()
   sessionOptions.EnableMemPattern();
 
   // D-482: en CPU sin arena (misma salida, retencion acotada; D-479); en GPU igual.
-  if (device == "CPU") sessionOptions.DisableCpuMemArena(); else sessionOptions.EnableCpuMemArena();
+  bool cpuArenaEnabled = device != "CPU";
+#if PITCHNET_BUILD_TESTS
+  // 0.6 V5: override de medida (arena ON/OFF); -1 no toca nada.
+  {
+    const int arenaOverride = testCpuArena.load(std::memory_order_relaxed);
+    if (arenaOverride >= 0)
+      cpuArenaEnabled = arenaOverride > 0;
+  }
+#endif
+  if (cpuArenaEnabled)
+    sessionOptions.EnableCpuMemArena();
+  else
+    sessionOptions.DisableCpuMemArena();
 
   // GPU-backed providers generally run best with minimal ORT CPU thread pools.
   if (device != "CPU")
