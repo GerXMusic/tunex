@@ -23,6 +23,8 @@
 #include "../Source/Utils/Core/OnnxRuntime.h"
 #include "TestAssert.h"
 
+#include <juce_dsp/juce_dsp.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -101,6 +103,94 @@ std::vector<float> loadSegment(const juce::File &file, double startSeconds,
     const float *p = buffer.getReadPointer(0);
     return std::vector<float>(p, p + length);
 }
+
+// --- 0.6 V4: costuras y set de escucha ---------------------------------------
+
+void writeWav(const juce::File &file, const std::vector<float> &samples, double sampleRate)
+{
+    file.deleteFile();
+    std::unique_ptr<juce::FileOutputStream> stream(file.createOutputStream());
+    CHECK(stream != nullptr);
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::AudioFormatWriter> writer(
+        wav.createWriterFor(stream.get(), sampleRate, 1, 24, {}, 0));
+    CHECK(writer != nullptr);
+    stream.release(); // el writer es dueno
+    juce::AudioBuffer<float> buffer(1, static_cast<int>(samples.size()));
+    std::copy(samples.begin(), samples.end(), buffer.getWritePointer(0));
+    CHECK(writer->writeFromAudioSampleBuffer(buffer, 0, buffer.getNumSamples()));
+}
+
+struct SeamMetrics
+{
+    float worstMax = 0.0f;
+    double worstRms = 0.0;
+    size_t worstSeam = 0;
+    size_t seams = 0;
+};
+
+SeamMetrics measureSeams(const std::vector<float> &reference,
+                         const std::vector<float> &candidate, size_t stepFrames,
+                         int hopSize, int sampleRate)
+{
+    SeamMetrics result;
+    const size_t window = static_cast<size_t>(sampleRate) / 50; // 20 ms
+    const size_t total = std::min(reference.size(), candidate.size());
+    for (size_t seam = stepFrames; seam * static_cast<size_t>(hopSize) < total;
+         seam += stepFrames)
+    {
+        const size_t center = seam * static_cast<size_t>(hopSize);
+        const size_t from = center > window ? center - window : 0;
+        const size_t to = std::min(total, center + window);
+        float maxAbs = 0.0f;
+        double sum = 0.0;
+        for (size_t i = from; i < to; ++i)
+        {
+            const float diff = std::abs(reference[i] - candidate[i]);
+            maxAbs = std::max(maxAbs, diff);
+            sum += static_cast<double>(diff) * diff;
+        }
+        const double rms = std::sqrt(sum / static_cast<double>(to - from));
+        if (maxAbs > result.worstMax)
+        {
+            result.worstMax = maxAbs;
+            result.worstRms = rms;
+            result.worstSeam = center;
+        }
+        ++result.seams;
+    }
+    return result;
+}
+
+// Diferencia espectral (magnitud, dB) en una ventana de 2048 muestras.
+double spectralDiffDb(const std::vector<float> &a, const std::vector<float> &b, size_t center)
+{
+    constexpr int order = 11;
+    constexpr int size = 1 << order;
+    if (center < size / 2 || center + size / 2 >= std::min(a.size(), b.size()))
+        return 0.0;
+    juce::dsp::FFT fft(order);
+    std::vector<float> fa(2 * size, 0.0f), fb(2 * size, 0.0f);
+    for (int i = 0; i < size; ++i)
+    {
+        const float hann =
+            0.5f - 0.5f * std::cos(2.0f * 3.14159265f * i / (size - 1));
+        fa[static_cast<size_t>(i)] = a[center - size / 2 + i] * hann;
+        fb[static_cast<size_t>(i)] = b[center - size / 2 + i] * hann;
+    }
+    fft.performFrequencyOnlyForwardTransform(fa.data());
+    fft.performFrequencyOnlyForwardTransform(fb.data());
+    double worst = 0.0;
+    for (int bin = 1; bin < size / 2; ++bin)
+    {
+        const double magA = fa[static_cast<size_t>(bin)] + 1.0e-9;
+        const double magB = fb[static_cast<size_t>(bin)] + 1.0e-9;
+        if (magA < 1.0e-4 && magB < 1.0e-4)
+            continue; // bins sin energia
+        worst = std::max(worst, std::abs(20.0 * std::log10(magB / magA)));
+    }
+    return worst;
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -111,7 +201,7 @@ int main(int argc, char **argv)
         // Herramienta de medida, no un test unitario: en CTest (sin argumentos)
         // no falla, solo dice como se usa.
         std::printf("VocoderChunkSweepTests: herramienta de medida.\n"
-                    "  uso: <models> <wav> [inicio_s] [duracion_s] [device]\n");
+                    "  uso: <models> <wav> [inicio_s] [duracion_s] [device] [salida_dir]\n");
         return 0;
     }
 
@@ -123,6 +213,8 @@ int main(int argc, char **argv)
     const double startSeconds = argc >= 4 ? std::atof(argv[3]) : 50.88;
     const double lengthSeconds = argc >= 5 ? std::atof(argv[4]) : 37.925;
     const juce::String onlyDevice = argc >= 6 ? juce::String(argv[5]) : juce::String();
+    const juce::File outDir = argc >= 7 ? juce::File(juce::String::fromUTF8(argv[6]))
+                                        : juce::File();
 
     CHECK(OnnxRuntime::useLinkedRuntimeForTesting());
     CHECK(OnnxRuntime::isAvailable());
@@ -130,6 +222,11 @@ int main(int argc, char **argv)
     double sampleRate = 48000.0;
     const auto audio = loadSegment(wav, startSeconds, lengthSeconds, sampleRate);
     std::printf("Audio: %.3f s, %zu samples, %.0f Hz\n", lengthSeconds, audio.size(), sampleRate);
+    if (outDir != juce::File())
+    {
+        outDir.createDirectory();
+        writeWav(outDir.getChildFile("original_segment.wav"), audio, sampleRate);
+    }
 
     MelSpectrogram melComputer(static_cast<int>(sampleRate), N_FFT, HOP_SIZE, NUM_MELS,
                                FMIN, FMAX);
@@ -206,6 +303,39 @@ int main(int argc, char **argv)
                 std::printf("  vs1024 max %.3e rms %.3e", diff.maxAbs, diff.rms);
             }
             std::printf("\n");
+
+            if (outDir != juce::File())
+                writeWav(outDir.getChildFile("chunk_" + juce::String(size) + ".wav"),
+                         output, sampleRate);
+
+            if (size != 1024 && !reference.empty())
+            {
+                const size_t step = static_cast<size_t>(size) - overlap;
+                const auto seams = measureSeams(reference, output, step, HOP_SIZE,
+                                                static_cast<int>(sampleRate));
+                const double worstDb = spectralDiffDb(reference, output,
+                                                      seams.worstSeam);
+                std::printf("      costuras %zu: peor max %.3e rms %.3e en %.3f s; "
+                            "peor bin %.1f dB\n",
+                            seams.seams, seams.worstMax, seams.worstRms,
+                            seams.worstSeam / sampleRate, worstDb);
+                if (outDir != juce::File() && seams.worstSeam > 0)
+                {
+                    const size_t half = static_cast<size_t>(sampleRate);
+                    const size_t from = seams.worstSeam > half ? seams.worstSeam - half : 0;
+                    const size_t to = std::min(reference.size(),
+                                               seams.worstSeam + half);
+                    const size_t toOut = std::min(output.size(), to);
+                    std::vector<float> refExcerpt(reference.begin() + static_cast<ptrdiff_t>(from),
+                                                  reference.begin() + static_cast<ptrdiff_t>(to));
+                    std::vector<float> outExcerpt(output.begin() + static_cast<ptrdiff_t>(from),
+                                                  output.begin() + static_cast<ptrdiff_t>(toOut));
+                    writeWav(outDir.getChildFile("seam1024_" + juce::String(size) + ".wav"),
+                             refExcerpt, sampleRate);
+                    writeWav(outDir.getChildFile("seam" + juce::String(size) + ".wav"),
+                             outExcerpt, sampleRate);
+                }
+            }
         }
 
         // V4: una inferencia larga contra N bloques, mismas tramas.
