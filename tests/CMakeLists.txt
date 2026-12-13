@@ -35,6 +35,8 @@ set(PITCHNET_TEST_SOURCES
     VocoderBatchSweepTests.cpp
     # 0.6 V2 (estudio): batching por dimension de batch (medida y audio).
     VocoderBatchDimSweepTests.cpp
+    # 0.6 V3 (estudio): coste de publicacion/commit (solo medida).
+    PublishCostTests.cpp
     D197BlockDirtyTests.cpp
     FormantRetirementTests.cpp
     FormantShiftTests.cpp
