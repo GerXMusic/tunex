@@ -27,6 +27,8 @@ set(PITCHNET_TEST_SOURCES
     CommitSeamTests.cpp
     # D-509 (0.5.17): cache en memoria por bloque, solo unidad.
     BlockCacheTests.cpp
+    # 0.5.18 V2: barrido de troceado/solape con el modelo y audio reales.
+    VocoderChunkSweepTests.cpp
     D197BlockDirtyTests.cpp
     FormantRetirementTests.cpp
     FormantShiftTests.cpp
@@ -186,6 +188,9 @@ if(WIN32 AND ONNXRUNTIME_DLLS)
         add_custom_command(TARGET BlockCacheTests POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${DLL}" "$<TARGET_FILE_DIR:BlockCacheTests>")
+        add_custom_command(TARGET VocoderChunkSweepTests POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${DLL}" "$<TARGET_FILE_DIR:VocoderChunkSweepTests>")
     endforeach()
 endif()
 

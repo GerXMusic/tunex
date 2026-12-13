@@ -102,6 +102,15 @@ public:
   int getNumMels() const { return numMels; }
   bool isPitchControllable() const { return pitchControllable; }
 
+  // 0.5.18 V2: hook de TEST del troceado (kMaxChunkFrames/kOverlapFrames).
+  // No existe fuera de PITCHNET_BUILD_TESTS; con 0,0 vuelve al default
+  // 1024/16. El producto no lo llama.
+#if PITCHNET_BUILD_TESTS
+  static void setTestChunking(size_t maxFrames, size_t overlapFrames);
+  static size_t getTestMaxChunkFrames();
+  static size_t getTestOverlapFrames();
+#endif
+
   // D-509: identidad para la cache de bloques (modelo y dispositivo efectivo).
   juce::File getModelFile() const { return modelFile; }
   juce::String getEffectiveExecutionDevice() const

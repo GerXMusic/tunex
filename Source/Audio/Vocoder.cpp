@@ -35,6 +35,34 @@ namespace
   // Overlap between adjacent chunks for crossfade (in frames).
   constexpr size_t kOverlapFrames = 16;
 
+  // 0.5.18 V2: hook de TEST. Nunca cambia el default: con 0 se usan las
+  // constantes de arriba. Solo existe en builds con PITCHNET_BUILD_TESTS y lo
+  // mueve VocoderChunkSweepTests, no la UI ni el producto.
+#if PITCHNET_BUILD_TESTS
+  std::atomic<size_t> testChunkFrames{0};
+  std::atomic<size_t> testOverlapFrames{0};
+#endif
+
+  size_t effectiveMaxChunkFrames()
+  {
+#if PITCHNET_BUILD_TESTS
+    const auto value = testChunkFrames.load(std::memory_order_relaxed);
+    return value == 0 ? kMaxChunkFrames : value;
+#else
+    return kMaxChunkFrames;
+#endif
+  }
+
+  size_t effectiveOverlapFrames()
+  {
+#if PITCHNET_BUILD_TESTS
+    const auto value = testOverlapFrames.load(std::memory_order_relaxed);
+    return value == 0 ? kOverlapFrames : value;
+#else
+    return kOverlapFrames;
+#endif
+  }
+
   bool isVerboseInferLogEnabled()
   {
     static const bool enabled = []()
@@ -49,6 +77,18 @@ namespace
     return enabled;
   }
 } // namespace
+
+#if PITCHNET_BUILD_TESTS
+void Vocoder::setTestChunking(size_t maxFrames, size_t overlapFrames)
+{
+  testChunkFrames.store(maxFrames, std::memory_order_relaxed);
+  testOverlapFrames.store(overlapFrames, std::memory_order_relaxed);
+}
+
+size_t Vocoder::getTestMaxChunkFrames() { return effectiveMaxChunkFrames(); }
+
+size_t Vocoder::getTestOverlapFrames() { return effectiveOverlapFrames(); }
+#endif
 
 Vocoder::Vocoder()
 {
@@ -522,6 +562,8 @@ std::vector<float> Vocoder::infer(const std::vector<std::vector<float>> &mel,
     return {};
   const bool verboseInferLog = isVerboseInferLogEnabled();
   const auto startTotal = std::chrono::high_resolution_clock::now();
+  const size_t effectiveMaxChunk = effectiveMaxChunkFrames();
+  const size_t effectiveOverlap = effectiveOverlapFrames();
 
 #if __APPLE__
   if (usingCoreMLModel && coreMLBackend)
@@ -535,9 +577,9 @@ std::vector<float> Vocoder::infer(const std::vector<std::vector<float>> &mel,
         return result;
       }
 
-      const size_t step = maxChunkFrames - kOverlapFrames;
+      const size_t step = maxChunkFrames - effectiveOverlap;
       const size_t overlapSamples =
-          kOverlapFrames * static_cast<size_t>(hopSize);
+          effectiveOverlap * static_cast<size_t>(hopSize);
       const size_t totalSamples = numFrames * static_cast<size_t>(hopSize);
       size_t numChunks = 0;
       for (size_t off = 0; off < numFrames; off += step)
@@ -614,7 +656,7 @@ std::vector<float> Vocoder::infer(const std::vector<std::vector<float>> &mel,
       return waveform;
     };
 
-    auto waveform = inferCoreMLWithChunkSize(kMaxChunkFrames);
+    auto waveform = inferCoreMLWithChunkSize(effectiveMaxChunk);
     if (waveform.empty() && numFrames > kCoreMLFallbackChunkFrames) {
       log("Core ML retrying inference with " +
           std::to_string(kCoreMLFallbackChunkFrames) + "-frame chunks");
@@ -650,7 +692,7 @@ std::vector<float> Vocoder::infer(const std::vector<std::vector<float>> &mel,
     // -----------------------------------------------------------
     // Short input: single-pass inference (no chunking overhead)
     // -----------------------------------------------------------
-    if (numFrames <= kMaxChunkFrames)
+    if (numFrames <= effectiveMaxChunk)
     {
       auto result = inferChunkLocked(mel, f0, numFrames);
       if (result.empty())
@@ -674,9 +716,9 @@ std::vector<float> Vocoder::infer(const std::vector<std::vector<float>> &mel,
     // -----------------------------------------------------------
     // Long input: chunked inference with crossfade
     // -----------------------------------------------------------
-    const size_t step = kMaxChunkFrames - kOverlapFrames;
+    const size_t step = effectiveMaxChunk - effectiveOverlap;
     const size_t overlapSamples =
-        kOverlapFrames * static_cast<size_t>(hopSize);
+        effectiveOverlap * static_cast<size_t>(hopSize);
     const size_t totalSamples = numFrames * static_cast<size_t>(hopSize);
 
     size_t numChunks = 0;
@@ -685,8 +727,8 @@ std::vector<float> Vocoder::infer(const std::vector<std::vector<float>> &mel,
 
     log("Chunked inference: " + std::to_string(numFrames) + " frames -> " +
         std::to_string(numChunks) + " chunks (max " +
-        std::to_string(kMaxChunkFrames) + " frames, overlap " +
-        std::to_string(kOverlapFrames) + ")");
+        std::to_string(effectiveMaxChunk) + " frames, overlap " +
+        std::to_string(effectiveOverlap) + ")");
 
     std::vector<float> waveform(totalSamples, 0.0f);
     size_t waveformWriteEnd = 0;
@@ -703,7 +745,7 @@ std::vector<float> Vocoder::infer(const std::vector<std::vector<float>> &mel,
         return {};
       }
       const size_t chunkEnd =
-          std::min(frameOff + kMaxChunkFrames, numFrames);
+          std::min(frameOff + effectiveMaxChunk, numFrames);
       const size_t chunkFrames = chunkEnd - frameOff;
 
       // Build sub-ranges for this chunk
