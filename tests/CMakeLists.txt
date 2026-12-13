@@ -31,6 +31,8 @@ set(PITCHNET_TEST_SOURCES
     VocoderChunkSweepTests.cpp
     # 0.5.18 V3: barrido de hilos/spinning en CPU con el modelo real.
     VocoderThreadSweepTests.cpp
+    # 0.5.18 V4: prototipo de batching de bloques (medida y audio).
+    VocoderBatchSweepTests.cpp
     D197BlockDirtyTests.cpp
     FormantRetirementTests.cpp
     FormantShiftTests.cpp
@@ -196,6 +198,9 @@ if(WIN32 AND ONNXRUNTIME_DLLS)
         add_custom_command(TARGET VocoderThreadSweepTests POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${DLL}" "$<TARGET_FILE_DIR:VocoderThreadSweepTests>")
+        add_custom_command(TARGET VocoderBatchSweepTests POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${DLL}" "$<TARGET_FILE_DIR:VocoderBatchSweepTests>")
     endforeach()
 endif()
 
