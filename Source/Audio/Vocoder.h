@@ -109,6 +109,12 @@ public:
   static void setTestChunking(size_t maxFrames, size_t overlapFrames);
   static size_t getTestMaxChunkFrames();
   static size_t getTestOverlapFrames();
+
+  // 0.5.18 V3: hook de TEST de las session options. 0 = default del producto;
+  // spinning -1 = default, 0 = off, 1 = on. Solo afecta a la proxima sesion
+  // que se cree (loadModel/reloadModel).
+  static void setTestSessionOptions(int intraThreads, int interThreads,
+                                    int allowSpinning);
 #endif
 
   // D-509: identidad para la cache de bloques (modelo y dispositivo efectivo).

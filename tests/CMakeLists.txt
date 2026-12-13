@@ -29,6 +29,8 @@ set(PITCHNET_TEST_SOURCES
     BlockCacheTests.cpp
     # 0.5.18 V2: barrido de troceado/solape con el modelo y audio reales.
     VocoderChunkSweepTests.cpp
+    # 0.5.18 V3: barrido de hilos/spinning en CPU con el modelo real.
+    VocoderThreadSweepTests.cpp
     D197BlockDirtyTests.cpp
     FormantRetirementTests.cpp
     FormantShiftTests.cpp
@@ -191,6 +193,9 @@ if(WIN32 AND ONNXRUNTIME_DLLS)
         add_custom_command(TARGET VocoderChunkSweepTests POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${DLL}" "$<TARGET_FILE_DIR:VocoderChunkSweepTests>")
+        add_custom_command(TARGET VocoderThreadSweepTests POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${DLL}" "$<TARGET_FILE_DIR:VocoderThreadSweepTests>")
     endforeach()
 endif()
 

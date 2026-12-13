@@ -41,6 +41,9 @@ namespace
 #if PITCHNET_BUILD_TESTS
   std::atomic<size_t> testChunkFrames{0};
   std::atomic<size_t> testOverlapFrames{0};
+  std::atomic<int> testIntraOpThreads{0};
+  std::atomic<int> testInterOpThreads{0};
+  std::atomic<int> testAllowSpinning{-1};
 #endif
 
   size_t effectiveMaxChunkFrames()
@@ -88,6 +91,14 @@ void Vocoder::setTestChunking(size_t maxFrames, size_t overlapFrames)
 size_t Vocoder::getTestMaxChunkFrames() { return effectiveMaxChunkFrames(); }
 
 size_t Vocoder::getTestOverlapFrames() { return effectiveOverlapFrames(); }
+
+void Vocoder::setTestSessionOptions(int intraThreads, int interThreads,
+                                    int allowSpinning)
+{
+  testIntraOpThreads.store(intraThreads, std::memory_order_relaxed);
+  testInterOpThreads.store(interThreads, std::memory_order_relaxed);
+  testAllowSpinning.store(allowSpinning, std::memory_order_relaxed);
+}
 #endif
 
 Vocoder::Vocoder()
@@ -1288,6 +1299,25 @@ Ort::SessionOptions Vocoder::createSessionOptions()
         std::max(1u, std::thread::hardware_concurrency()) / 2;
     sessionOptions.SetIntraOpNumThreads(std::max(numThreads, 2));
   }
+
+#if PITCHNET_BUILD_TESTS
+  // 0.5.18 V3: overrides de medida. Con 0/-1 no tocan nada.
+  {
+    const int intra = testIntraOpThreads.load(std::memory_order_relaxed);
+    const int inter = testInterOpThreads.load(std::memory_order_relaxed);
+    const int spinning = testAllowSpinning.load(std::memory_order_relaxed);
+    if (intra > 0)
+      sessionOptions.SetIntraOpNumThreads(intra);
+    if (inter > 0)
+      sessionOptions.SetInterOpNumThreads(inter);
+    if (spinning >= 0)
+    {
+      const char *value = spinning != 0 ? "1" : "0";
+      sessionOptions.AddConfigEntry("session.intra_op.allow_spinning", value);
+      sessionOptions.AddConfigEntry("session.inter_op.allow_spinning", value);
+    }
+  }
+#endif
 
   log("Creating session with device: " + device.toStdString());
 

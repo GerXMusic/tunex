@@ -106,7 +106,14 @@ std::vector<float> loadSegment(const juce::File &file, double startSeconds,
 int main(int argc, char **argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
-    CHECK(argc >= 3); // models, wav
+    if (argc < 3)
+    {
+        // Herramienta de medida, no un test unitario: en CTest (sin argumentos)
+        // no falla, solo dice como se usa.
+        std::printf("VocoderChunkSweepTests: herramienta de medida.\n"
+                    "  uso: <models> <wav> [inicio_s] [duracion_s] [device]\n");
+        return 0;
+    }
 
     const juce::File models(juce::String::fromUTF8(argv[1]));
     const juce::File wav(juce::String::fromUTF8(argv[2]));
