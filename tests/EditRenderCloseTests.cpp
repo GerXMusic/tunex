@@ -195,7 +195,9 @@ struct MainComponentTestAccess {
     return mc.enginePanel.isEngineEditingEnabled();
   }
   void setHostPlayingQuery(std::function<bool()> query) {
-    mc.onQueryHostPlaying = std::move(query);
+    mc.onQueryHostPlaying = [query = std::move(query)] {
+      return HostTransportSnapshot{query ? query() : false, true, 0.0};
+    };
   }
   void applyGlobalEngine(SynthesisEngineType engine) {
     mc.applyGlobalSynthesisEngine(engine);

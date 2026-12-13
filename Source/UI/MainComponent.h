@@ -204,7 +204,7 @@ public:
       std::function<void(bool)> callback) override {
     onRequestHostPlayState = std::move(callback);
   }
-  void setOnQueryHostPlaying(std::function<bool()> callback) override;
+  void setOnQueryHostPlaying(std::function<HostTransportSnapshot()> callback) override;
   void setOnRequestHostStop(std::function<void()> callback) override {
     onRequestHostStop = std::move(callback);
   }
@@ -291,7 +291,7 @@ public:
   // Plugin mode - request host transport control (optional; only works if host
   // supports it)
   std::function<void(bool shouldPlay)> onRequestHostPlayState;
-  std::function<bool()> onQueryHostPlaying;
+  std::function<HostTransportSnapshot()> onQueryHostPlaying;
   std::function<void()> onRequestHostStop;
   std::function<void(double timeInSeconds)> onRequestHostSeek;
   std::function<void(double startSeconds, double endSeconds, bool enabled,

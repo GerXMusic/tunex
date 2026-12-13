@@ -11,11 +11,17 @@ void PitchNetAudioProcessorEditor::setupHostTransportUiSync(
   auto safeMain =
       juce::Component::SafePointer<juce::Component>(mainView->getComponent());
 
-  // D-489: la UI consulta el transporte real del host (atomico, escrito por el
-  // hilo de audio). Es la autoridad para bloquear y para la red de seguridad.
+  // D-489/D-529: la UI consulta el transporte real del host (estado atomico y
+  // latido del hilo de audio). Es la autoridad para bloquear y para la red de
+  // seguridad; sin latido, un "playing" viejo de una pausa de REAPER no cuenta.
   if (auto *view = dynamic_cast<IMainView *>(safeMain.getComponent()))
     view->setOnQueryHostPlaying([this]() {
-      return audioProcessor.getTransportController().isHostPlayingAtomic();
+      auto &transport = audioProcessor.getTransportController();
+      HostTransportSnapshot snapshot;
+      snapshot.playing = transport.isHostPlayingAtomic();
+      snapshot.fresh = transport.isHostTransportFresh();
+      snapshot.ageMs = transport.hostTransportAgeMs();
+      return snapshot;
     });
 
   if (includePlayState) {

@@ -15,6 +15,9 @@ int main()
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
     HostSyncService sync;
+    CHECK(!sync.isHostTransportFresh());
+    CHECK(!sync.isHostPlayingAtomic());
+    CHECK(sync.hostTransportAgeMs() < 0.0);
     bool deliveredPlaying = false;
     int notifications = 0;
     sync.setTransportCallback([&](const HostSyncService::TransportState& state) {
@@ -67,6 +70,40 @@ int main()
               << " avisos=" << notifications << "\n";
     CHECK(deliveredPlaying);
     CHECK(sync.isHostPlayingAtomic());
+
+    // D-529: latido del transporte. El mismo isPlaying solo cuenta mientras el
+    // hilo de audio sigue publicando bloques; REAPER deja de llamar a
+    // processBlock al pausar y no manda un bloque "parado" final.
+    info.setIsPlaying(true);
+    sync.updateFromPositionInfo(info, 48000.0);
+    const double beat = juce::Time::getMillisecondCounterHiRes();
+    const bool playingAtBeat = sync.isHostPlayingAtomic(beat);
+    CHECK(playingAtBeat);
+    CHECK(sync.isHostTransportFresh(beat + 100.0));
+    CHECK(sync.isHostPlayingAtomic(beat + 100.0));
+    CHECK(!sync.isHostTransportFresh(
+        beat + pitchnet::kHostTransportHeartbeatMs + 1.0));
+    CHECK(!sync.isHostPlayingAtomic(
+        beat + pitchnet::kHostTransportHeartbeatMs + 1.0));
+    CHECK(sync.hostTransportAgeMs(beat) >= 0.0);
+
+    // Un bloque "parado" refresca el latido pero no es reproduccion.
+    info.setIsPlaying(false);
+    sync.updateFromPositionInfo(info, 48000.0);
+    const double stoppedBeat = juce::Time::getMillisecondCounterHiRes();
+    CHECK(sync.isHostTransportFresh(stoppedBeat));
+    CHECK(!sync.isHostPlayingAtomic(stoppedBeat));
+    CHECK(sync.hostTransportAgeMs(stoppedBeat) >= 0.0);
+    CHECK(!sync.isHostTransportFresh(
+        stoppedBeat + pitchnet::kHostTransportHeartbeatMs + 1.0));
+
+    std::cout << "D-529 latido: playing vivo=" << (playingAtBeat ? 1 : 0)
+              << " tras " << pitchnet::kHostTransportHeartbeatMs << " ms="
+              << (sync.isHostPlayingAtomic(
+                      beat + pitchnet::kHostTransportHeartbeatMs + 1.0)
+                      ? 1
+                      : 0)
+              << "\n";
 
     std::cout << "HostSyncTransportTests: en verde\n";
     return 0;

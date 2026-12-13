@@ -495,11 +495,18 @@ void McpCommandController::handleUiState(MainComponent::McpCommandContext &ctx)
                         owner.enginePanel.isBlockNoticeVisible());
   response->setProperty("block_notice_text",
                         owner.enginePanel.getBlockNoticeText());
-  // D-489: estado del selector y autoridad del host, para medir el desbloqueo
-  // sin raton (misma regla que la UI).
+  // D-489/D-529: estado del selector y autoridad del host, para medir el
+  // desbloqueo sin raton (misma regla que la UI). `host_transport_fresh` y
+  // `host_transport_age_ms` distinguen un "playing" vivo de uno latcheado por
+  // una pausa que no mando bloque final.
+  const HostTransportSnapshot hostTransport =
+      owner.onQueryHostPlaying ? owner.onQueryHostPlaying()
+                               : HostTransportSnapshot{};
   response->setProperty("engine_editing_enabled",
                         owner.enginePanel.isEngineEditingEnabled());
-  response->setProperty("host_playing", owner.queryHostPlaying());
+  response->setProperty("host_playing", hostTransport.playing);
+  response->setProperty("host_transport_fresh", hostTransport.fresh);
+  response->setProperty("host_transport_age_ms", hostTransport.ageMs);
   // 0.5.9 (D-501): puertas de la audición por clic de nota.
   response->setProperty(
       "audition_requests",

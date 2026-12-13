@@ -69,10 +69,18 @@ public:
     bool isHostPlaying() const;
 
     /**
-     * D-489: the host transport state published atomically by the audio
-     * thread; safe to query from the message thread.
+     * D-489/D-529: the host transport state published atomically by the audio
+     * thread; safe to query from the message thread. False once the audio path
+     * has been silent for the heartbeat window, even if the last block said
+     * "playing".
      */
     bool isHostPlayingAtomic() const;
+
+    /** D-529: whether the audio thread published a block recently. */
+    bool isHostTransportFresh() const;
+
+    /** D-529: age of the last published block, in ms; -1 if there is none. */
+    double hostTransportAgeMs() const;
 
     /**
      * Get current playback position in seconds.

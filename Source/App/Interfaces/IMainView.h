@@ -25,6 +25,18 @@ struct MainViewViewportState
   bool valid = false;
 };
 
+// D-529: host transport as the editor sees it. `playing` already requires a
+// fresh audio block; `fresh` says whether the host published one at all, and
+// `ageMs` is how long ago (-1 when there has never been one). A host that
+// pauses/stops without a final block leaves the last value latched, so the UI
+// uses `fresh` to reconcile instead of trusting `playing` alone.
+struct HostTransportSnapshot
+{
+  bool playing = false;
+  bool fresh = false;
+  double ageMs = -1.0;
+};
+
 /**
  * One selectable region, as the side panel sees it.
  *
@@ -138,10 +150,11 @@ public:
   virtual void setOnStopDragAudition(std::function<void()> callback) = 0;
   virtual void setOnRequestHostPlayState(
       std::function<void(bool)> callback) = 0;
-  // D-489: consulta del transporte real del host (estado atomico del hilo de
-  // audio). La usa la red de seguridad del bloqueo de motores; sin callback,
-  // modo standalone, se asume que el host no suena.
-  virtual void setOnQueryHostPlaying(std::function<bool()> /*callback*/) {}
+  // D-489/D-529: consulta del transporte real del host (estado atomico del hilo
+  // de audio + latido de bloques). La usa la red de seguridad del bloqueo de
+  // motores; sin callback, modo standalone, se asume que el host no suena.
+  virtual void setOnQueryHostPlaying(
+      std::function<HostTransportSnapshot()> /*callback*/) {}
   virtual void setOnRequestHostStop(std::function<void()> callback) = 0;
   virtual void setOnRequestHostSeek(
       std::function<void(double)> callback) = 0;

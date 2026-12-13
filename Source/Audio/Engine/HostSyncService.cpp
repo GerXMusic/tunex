@@ -26,6 +26,15 @@ void HostSyncService::updateFromPositionInfo(const juce::AudioPlayHead::Position
 {
     currentState.sampleRate = sampleRate;
 
+    // D-529: heartbeat. Every block the audio thread publishes proves the host
+    // is still processing; when it stops (pause/stop without a final block) the
+    // latch on isPlaying is no longer considered live.
+    {
+        auto state = atomicState;
+        state->lastCallbackMs.store(juce::Time::getMillisecondCounterHiRes(),
+                                    std::memory_order_relaxed);
+    }
+
     // Update transport state
     TransportState newTransport;
     newTransport.isPlaying = info.getIsPlaying();

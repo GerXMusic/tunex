@@ -77,7 +77,8 @@ int main() {
         ++loops;
       });
   bool hostPlaying = false;
-  mc.setOnQueryHostPlaying([&hostPlaying] { return hostPlaying; });
+  mc.setOnQueryHostPlaying(
+      [&hostPlaying] { return HostTransportSnapshot{hostPlaying, true, 0.0}; });
 
   auto *note = &controller.getProject()->getNotes()[0];
 

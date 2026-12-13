@@ -47,31 +47,65 @@ void TimerController::tick()
   owner.pollMcpControl();
   owner.serviceEditRender();
 
-  // D-489: red de seguridad del desbloqueo. Solo desbloquea, nunca bloquea: el
-  // bloqueo lo pone el callback del transporte. Se excluye mientras la cadena
-  // de Play/flush esta viva (un Play optimista no puede desbloquear) y exige
-  // 500 ms con UI y host parados, para que una notificacion perdida o una
-  // carrera de estado no dejen el selector clavado.
+  // D-489/D-529: la UI sigue al host y el bloqueo de motor sigue a la UI.
+  // `playing` ya exige un latido reciente del hilo de audio, asi que una pausa
+  // de REAPER (que deja de llamar a processBlock sin avisar "parado") ya no
+  // puede dejar el selector clavado. Un host vivo manda en los dos sentidos;
+  // sin latido solo se corrige una UI que se quedo en "sonando", y solo tras la
+  // ventana de confirmacion para no parar la UI a mitad de una reproduccion
+  // real. La cadena de Play/flush manda sobre todo lo demas.
   {
-    const bool hostPlaying = owner.queryHostPlaying();
-    if (owner.isPlaying || hostPlaying || owner.renderState.flushChainActive ||
-        owner.playAfterFlush)
+    const HostTransportSnapshot host =
+        owner.onQueryHostPlaying ? owner.onQueryHostPlaying()
+                                 : HostTransportSnapshot{};
+    const bool hostFresh = owner.isPluginMode() && host.fresh;
+    const bool hostPlaying = owner.isPluginMode() && host.playing;
+    const bool transportBusy =
+        owner.renderState.flushChainActive || owner.playAfterFlush;
+    const double nowMs = owner.nowMs();
+
+    if (hostFresh)
       owner.engineLockSilentSinceMs = 0.0;
-    else if (!owner.enginePanel.isEngineEditingEnabled())
+    else if (owner.isPluginMode() && owner.isPlaying && !transportBusy)
     {
-      const double nowMs = owner.nowMs();
       if (owner.engineLockSilentSinceMs <= 0.0)
         owner.engineLockSilentSinceMs = nowMs;
-      else if (pitchnet::shouldReleaseEngineLock(
-                   owner.isPlaying, hostPlaying,
-                   nowMs - owner.engineLockSilentSinceMs))
-      {
-        owner.enginePanel.setEngineEditingEnabled(true);
-        owner.engineLockSilentSinceMs = 0.0;
-      }
     }
     else
       owner.engineLockSilentSinceMs = 0.0;
+
+    const double staleMs = owner.engineLockSilentSinceMs > 0.0
+                               ? nowMs - owner.engineLockSilentSinceMs
+                               : 0.0;
+    if (owner.isPluginMode() &&
+        pitchnet::shouldReconcileToHost(owner.isPlaying, hostPlaying,
+                                        hostFresh, transportBusy, staleMs))
+    {
+      owner.engineLockSilentSinceMs = 0.0;
+      owner.updateHostPlaybackState(hostPlaying);
+    }
+
+    // D-489: red de seguridad. Solo desbloquea, nunca bloquea, y exige 500 ms
+    // con UI y host parados para que una notificacion perdida no deje el
+    // selector clavado ni un Play optimista lo desbloquee. Mientras la UI sigue
+    // "sonando", el contador pertenece al camino de reconciliacion de arriba.
+    if (!owner.isPlaying && !hostPlaying && !transportBusy)
+    {
+      if (!owner.enginePanel.isEngineEditingEnabled())
+      {
+        if (owner.engineLockSilentSinceMs <= 0.0)
+          owner.engineLockSilentSinceMs = nowMs;
+        else if (pitchnet::shouldReleaseEngineLock(
+                     owner.isPlaying, hostPlaying,
+                     nowMs - owner.engineLockSilentSinceMs))
+        {
+          owner.enginePanel.setEngineEditingEnabled(true);
+          owner.engineLockSilentSinceMs = 0.0;
+        }
+      }
+      else
+        owner.engineLockSilentSinceMs = 0.0;
+    }
   }
   // V6: la falta de modelos GAME se pinta en el rail, nunca en un dialogo. El
   // estado lo publica EditorController::segmentIntoNotes (posiblemente desde

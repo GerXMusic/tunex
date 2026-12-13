@@ -5,6 +5,8 @@
 #include <atomic>
 #include <functional>
 
+#include "HostTransportHeartbeat.h"
+
 /**
  * Host Synchronization Service
  *
@@ -184,13 +186,43 @@ public:
     bool isHostPlaying() const { return currentState.transport.isPlaying; }
 
     /**
-     * D-489: the host transport state the audio thread publishes atomically.
-     * Safe to query from the message thread without reading currentState,
-     * which the audio thread writes. Used as the authority of the engine lock.
+     * D-489/D-529: the host transport state the audio thread publishes
+     * atomically. Safe to query from the message thread without reading
+     * currentState, which the audio thread writes.
+     *
+     * `isPlaying` alone is a latch: a host that pauses without sending a final
+     * stopped block (REAPER does exactly that) would keep it true forever. The
+     * heartbeat (the time of the last published block) turns that latch into
+     * "not playing" once the audio path has been quiet for 500 ms.
      */
-    bool isHostPlayingAtomic() const
+    bool isHostPlayingAtomic(
+        double nowMs = juce::Time::getMillisecondCounterHiRes()) const
     {
-        return atomicState->isPlaying.load(std::memory_order_relaxed);
+        return atomicState->isPlaying.load(std::memory_order_relaxed) &&
+               isHostTransportFresh(nowMs);
+    }
+
+    /**
+     * D-529: whether the audio thread published a block recently, regardless of
+     * what it said about the transport. Used by the editor to reconcile a UI
+     * that was left on "playing" by a pause/stop without a final notification.
+     */
+    bool isHostTransportFresh(
+        double nowMs = juce::Time::getMillisecondCounterHiRes()) const
+    {
+        return pitchnet::isHostTransportHeartbeatFresh(
+            atomicState->lastCallbackMs.load(std::memory_order_relaxed), nowMs);
+    }
+
+    /** D-529: age of the last published block, in ms; -1 if there is none. */
+    double hostTransportAgeMs(
+        double nowMs = juce::Time::getMillisecondCounterHiRes()) const
+    {
+        const double lastMs =
+            atomicState->lastCallbackMs.load(std::memory_order_relaxed);
+        if (lastMs <= 0.0)
+            return -1.0;
+        return nowMs - lastMs;
     }
 
     /**
@@ -297,6 +329,8 @@ private:
         std::atomic<bool> isPlaying{false};
         std::atomic<bool> isRecording{false};
         std::atomic<bool> isLooping{false};
+        // D-529: last time a block was published, for the heartbeat.
+        std::atomic<double> lastCallbackMs{0.0};
         std::atomic<bool> positionPending{false};
         std::atomic<bool> transportPending{false};
         std::atomic<bool> tempoPending{false};
