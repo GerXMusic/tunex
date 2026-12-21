@@ -191,6 +191,8 @@ void MainComponent::constructInitialUiState() {
   // D-279: el mismo menu sirve al comando de teclado y al menu contextual.
   variAudioInspector.onQuantizeTimeMenuRequested = [this](juce::Component* anchor)
   { showQuantizeTimeMacroMenu(anchor); };
+  variAudioInspector.onLevelingMenuRequested = [this](juce::Component* anchor)
+  { showLevelingMacroMenu(anchor); };
   // D-457: split the selected note at its sibilant (one undo).
   variAudioInspector.onSeparateSibilantMacro = [this]
   { pianoRoll.separateSibilantsFromSelection(); };

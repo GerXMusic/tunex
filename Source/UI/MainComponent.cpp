@@ -35,6 +35,7 @@
 #include "PianoRoll/TempoGridView.h"
 #include "../Utils/Core/AppLogger.h"
 #include "../Domain/NotePitch.h"
+#include "../Domain/NoteLeveling.h"
 #include "../Domain/PitchCurveProcessor.h"
 #include "../Utils/Core/Constants.h"
 #include "../Domain/ScaleUtils.h"
@@ -1539,6 +1540,55 @@ void MainComponent::showQuantizeTimeMacroMenu(juce::Component* anchor,
       return;
     safeThis->lastQuantizeStrengthPercent = result;
     safeThis->pianoRoll.quantizeTimeSelection(result);
+  });
+}
+
+void MainComponent::showLevelingMacroMenu(juce::Component* anchor,
+                                          juce::Point<int> screenPoint)
+{
+  if (getProject() == nullptr)
+    return;
+
+  // 0.5.20: direct 10..50 % both ways, plus the two one-sided submenus with
+  // the same values. Cancel (result <= 0) edits nothing.
+  juce::PopupMenu menu;
+  juce::PopupMenu upMenu;
+  juce::PopupMenu downMenu;
+  for (const int percent : {10, 20, 30, 40, 50})
+  {
+    const juce::String label = juce::String(percent) + " %";
+    menu.addItem(percent, label);
+    upMenu.addItem(100 + percent, label);
+    downMenu.addItem(200 + percent, label);
+  }
+  menu.addSeparator();
+  menu.addSubMenu(TR("macro.leveling_up"), upMenu);
+  menu.addSubMenu(TR("macro.leveling_down"), downMenu);
+
+  auto options = screenPoint.isOrigin()
+                     ? juce::PopupMenu::Options().withTargetComponent(
+                           anchor != nullptr ? anchor : &toolbar)
+                     : juce::PopupMenu::Options().withTargetScreenArea(
+                           juce::Rectangle<int>(screenPoint.x, screenPoint.y, 1,
+                                                1));
+  juce::Component::SafePointer<MainComponent> safeThis(this);
+  menu.showMenuAsync(options, [safeThis](int result)
+  {
+    if (safeThis == nullptr || result <= 0)
+      return;
+    NoteLeveling::Mode mode = NoteLeveling::Mode::Both;
+    int percent = result;
+    if (result >= 200)
+    {
+      percent = result - 200;
+      mode = NoteLeveling::Mode::Down;
+    }
+    else if (result >= 100)
+    {
+      percent = result - 100;
+      mode = NoteLeveling::Mode::Up;
+    }
+    safeThis->pianoRoll.levelNotes(percent, mode);
   });
 }
 

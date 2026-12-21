@@ -300,7 +300,7 @@ void CommandController::getCommandInfo(juce::CommandID commandID,
   case CommandIDs::leveling:
     result.setInfo(TR("command.leveling"), TR("command.leveling.desp"),
                    TR("category.macros"), 0);
-    result.setActive(false); // not implemented
+    result.setActive(project != nullptr || owner.pianoRoll.hasDocumentSelection());
     break;
 
   // Note commands. Cut/Copy/Paste/Delete are Melodyne's, but the audio
@@ -522,7 +522,6 @@ bool CommandController::perform(const juce::ApplicationCommandTarget::Invocation
     return true;
   }
 
-  case CommandIDs::leveling:
   case CommandIDs::cutNotes:
   case CommandIDs::copyNotes:
   case CommandIDs::pasteNotes:
@@ -534,6 +533,10 @@ bool CommandController::perform(const juce::ApplicationCommandTarget::Invocation
 
   case CommandIDs::quantizeTime:
     owner.showQuantizeTimeMacroMenu(&owner.toolbar);
+    return true;
+
+  case CommandIDs::leveling:
+    owner.showLevelingMacroMenu(&owner.toolbar);
     return true;
 
   case CommandIDs::deleteNotes:

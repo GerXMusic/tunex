@@ -457,7 +457,12 @@ void PianoRollComponent::showCanvasMenuAt(juce::Point<int> screenPoint, Note* no
           return;
         }
         if (action == 3)
-          return; // Leveling is not implemented; the row is disabled.
+        {
+          ensureClickedNoteSelected();
+          if (safeThis->onLevelingMenuRequested)
+            safeThis->onLevelingMenuRequested(screenPoint);
+          return;
+        }
         // Tools, select all, undo and redo do not need the note. The tool
         // range is the whole EditorTool enum: the old 20..25 filter dropped
         // Mano/Lupa (20+6/7) and every later variant, so those icons closed

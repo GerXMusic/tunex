@@ -86,6 +86,7 @@ public:
     // D-279: el menu de fuerza vive en MainComponent, para que el boton, el
     // menu contextual y el comando de teclado abran exactamente el mismo.
     std::function<void(juce::Component*)> onQuantizeTimeMenuRequested;
+    std::function<void(juce::Component*)> onLevelingMenuRequested;
     // D-457: split the selected note(s) at the sibilant region, one undo.
     std::function<void()> onSeparateSibilantMacro;
     std::function<void()> onPitchCenterMacro;

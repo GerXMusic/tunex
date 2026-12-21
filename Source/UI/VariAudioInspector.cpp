@@ -424,7 +424,7 @@ VariAudioInspector::VariAudioInspector()
     setupMacro(correctPitchButton, true);
     setupMacro(quantizeButton, true);
     setupMacro(separateSButton, true);
-    setupMacro(levelingButton, false);
+    setupMacro(levelingButton, true);
     correctPitchButton.onClick = [this]
     {
         if (onCorrectPitchMacro)
@@ -441,6 +441,11 @@ VariAudioInspector::VariAudioInspector()
     {
         if (onSeparateSibilantMacro)
             onSeparateSibilantMacro();
+    };
+    levelingButton.onClick = [this]
+    {
+        if (onLevelingMenuRequested)
+            onLevelingMenuRequested(&levelingButton);
     };
 
     useProjectKeyToggle.onClick = [this]
@@ -569,7 +574,7 @@ void VariAudioInspector::refreshLocalisedText()
     correctPitchButton.setTooltip(TR("macro.correct_pitch_hint"));
     quantizeButton.setTooltip(TR("macro.quantize_time_hint"));
     separateSButton.setTooltip(TR("macro.separate_s_hint"));
-    levelingButton.setTooltip(TR("macro.not_implemented"));
+    levelingButton.setTooltip(TR("macro.leveling_hint"));
     for (auto& row : rows)
         row->repaint();
     for (auto& row : placeholderRows)

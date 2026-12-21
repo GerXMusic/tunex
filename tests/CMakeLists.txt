@@ -100,6 +100,7 @@ set(PITCHNET_TEST_SOURCES
     # banderas coincidiendo con el conjunto.
     DocumentSelectionSingleSourceTests.cpp
     NoteGainCurveTests.cpp
+    LevelingMacroTests.cpp
     # 0.3.12: gain fades (model, gesture, audio).
     FadeTests.cpp
     FadeGestureTests.cpp
@@ -203,6 +204,7 @@ target_link_libraries(ProjectTempoPersistenceTests PRIVATE pitchnet_ui)
 # N4: el gesto del inspector y el aviso no modal son del editor, asi que el test
 # maneja el PianoRollComponent real (pitchnet_ui).
 target_link_libraries(BatchUndoTests PRIVATE pitchnet_ui)
+target_link_libraries(LevelingMacroTests PRIVATE pitchnet_ui)
 
 # R9 (D-362): el camino real es MainComponent::applyMidiGuide -> plan + undo
 # compuesto + render por item, asi que el test enlaza pitchnet_ui.

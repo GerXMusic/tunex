@@ -16,6 +16,7 @@
 #include "../Domain/TransformParams.h"
 #include "../Utils/Core/Localization.h"
 #include "../Domain/BasePitchPreview.h"
+#include "../Domain/NoteLeveling.h"
 #include "../Undo/UndoActions.h"
 #include "../Undo/DocumentBatchAction.h"
 #include "Commands.h"
@@ -253,6 +254,7 @@ public:
   // undoable. Fuerza 0 no toca nada. Devuelve false si no hay proyecto, no hay
   // rejilla o el resultado colapsaria una nota o crearia un solape nuevo.
   bool quantizeTimeSelection(int strengthPercent);
+  bool levelNotes(int strengthPercent, NoteLeveling::Mode mode);
 
   // M5 v1 (D-245): silencia o reactiva las notas seleccionadas. Si todas ya
   // estaban silenciadas, las reactiva. Es undoable y vuelve a renderizar por
@@ -295,7 +297,7 @@ public:
   // D-279: the canvas context menu asks MainComponent for the two macros, so
   // the menu, the inspector button and the keyboard command share one path.
   std::function<void()> onCorrectPitchMacroRequested;
-  std::function<void(juce::Point<int>)> onQuantizeTimeMenuRequested;
+  std::function<void(juce::Point<int>)> onQuantizeTimeMenuRequested, onLevelingMenuRequested;
 
   // Tarea 3 (2026-11-22): vista de bypass estilo Melodyne. Con el bypass
   // activo se dibuja solo la curva F0 de la FUENTE en gris, sin bloques de nota

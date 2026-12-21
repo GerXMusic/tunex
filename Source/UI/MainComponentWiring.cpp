@@ -370,6 +370,8 @@ void MainComponent::constructWireCallbacks() {
   { applyCorrectPitchMacro(); };
   pianoRoll.onQuantizeTimeMenuRequested = [this](juce::Point<int> screenPoint)
   { showQuantizeTimeMacroMenu(nullptr, screenPoint); };
+  pianoRoll.onLevelingMenuRequested = [this](juce::Point<int> screenPoint)
+  { showLevelingMacroMenu(nullptr, screenPoint); };
   pianoRoll.onPitchPreviewRenderRequested = [this]()
   {
     markRenderDirty();

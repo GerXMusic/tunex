@@ -509,8 +509,8 @@ private:
   // D-279: one path for the inspector button, the canvas menu and the
   // Melodyne keyboard commands.
   void applyCorrectPitchMacro();
-  void showQuantizeTimeMacroMenu(juce::Component* anchor = nullptr,
-                                 juce::Point<int> screenPoint = {});
+  void showQuantizeTimeMacroMenu(juce::Component* anchor = nullptr, juce::Point<int> screenPoint = {});
+  void showLevelingMacroMenu(juce::Component* anchor = nullptr, juce::Point<int> screenPoint = {});
   void resetSelection(PianoRollComponent::NoteRestoreMode mode);
   int lastQuantizeStrengthPercent = 100;
   // Status line under the engine radios (ParameterPanel::setRenderStatus). Fed

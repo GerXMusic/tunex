@@ -116,8 +116,7 @@ public:
         addAndMakeVisible(toolVariantStrip);
 
         // Top card, Melodyne's order: the three macros first, then the note
-        // commands and the history. Leveling stays visible but inactive
-        // because its engine is not implemented yet.
+        // commands and the history. 0.5.20: Leveling is implemented.
         static const char* keys[] = {
             "macro.correct_pitch", "macro.quantize_time", "macro.leveling",
             "menu.mute_note", "menu.unmute_note", "menu.delete_note",
@@ -143,7 +142,7 @@ public:
 
         menuButtons[0]->setEnabled(state.hasNote && !state.noteMuted);
         menuButtons[1]->setEnabled(state.hasNote && !state.noteMuted);
-        menuButtons[2]->setEnabled(false);
+        menuButtons[2]->setEnabled(state.hasNote && !state.noteMuted);
         menuButtons[3]->setEnabled(state.hasNote && !state.noteMuted);
         menuButtons[4]->setEnabled(state.hasNote && state.noteMuted);
         menuButtons[5]->setEnabled(state.hasNote);
