@@ -14,14 +14,20 @@
 //   5. La union se puede tomar con 0 ms.
 
 #include "../Source/Models/Project.h"
+#include "../Source/Models/DocumentNoteIndex.h"
+#include "../Source/Models/DocumentNoteSelection.h"
 #include "../Source/Models/ProjectSerializer.h"
 #include "../Source/UI/PianoRollComponent.h"
+#include "../Source/UI/RegionPreview.h"
 #include "../Source/Undo/PitchUndoManager.h"
 #include "TestAssert.h"
 
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <memory>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -241,7 +247,10 @@ void singleJoinWithMultiSelectionAndRegions() {
   f.roll.updateTransitionJoinGestureAt(p0.y - 50.0f); // 50 % = 175 ms
   f.roll.endTransitionJoinGesture();
   CHECK(f.note(0).getTransitionOutMs() == 175);
-  CHECK(f.note(1).getTransitionOutMs() == 0);
+  // 0.5.20: with all three notes selected, every selected note with a valid
+  // outgoing join receives the same percentage. The last note has no
+  // outgoing join and stays untouched.
+  CHECK(f.note(1).getTransitionOutMs() == 175);
   CHECK(f.note(2).getTransitionOutMs() == 0);
 
   // Dos regiones distintas: la union entre ellas no es editable.
@@ -251,6 +260,248 @@ void singleJoinWithMultiSelectionAndRegions() {
   CHECK(g.roll.getTransitionJoinPathForTest(1).isEmpty());
 
   std::printf("transicion: una union con multiseleccion y sin cruzar regiones\n");
+}
+
+Project makeVariableChain() {
+  Project project;
+  auto &audio = project.getAudioData();
+  audio.sampleRate = kSampleRate;
+  juce::AudioBuffer<float> buffer(1, 800 * HOP_SIZE);
+  audio.originalWaveform.makeCopyOf(buffer);
+  audio.waveform.makeCopyOf(buffer);
+  audio.melSpectrogram.assign(800, std::vector<float>(NUM_MELS, 1.0f));
+  audio.denseF0.assign(800, 0.0f);
+  audio.voicedMask.assign(800, false);
+  audio.f0.assign(800, 261.6f);
+  audio.basePitch.assign(800, 0.0f);
+  audio.deltaPitch.assign(800, 0.0f);
+  audio.baseF0.assign(800, 0.0f);
+  const int starts[4] = {20, 100, 340, 400};
+  const int ends[4] = {100, 340, 400, 620};
+  const float midis[4] = {60.0f, 62.0f, 64.0f, 65.0f};
+  for (int i = 0; i < 4; ++i) {
+    project.addNote(makeNote(starts[i], ends[i], midis[i]));
+    for (int f = starts[i]; f < ends[i]; ++f)
+      audio.basePitch[static_cast<size_t>(f)] = midis[i];
+  }
+  return project;
+}
+
+void mixedValuesMultiSelectionClickUndoAndEdges() {
+  // Mixed starting values, partial selection, different note durations.
+  {
+    Project project = makeVariableChain();
+    PianoRollComponent roll;
+    PitchUndoManager history;
+    roll.setSize(900, 420);
+    roll.setProject(&project);
+    roll.setUndoManager(&history);
+    roll.resized();
+    roll.setCurrentEditorTool(EditorTool::Pitch);
+    auto &notes = project.getNotes();
+    notes[0].setTransitionOutMs(70);   // 20 %
+    notes[1].setTransitionOutMs(280);  // 80 %, unselected left of join 1->2
+    notes[2].setTransitionOutMs(140);  // 40 %
+    notes[3].setTransitionOutMs(210);  // 60 %, no outgoing join
+    notes[0].setSelected(true);
+    notes[2].setSelected(true);
+    notes[3].setSelected(true);
+
+    // Click without dragging: no edit, no undo step.
+    const auto path = roll.getTransitionJoinPathForTest(0);
+    const auto grip = path.getPointAlongPath(path.getLength() * 0.5f);
+    CHECK(roll.beginTransitionJoinGestureAt(grip.x, grip.y));
+    CHECK(notes[0].isSelected() && notes[2].isSelected() &&
+          notes[3].isSelected());
+    CHECK(notes[0].getTransitionOutMs() == 70);
+    roll.endTransitionJoinGesture();
+    CHECK(notes[0].getTransitionOutMs() == 70);
+    CHECK(notes[2].getTransitionOutMs() == 140);
+    CHECK(!history.canUndo());
+
+    // Drag from the connector's own 20 % to 50 % (+30 px): every selected
+    // valid outgoing join becomes 175 ms. The right note of each join can be
+    // outside the selection and still gets marked for the smoothed render.
+    CHECK(roll.beginTransitionJoinGestureAt(grip.x, grip.y));
+    roll.updateTransitionJoinGestureAt(grip.y - 30.0f);
+    CHECK(notes[0].getTransitionOutMs() == 175);
+    CHECK(notes[2].getTransitionOutMs() == 175);
+    CHECK(notes[1].getTransitionOutMs() == 280);
+    CHECK(notes[3].getTransitionOutMs() == 210);
+    CHECK(notes[1].isSynthDirty()); // unselected right side of 0->1
+    CHECK(notes[3].isSynthDirty()); // right side of 2->3
+    roll.endTransitionJoinGesture();
+    CHECK(notes[0].getTransitionOutMs() == 175);
+    CHECK(notes[2].getTransitionOutMs() == 175);
+    CHECK(near(notes[0].getTransitionMix(), Note::kNewTransitionBlendShare));
+    CHECK(near(notes[2].getTransitionMix(), Note::kNewTransitionBlendShare));
+    // One gesture = one undo; the unselected right note values stay.
+    CHECK(history.undo());
+    CHECK(notes[0].getTransitionOutMs() == 70);
+    CHECK(notes[2].getTransitionOutMs() == 140);
+    CHECK(notes[1].getTransitionOutMs() == 280);
+    CHECK(notes[3].getTransitionOutMs() == 210);
+    CHECK(notes[0].getTransitionMix() == 0.0f);
+    CHECK(notes[2].getTransitionMix() == 0.0f);
+    CHECK(!history.canUndo());
+    CHECK(history.redo());
+    CHECK(notes[0].getTransitionOutMs() == 175);
+    CHECK(notes[2].getTransitionOutMs() == 175);
+  }
+
+  // Grabbing a connector whose left note is outside the selection edits only
+  // that join and selects that note.
+  {
+    Project project = makeVariableChain();
+    PianoRollComponent roll;
+    PitchUndoManager history;
+    roll.setSize(900, 420);
+    roll.setProject(&project);
+    roll.setUndoManager(&history);
+    roll.resized();
+    roll.setCurrentEditorTool(EditorTool::Pitch);
+    auto &notes = project.getNotes();
+    notes[0].setTransitionOutMs(70);
+    notes[2].setTransitionOutMs(140);
+    notes[2].setSelected(true);
+    const auto path = roll.getTransitionJoinPathForTest(0);
+    const auto grip = path.getPointAlongPath(path.getLength() * 0.5f);
+    CHECK(roll.beginTransitionJoinGestureAt(grip.x, grip.y));
+    CHECK(notes[0].isSelected() && !notes[2].isSelected());
+    roll.updateTransitionJoinGestureAt(grip.y - 30.0f);
+    roll.endTransitionJoinGesture();
+    CHECK(notes[0].getTransitionOutMs() == 175);
+    CHECK(notes[2].getTransitionOutMs() == 140);
+    CHECK(history.undo());
+    CHECK(notes[0].getTransitionOutMs() == 70);
+    CHECK(notes[2].getTransitionOutMs() == 140);
+  }
+
+  // Invalid edges: a region boundary leaves the crossing join out; the note
+  // without an outgoing join keeps its value.
+  {
+    Project project = makeVariableChain();
+    project.getAudioData().segmentChunkRanges = {{0, 300}, {300, 800}};
+    PianoRollComponent roll;
+    PitchUndoManager history;
+    roll.setSize(900, 420);
+    roll.setProject(&project);
+    roll.setUndoManager(&history);
+    roll.resized();
+    roll.setCurrentEditorTool(EditorTool::Pitch);
+    auto &notes = project.getNotes();
+    notes[0].setTransitionOutMs(70);
+    notes[1].setTransitionOutMs(280);
+    notes[2].setTransitionOutMs(140);
+    for (auto &note : notes)
+      note.setSelected(true);
+    // Join 0 (20->100) is inside region 0; join 1 (100->340) crosses into
+    // region 1 at frame 300 and is not editable; join 2 (340->400) is inside
+    // region 1 and is targetable.
+    CHECK(roll.getEditableJoinCountForTest() == 2);
+    const auto path = roll.getTransitionJoinPathForTest(0);
+    const auto grip = path.getPointAlongPath(path.getLength() * 0.5f);
+    CHECK(roll.beginTransitionJoinGestureAt(grip.x, grip.y));
+    roll.updateTransitionJoinGestureAt(grip.y - 30.0f);
+    roll.endTransitionJoinGesture();
+    CHECK(notes[0].getTransitionOutMs() == 175);
+    CHECK(notes[1].getTransitionOutMs() == 280);
+    CHECK(notes[2].getTransitionOutMs() == 175);
+    CHECK(notes[3].getTransitionOutMs() == 0);
+  }
+
+  std::printf("0.5.20: multiseleccion, valores mezclados, clic sin editar, "
+              "undo y bordes invalidos\n");
+}
+
+void multiItemTransitionBatchAndRender() {
+  Project p0 = makeVariableChain();
+  Project p1 = makeVariableChain();
+  auto &n0 = p0.getNotes();
+  auto &n1 = p1.getNotes();
+  n0[0].setTransitionOutMs(70);
+  n0[1].setTransitionOutMs(280);
+  n0[2].setTransitionOutMs(140);
+  n0[3].setTransitionOutMs(210);
+  n1[0].setTransitionOutMs(70);
+  n1[1].setTransitionOutMs(280);
+  n1[2].setTransitionOutMs(140);
+  n1[3].setTransitionOutMs(210);
+
+  std::vector<DocumentNoteRegionSpec> specs;
+  DocumentNoteRegionSpec s0;
+  s0.key = "it0"; s0.name = "it0"; s0.modificationKey = "modA";
+  s0.sourceKey = "a.wav"; s0.hostStartSeconds = 0.0;
+  s0.hostEndSeconds = 20.0; s0.sourceStartSeconds = 0.0;
+  s0.sourceEndSeconds = 20.0; s0.project = &p0;
+  DocumentNoteRegionSpec s1 = s0;
+  s1.key = "it1"; s1.name = "it1"; s1.modificationKey = "modB";
+  s1.sourceKey = "b.wav"; s1.hostStartSeconds = 20.0;
+  s1.hostEndSeconds = 40.0; s1.project = &p1;
+  specs.push_back(s0);
+  specs.push_back(s1);
+  auto index = buildDocumentNoteIndex("track", specs);
+  auto selection = std::make_shared<DocumentNoteSelection>();
+  selection->selectAll(*index);
+
+  PitchUndoManager history;
+  PianoRollComponent roll;
+  roll.setSize(900, 420);
+  roll.setProject(&p0);
+  roll.setUndoManager(&history);
+  roll.setTrackViewMode(true);
+  roll.setDocumentNoteContext(index, selection);
+  roll.resized();
+  roll.setCurrentEditorTool(EditorTool::Pitch);
+
+  int p0Renders = 0;
+  int p1Renders = 0;
+  roll.onPitchEditFinished = [&]() { ++p0Renders; };
+  roll.getTrackEditTargets = [&]()
+  {
+    std::vector<TrackPitchMacroTarget> targets;
+    TrackPitchMacroTarget a;
+    a.project = &p0;
+    a.isValid = [] { return true; };
+    a.onChanged = [&](bool) { ++p0Renders; };
+    targets.push_back(a);
+    TrackPitchMacroTarget b;
+    b.project = &p1;
+    b.isValid = [] { return true; };
+    b.onChanged = [&](bool) { ++p1Renders; };
+    targets.push_back(b);
+    return targets;
+  };
+
+  CHECK(selection->size() == 8);
+  roll.beginInspectorEdit(PianoRollComponent::InspectorParam::Transition);
+  roll.setInspectorEditValue(50.0f);
+  roll.endInspectorEdit();
+  CHECK(n0[0].getTransitionOutMs() == 175);
+  CHECK(n0[1].getTransitionOutMs() == 175);
+  CHECK(n0[2].getTransitionOutMs() == 175);
+  CHECK(n0[3].getTransitionOutMs() == 210);
+  CHECK(n1[0].getTransitionOutMs() == 175);
+  CHECK(n1[1].getTransitionOutMs() == 175);
+  CHECK(n1[2].getTransitionOutMs() == 175);
+  CHECK(n1[3].getTransitionOutMs() == 210);
+  CHECK(p0Renders == 1);
+  CHECK(p1Renders == 1);
+  CHECK(history.canUndo());
+  CHECK(history.undo());
+  CHECK(n0[0].getTransitionOutMs() == 70);
+  CHECK(n0[1].getTransitionOutMs() == 280);
+  CHECK(n0[2].getTransitionOutMs() == 140);
+  CHECK(n1[0].getTransitionOutMs() == 70);
+  CHECK(n1[2].getTransitionOutMs() == 140);
+  CHECK(!history.canUndo());
+  CHECK(p0Renders == 2);
+  CHECK(p1Renders == 2);
+  CHECK(history.redo());
+  CHECK(n0[0].getTransitionOutMs() == 175);
+  CHECK(n1[0].getTransitionOutMs() == 175);
+  std::printf("0.5.20: lote por proyecto dueno, undo unico y render por "
+              "proyecto afectado\n");
 }
 
 void pathReflectsDurationAndDirection() {
@@ -494,6 +745,8 @@ int main() {
   outsideTheConnectorKeepsPitch();
   editUsesNewMixAndClearingDropsIt();
   singleJoinWithMultiSelectionAndRegions();
+  mixedValuesMultiSelectionClickUndoAndEdges();
+  multiItemTransitionBatchAndRender();
   pathReflectsDurationAndDirection();
   endpointsSitOnNoteBodiesAndMidpoints();
   retimedAndShortNotesKeepTheAnchors();

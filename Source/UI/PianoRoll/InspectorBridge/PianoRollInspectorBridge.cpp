@@ -18,6 +18,7 @@
 #include "../../../Domain/PitchCurveProcessor.h"
 #include "../../../Domain/ScaleUtils.h"
 #include "../../../Domain/NotePitch.h"
+#include "../../../Domain/NoteTransitionJoin.h"
 #include "../../../Domain/HarmonyUtils.h"
 #include "../../../Domain/TimingRegionUtils.h"
 #include "../../../Utils/Core/TimingQuantize.h"
@@ -304,31 +305,21 @@ void PianoRollComponent::beginInspectorEdit(InspectorParam param)
 {
   if (inspectorEditActive)
     endInspectorEdit();
-  // N3: two sliders need the active item itself — Transition joins the note
-  // with the next one of its item and Volume is applied to that item's audio on
-  // release. Over a selection that reaches other items they are refused with a
-  // notice instead of being applied to a part of the selection.
+  // N3: Volume needs the active item itself and is applied to that item's
+  // audio on release. Transition now supports the same multi-item batch as
+  // the other inspector controls (0.5.20).
   // N8 (D-348): the objective may be the whole document, so the item-bound
   // refusal follows the same test as the batch routing below.
-  if (inspectorBatchApplies() &&
-      (param == InspectorParam::Transition || param == InspectorParam::Volume))
+  if (inspectorBatchApplies() && param == InspectorParam::Volume)
   {
     if (onBatchNotice)
       onBatchNotice(TR("notice.batch_item_bound"));
     return;
   }
-  // D-225: Transition is the only slider that requires an explicit selection;
-  // without one it must not fall back to "every segment" (that would apply a
-  // gesture to the whole project).
-  if (param == InspectorParam::Transition)
-  {
-    const bool anySelected =
-        project != nullptr &&
-        std::any_of(project->getNotes().begin(), project->getNotes().end(),
-                    [](const Note &note) { return note.isSelected(); });
-    if (!anySelected)
-      return;
-  }
+  // D-225: Transition requires an explicit selection; without one it must
+  // not fall back to "every segment" (or every visible note in track view).
+  if (param == InspectorParam::Transition && !inspectorTargetsAreSelection())
+    return;
   inspectorEditProjects.clear();
   inspectorEditNotes.clear();
   inspectorBatchBefore.clear();
@@ -339,11 +330,16 @@ void PianoRollComponent::beginInspectorEdit(InspectorParam param)
     // visible note of the index (D-348), not just the active item.
     for (const auto &target : documentBatchTargets())
       if (target.project != nullptr && target.note != nullptr &&
-          !target.note->isRest() && !target.note->isDeleted())
+          !target.note->isRest() && !target.note->isDeleted() &&
+          (param != InspectorParam::Transition ||
+           noteTransitionJoin::outgoingJoinNote(*target.project,
+                                                *target.note) != nullptr))
       {
         inspectorEditNotes.push_back(target.note);
         inspectorEditProjects.push_back(target.project);
       }
+    if (inspectorEditNotes.empty())
+      return;
     // N4: the exact values before the gesture, per item, for the single undo
     // step. Captured before the Correct Pitch reference is re-anchored below.
     std::vector<Project *> owners;
@@ -367,6 +363,15 @@ void PianoRollComponent::beginInspectorEdit(InspectorParam param)
   else
   {
     inspectorEditNotes = getInspectorTargets();
+    if (param == InspectorParam::Transition)
+    {
+      std::vector<Note *> joinTargets;
+      for (auto *note : inspectorEditNotes)
+        if (note != nullptr && project != nullptr &&
+            noteTransitionJoin::outgoingJoinNote(*project, *note) != nullptr)
+          joinTargets.push_back(note);
+      inspectorEditNotes = std::move(joinTargets);
+    } 
   }
   if (inspectorEditNotes.empty())
     return;
@@ -432,6 +437,8 @@ void PianoRollComponent::setInspectorEditValue(float value)
         break;
       case InspectorParam::Transition:
       {
+        if (noteTransitionJoin::outgoingJoinNote(owner, *note) == nullptr)
+          continue;
         // 0.3.9: the UI value is a percentage; the model keeps milliseconds.
         const int ms = juce::roundToInt(
             juce::jlimit(0.0f, 100.0f, value) * 0.01f *
@@ -464,31 +471,61 @@ void PianoRollComponent::setInspectorEditValue(float value)
 
   if (inspectorEditParam == InspectorParam::Transition)
   {
-    // D-225: the transition belongs to the union with the NEXT note. Both
-    // sides must be rebuilt from their source contour before the join
+    // D-225/0.5.20: the transition belongs to the union with the NEXT note.
+    // Both sides must be rebuilt from their source contour before the join
     // smoother runs; rebuilding only the left note would leave the right
-    // note's old smoothing baked in.
-    std::vector<Note*> affected = inspectorEditNotes;
-    for (auto* note : inspectorEditNotes)
+    // note's old smoothing baked in. In a batch each owner project is rebuilt
+    // with its own left and right notes, including unselected right sides.
+    std::vector<Project *> owners;
+    std::vector<std::vector<Note *>> groups;
+    for (size_t i = 0; i < inspectorEditNotes.size(); ++i)
     {
+      Note *note = inspectorEditNotes[i];
       if (note == nullptr)
         continue;
-      for (auto& candidate : project->getNotes())
+      Project *owner = i < inspectorEditProjects.size()
+                           ? inspectorEditProjects[i]
+                           : project;
+      if (owner == nullptr)
+        continue;
+      auto found = std::find(owners.begin(), owners.end(), owner);
+      if (found == owners.end())
       {
-        if (&candidate == note || candidate.isRest())
-          continue;
-        if (candidate.getStartFrame() == note->getEndFrame())
-        {
-          affected.push_back(&candidate);
-          maxFrame = std::max(maxFrame, candidate.getEndFrame());
-          break;
-        }
+        owners.push_back(owner);
+        groups.push_back({});
+        found = owners.end() - 1;
       }
+      auto &affected = groups[static_cast<size_t>(found - owners.begin())];
+      if (std::find(affected.begin(), affected.end(), note) == affected.end())
+        affected.push_back(note);
+      if (auto *right = noteTransitionJoin::outgoingJoinNote(*owner, *note))
+        if (std::find(affected.begin(), affected.end(), right) ==
+            affected.end())
+          affected.push_back(right);
     }
-    PitchCurveProcessor::rebuildDeltaForNotes(*project, affected);
-    project->markNoteEditDirtyRange(minFrame, maxFrame);
+    bool activeTouched = false;
+    for (size_t group = 0; group < owners.size(); ++group)
+    {
+      Project *owner = owners[group];
+      auto &affected = groups[group];
+      int first = std::numeric_limits<int>::max();
+      int last = std::numeric_limits<int>::min();
+      for (auto *note : affected)
+      {
+        note->markDirty();
+        first = std::min(first, note->getStartFrame());
+        last = std::max(last, note->getEndFrame());
+      }
+      if (first < last)
+      {
+        PitchCurveProcessor::rebuildDeltaForNotes(*owner, affected);
+        owner->markNoteEditDirtyRange(first, last);
+      }
+      if (owner == project)
+        activeTouched = true;
+    }
     invalidateBasePitchCache();
-    if (onPitchEdited)
+    if (activeTouched && onPitchEdited)
       onPitchEdited();
   }
   else if (inspectorEditParam != InspectorParam::Volume)
@@ -607,12 +644,17 @@ void PianoRollComponent::endInspectorEdit()
   std::vector<Project *> owners;
   if (batch)
   {
+    const bool transition =
+        inspectorEditParam == InspectorParam::Transition;
     for (size_t i = 0; i < notes.size(); ++i)
     {
       auto *owner = projects[i];
       if (std::find(owners.begin(), owners.end(), owner) == owners.end())
         owners.push_back(owner);
       notes[i]->markSynthDirty();
+      if (transition && owner != nullptr)
+        if (auto *right = noteTransitionJoin::outgoingJoinNote(*owner, *notes[i]))
+          right->markSynthDirty();
     }
     for (auto *owner : owners)
     {
@@ -625,6 +667,10 @@ void PianoRollComponent::endInspectorEdit()
           group.push_back(notes[i]);
           first = std::min(first, notes[i]->getStartFrame());
           last = std::max(last, notes[i]->getEndFrame());
+          if (transition && owner != nullptr)
+            if (auto *right =
+                    noteTransitionJoin::outgoingJoinNote(*owner, *notes[i]))
+              last = std::max(last, right->getEndFrame());
         }
       PitchCurveProcessor::rebuildBaseFromNotes(*owner);
       owner->markNoteEditDirtyRange(first, last);
@@ -632,6 +678,8 @@ void PianoRollComponent::endInspectorEdit()
   }
   else
   {
+    const bool transition =
+        inspectorEditParam == InspectorParam::Transition;
     int minFrame = std::numeric_limits<int>::max();
     int maxFrame = std::numeric_limits<int>::min();
     for (auto *note : notes)
@@ -639,6 +687,13 @@ void PianoRollComponent::endInspectorEdit()
       note->markSynthDirty();
       minFrame = std::min(minFrame, note->getStartFrame());
       maxFrame = std::max(maxFrame, note->getEndFrame());
+      if (transition && project != nullptr)
+        if (auto *right =
+                noteTransitionJoin::outgoingJoinNote(*project, *note))
+        {
+          right->markSynthDirty();
+          maxFrame = std::max(maxFrame, right->getEndFrame());
+        }
     }
     PitchCurveProcessor::rebuildBaseFromNotes(*project);
     project->markNoteEditDirtyRange(minFrame, maxFrame);

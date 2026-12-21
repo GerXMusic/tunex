@@ -15,6 +15,7 @@
 
 #include "../../PianoRollComponent.h"
 #include "../../GuiTypes.h"
+#include "../../../Domain/NoteTransitionJoin.h"
 #include "../../../Utils/UI/Theme.h"
 
 namespace
@@ -27,28 +28,15 @@ int PianoRollComponent::transitionRegionForNote(const Note &note) const
 {
   if (project == nullptr)
     return -1;
-  const auto &ranges = project->getAudioData().segmentChunkRanges;
-  if (ranges.empty())
-    return 0;
-  const int midpoint = note.getSrcStartFrame() +
-                       std::max(0, note.getSrcDurationFrames()) / 2;
-  for (size_t i = 0; i < ranges.size(); ++i)
-    if (midpoint >= ranges[i].first && midpoint < ranges[i].second)
-      return static_cast<int>(i);
-  return -1;
+  return noteTransitionJoin::regionForNote(*project, note);
 }
 
 bool PianoRollComponent::isEditableJoinBetween(const Note &left,
                                                const Note &right) const
 {
-  if (left.isRest() || right.isRest() || left.isDeleted() || right.isDeleted())
+  if (project == nullptr)
     return false;
-  // Contiguous: the right note starts where the left one ends. A zero-length
-  // join still counts (V4 asks for 0 ms to be editable).
-  if (std::abs(right.getStartFrame() - left.getEndFrame()) > 1)
-    return false;
-  // V4: no connector over a gap or between different source regions.
-  return transitionRegionForNote(left) == transitionRegionForNote(right);
+  return noteTransitionJoin::isEditableJoin(*project, left, right);
 }
 
 juce::Path PianoRollComponent::transitionJoinPath(const Note &left,
@@ -243,26 +231,26 @@ bool PianoRollComponent::beginTransitionJoinGestureAt(float worldX,
     return false;
   Note &left = notes[static_cast<size_t>(leftIndex)];
 
-  // V4: one join is edited even when several notes are selected. The left
-  // note becomes the only selection so the inspector edit touches exactly
-  // this union and not the rest of the selection.
-  auto selected = getSelectedNotes();
-  if (selected.size() != 1 || selected.front() != &left)
+  // 0.5.20: grabbing the connector of a selected note keeps the selection.
+  // A connector outside the selection edits only that union.
+  if (!left.isSelected())
   {
     selectOnlyNote(project, &left);
     updatePitchToolHandlesFromSelection();
   }
 
+  // The connector's own percentage is the gesture's starting point, even when
+  // the selected notes currently have mixed transition values.
+  const float currentPercent = juce::jlimit(
+      0.0f, 100.0f,
+      static_cast<float>(left.getTransitionOutMs()) * 100.0f /
+          static_cast<float>(Note::kMaxTransitionOutMs));
   beginInspectorEdit(InspectorParam::Transition);
-  const auto current = getInspectorValue(InspectorParam::Transition);
-  if (!current.has_value())
-  {
-    endInspectorEdit();
+  if (!inspectorEditActive)
     return false;
-  }
   transitionJoinIndex = leftIndex;
   transitionDragStartY = worldY;
-  transitionDragBasePercent = *current;
+  transitionDragBasePercent = currentPercent;
   transitionJoinDragActive = true;
   setMouseCursor(transitionMouseCursor);
   repaint();
