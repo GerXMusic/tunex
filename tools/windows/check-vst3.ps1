@@ -65,8 +65,17 @@ function Run-Host([string] $label, [string] $exe) {
 
 function Install-Models([string] $destination) {
     New-Item -ItemType Directory -Force -Path $destination | Out-Null
-    foreach ($f in $modelFiles) { Copy-Item "Resources/models/$f" $destination }
-    Copy-Item -Recurse "Resources/models/GAME" $destination
+    foreach ($f in $modelFiles) {
+        Copy-Item "Resources/models/$f" $destination -Force
+    }
+    # A previous run (or the user's own install) can already have the GAME
+    # directory: Copy-Item -Recurse without -Force fails when the target
+    # directory exists. Replace it cleanly instead of nesting GAME\GAME.
+    $gameDest = Join-Path $destination "GAME"
+    if (Test-Path -LiteralPath $gameDest) {
+        Remove-Item -LiteralPath $gameDest -Recurse -Force
+    }
+    Copy-Item -Recurse "Resources/models/GAME" $gameDest
 }
 
 # --- 0. The plug-in must not import the Visual C++ runtime -------------------
