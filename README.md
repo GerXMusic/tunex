@@ -1,5 +1,5 @@
 <div align="center">
-  <h1>TuneX 0.5.20</h1>
+  <h1>TuneX 0.6.0</h1>
   <p>Editor monofónico de afinación vocal, estilo VariAudio/Melodyne, como plugin VST3 / ARA 2.<br>
   A monophonic vocal pitch editor with VariAudio/Melodyne-style controls, shipped as a VST3 / ARA 2 plug-in.</p>
 </div>
@@ -11,6 +11,21 @@ formantes, separar sílabas, crear armonías y trabajar con guías MIDI.
 - **Manual de uso:** [MANUAL.md](MANUAL.md).
 - **Descargas:** [github.com/GerXMusic/tunex/releases](https://github.com/GerXMusic/tunex/releases).
 - **Código:** [github.com/GerXMusic/tunex](https://github.com/GerXMusic/tunex).
+
+## Novedades 0.6.0
+
+- **Tiempo con Rubber Band R3 (Finer).** Las ediciones de tiempo (mover y
+  estirar fronteras, cuantizar) se resuelven en una etapa comun offline con
+  Rubber Band R3. El ataque audible queda en la nueva posicion en Clasico,
+  Pitchcore y Vocoder; las notas vecinas no se tocan. Si el pase solo cambia
+  tiempo se entrega el audio de R3 directamente; si ademas hay afinacion o
+  formante, el motor elegido recibe la fuente ya alineada y solo aplica su
+  parte. Incluye cruce suave en fronteras compartidas (legato).
+- **Version visible:** Configuracion muestra `TuneX v0.6.0`.
+- **Licencia:** Rubber Band 4.0.0 se incluye en `third_party/rubberband`
+  (GPLv2 o posterior; ver `THIRD_PARTY_NOTICES.txt`).
+- **Incluye 0.5.21:** Pitch Offset global alinea blobs, curva F0 y edicion
+  (la rama 0.6.0 esta rebasada sobre `fix/0.5.21-pitch-offset-ui`).
 
 ## Novedades 0.5.20
 

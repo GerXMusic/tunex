@@ -708,8 +708,9 @@ int main(int argc, char **argv) {
   // 1. Clase C sintetica: los dos motores del producto.
   checkTimingAudio(makeSyntheticProject(), SynthesisEngineType::Psola, "PSOLA",
                    fcpe);
+  // 0.6.0: Pitchcore ya retimea por la etapa comun de Rubber Band R3.
   checkTimingAudio(makeSyntheticProject(), SynthesisEngineType::Pitchcore,
-                   "Pitchcore", fcpe, /*expectRetime=*/false);
+                   "Pitchcore", fcpe, /*expectRetime=*/true);
 
   // 2. Toma real opcional.
   if (takeFile.existsAsFile() && notesFile.existsAsFile())

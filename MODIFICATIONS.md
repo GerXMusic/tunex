@@ -83,6 +83,22 @@ The full history of the changes is in the git log of this repository.
   In ARA hosts the audition is played by the editor renderer of the edited
   track.
 
+### Tiempo con Rubber Band R3 (0.6.0)
+- Vendorizado Rubber Band Library 4.0.0 (`third_party/rubberband`, GPLv2+,
+  compatible con AGPLv3) y compilado como `rubberband_r3` estatico.
+- Nuevo `Source/Audio/Synthesis/RubberBandTimeStretch.h/.cpp`: envoltorio
+  offline con `OptionEngineFiner` (R3), pitch 1.0, comprobacion de
+  `getEngineVersion()==3`, contexto a ambos lados y recorte exacto del cuerpo.
+- `IncrementalSynthesizer` resuelve las ediciones de tiempo en una etapa comun
+  de fuente alineada: R3 estira cada cuerpo de nota y las costuras compartidas
+  se cruzan con pesos complementarios usando el contexto estirado. Si el pase
+  solo cambia tiempo (sin tono ni formante) entrega la fuente alineada directo,
+  sin pasar por el motor; con tono/formante el motor elegido recibe la fuente
+  alineada, F0/voz y mel en coordenadas de destino y aplica solo tono/formante.
+  Los pases sin ediciones de tiempo siguen el camino 0.5.20 intacto.
+- `tests/RubberBandR3Tests.cpp` y `tests/TimingRubberBandTests.cpp`;
+  `TimingAudioTests` deja de eximir a Pitchcore del retime.
+
 ### Inspector (left column)
 - "Tools": smart controls, pitch snap mode, and segment sliders (Correct Pitch,
   Flatten Curve, Pitch Drift, Shift Formant, Volume), each drag one undo step.

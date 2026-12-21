@@ -51,4 +51,6 @@ third_party/ASIOSDK/
 # quede atado a la fuente concreta del motor.
 /third_party/*
 !/third_party/pitchcore/
+# 0.6.0: Rubber Band 4.0.0 vendorizado (R3/Finer) para las ediciones de tiempo.
+!/third_party/rubberband/
 sign.sh

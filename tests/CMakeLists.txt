@@ -128,6 +128,9 @@ set(PITCHNET_TEST_SOURCES
     TransitionJoinTests.cpp
     TimingQuantizeTests.cpp
     TimingAudioTests.cpp
+    # 0.6.0: motor Rubber Band R3 (Finer) offline para las ediciones de tiempo.
+    RubberBandR3Tests.cpp
+    TimingRubberBandTests.cpp
     NoteMuteTests.cpp
     NoteDeleteTests.cpp
     # D-302: borde izquierdo del silencio por energia (ataque/consonante).
@@ -218,6 +221,18 @@ target_link_libraries(BatchRenderTests PRIVATE pitchnet_ui)
 target_link_libraries(SettingsLayoutTests PRIVATE pitchnet_ui)
 # V3 0.2.x (D-421): las capas y el panel de Armonia viven en pitchnet_ui.
 target_link_libraries(LayersV3Tests PRIVATE pitchnet_ui)
+
+# 0.6.0: integracion de tiempo con Rubber Band R3. El Vocoder es opcional si
+# existe el modelo del repo; PSOLA y Pitchcore corren siempre.
+target_compile_definitions(TimingRubberBandTests PRIVATE
+    TIMING_RB_MODELS_DIR="${CMAKE_SOURCE_DIR}/Resources/models")
+if(WIN32 AND ONNXRUNTIME_DLLS)
+    foreach(DLL ${ONNXRUNTIME_DLLS})
+        add_custom_command(TARGET TimingRubberBandTests POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${DLL}" "$<TARGET_FILE_DIR:TimingRubberBandTests>")
+    endforeach()
+endif()
 
 # TimingAudioTests (M4 v1): mide S1/S2 en audio con FCPE y los motores reales.
 target_compile_definitions(TimingAudioTests PRIVATE

@@ -8,7 +8,7 @@ if(CMAKE_HOST_APPLE AND NOT CMAKE_OSX_ARCHITECTURES)
         "macOS target architectures" FORCE)
 endif()
 
-project(PitchNet VERSION 0.5.21) # TuneX version (based on PitchNet 0.7.2)
+project(PitchNet VERSION 0.6.0) # TuneX version (based on PitchNet 0.7.2)
 
 # Fail fast on a 32-bit toolchain. Every ONNX Runtime package selected below is
 # x64/arm64 only, so a 32-bit build cannot link - it dies much later with a wall
@@ -300,6 +300,24 @@ add_subdirectory(third_party/JUCE)
 # Nucleo de Pitchcore vendorizado (D-095): motor clasico para el adaptador
 # PitchcoreSynthesizer de M2. La copia la genera tools/sync-pitchcore.ps1.
 add_subdirectory(third_party/pitchcore)
+
+# 0.6.0: Rubber Band Library 4.0.0 (R3 / Finer) para las ediciones de tiempo.
+# Se compila como unidad unica estatica (third_party/rubberband/single); su
+# cabecera y licencia viven en third_party/rubberband. Sin threading interno.
+add_library(rubberband_r3 STATIC
+    third_party/rubberband/single/RubberBandSingle.cpp)
+target_include_directories(rubberband_r3 PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/rubberband")
+target_compile_definitions(rubberband_r3 PUBLIC RUBBERBAND_STATIC=1)
+if(APPLE)
+    # Single-file build uses vDSP for the FFT on Apple platforms.
+    target_link_libraries(rubberband_r3 PUBLIC "-framework Accelerate")
+endif()
+if(MSVC)
+    target_compile_options(rubberband_r3 PRIVATE /fp:precise /w)
+    target_compile_definitions(rubberband_r3 PRIVATE
+        _CRT_SECURE_NO_WARNINGS=1 NOMINMAX=1 _USE_MATH_DEFINES=1)
+endif()
 
 # Arnes del adaptador de M2 (D-093, nivel 1). Herramienta de medida: NO se
 # distribuye con el plugin. Compila solo con el nucleo y la traduccion
@@ -654,6 +672,7 @@ juce_add_binary_data(BinaryData SOURCES ${BINARY_DATA_FILES})
 
 target_link_libraries(pitchnet_core PUBLIC
     pitchcore
+    rubberband_r3
     BinaryData
     juce::juce_gui_basics
     juce::juce_gui_extra
