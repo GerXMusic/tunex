@@ -1,6 +1,7 @@
 #pragma once
 
 #include "InteractionHandler.h"
+#include "../VisiblePitch.h"
 #include "../../../Undo/F0FrameEdit.h"
 
 #include <limits>

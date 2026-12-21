@@ -307,7 +307,6 @@ public:
   bool isBypassView() const { return bypassView; }
   std::vector<float> getBypassCurveCents(int firstFrame, int lastFrame) const;
   void notifyGlobalPitchOffsetChanged();
-
   void paint(juce::Graphics &g) override;
   void resized() override;
   void mouseDown(const juce::MouseEvent &e) override;
