@@ -7,6 +7,7 @@
 #include "States/SelectHandler.h"
 #include "States/SplitHandler.h"
 #include "VisualWaveformEnvelope.h"
+#include "VisiblePitch.h"
 #include "../Components/AppFont.h"
 #include "../EngineColours.h"
 #include "../../Utils/Core/Constants.h"
@@ -377,14 +378,13 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
         std::find(activeEngineBlocks.begin(), activeEngineBlocks.end(),
                   visualBlock->index) != activeEngineBlocks.end();
 
-    // Position at grid cell center for MIDI note, then offset by pitch adjustment
+    // Position at grid cell center for the visible pitch (model + global offset
+    // in the edited view; source pitch in bypass).
     const float noteMidi =
-        originalPitchView ? note.getOriginalMidiNote() : note.getMidiNote();
+        pianoRollPitch::visibleNoteMidi(project, note, originalPitchView);
     const float baseGridCenterY =
         coordMapper->midiToY(noteMidi) + pixelsPerSemitone * 0.5f;
-    const float pitchOffsetPixels =
-        originalPitchView ? 0.0f : -note.getPitchOffset() * pixelsPerSemitone;
-    const float y = baseGridCenterY + pitchOffsetPixels - h * 0.5f;
+    const float y = baseGridCenterY - h * 0.5f;
     const bool isPreviewPlaybackNote =
         previewPlaybackActive && note.getEndFrame() > previewStartFrame &&
         note.getStartFrame() < previewEndFrame;
@@ -1171,8 +1171,10 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
           boundaryX > static_cast<float>(scrollX + componentWidth))
         continue;
 
-      const float leftY = coordMapper->midiToY(left.getAdjustedMidiNote());
-      const float rightY = coordMapper->midiToY(right.getAdjustedMidiNote());
+      const float leftY = coordMapper->midiToY(
+          pianoRollPitch::visibleNoteMidi(project, left, originalPitchView));
+      const float rightY = coordMapper->midiToY(
+          pianoRollPitch::visibleNoteMidi(project, right, originalPitchView));
       const float lineTop = std::min(leftY, rightY);
       const float lineBottom = std::max(leftY, rightY) + pixelsPerSemitone;
 
@@ -1220,8 +1222,10 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
         {
           const float adjacentBoundaryX = 0.5f * framesToSeconds(
               first.getEndFrame() + second.getStartFrame()) * pixelsPerSecond;
-          const float firstY = coordMapper->midiToY(first.getAdjustedMidiNote());
-          const float secondY = coordMapper->midiToY(second.getAdjustedMidiNote());
+          const float firstY = coordMapper->midiToY(
+              pianoRollPitch::visibleNoteMidi(project, first, originalPitchView));
+          const float secondY = coordMapper->midiToY(
+              pianoRollPitch::visibleNoteMidi(project, second, originalPitchView));
           g.setColour(juce::Colour(0xFF9A9A9Au));
           g.drawLine(adjacentBoundaryX, std::min(firstY, secondY),
                      adjacentBoundaryX,
@@ -1253,7 +1257,8 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
     if (guideFrame > guideNote->getStartFrame() &&
         guideFrame < guideNote->getEndFrame())
     {
-      const float noteY = coordMapper->midiToY(guideNote->getAdjustedMidiNote());
+      const float noteY = coordMapper->midiToY(
+          pianoRollPitch::visibleNoteMidi(project, *guideNote, originalPitchView));
       const float noteH = pixelsPerSemitone;
 
       const bool spaceMode = splitHandler->isSpaceMode();
@@ -1289,7 +1294,8 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
         const float x1 = static_cast<float>(framesToSeconds(end) *
                                             pixelsPerSecond);
         const float noteY =
-            coordMapper->midiToY(spaceNote->getAdjustedMidiNote());
+            coordMapper->midiToY(pianoRollPitch::visibleNoteMidi(
+                project, *spaceNote, originalPitchView));
         const float noteH = pixelsPerSemitone;
         g.setColour(APP_COLOR_PRIMARY.withAlpha(0.22f));
         g.fillRect(juce::Rectangle<float>(x0, noteY, x1 - x0, noteH));

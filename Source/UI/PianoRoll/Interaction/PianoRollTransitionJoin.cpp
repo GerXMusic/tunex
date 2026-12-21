@@ -16,6 +16,7 @@
 #include "../../PianoRollComponent.h"
 #include "../../GuiTypes.h"
 #include "../../../Domain/NoteTransitionJoin.h"
+#include "../VisiblePitch.h"
 #include "../../../Utils/UI/Theme.h"
 
 namespace
@@ -67,10 +68,12 @@ juce::Path PianoRollComponent::transitionJoinPath(const Note &left,
   const float rightRoom = juce::jmax(0.0f, rightMidX - joinX);
   const float x0 = joinX - leftRoom * t;
   const float x1 = joinX + rightRoom * t;
-  const float y0 =
-      midiToY(left.getAdjustedMidiNote()) + pixelsPerSemitone * 0.5f;
-  const float y1 =
-      midiToY(right.getAdjustedMidiNote()) + pixelsPerSemitone * 0.5f;
+  const float y0 = midiToY(pianoRollPitch::visibleNoteMidi(
+                         project, left, bypassView)) +
+                   pixelsPerSemitone * 0.5f;
+  const float y1 = midiToY(pianoRollPitch::visibleNoteMidi(
+                         project, right, bypassView)) +
+                   pixelsPerSemitone * 0.5f;
 
   const float dx = juce::jmax(1.0f, x1 - x0);
   path.startNewSubPath(x0, y0);

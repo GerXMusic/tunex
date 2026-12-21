@@ -1,4 +1,5 @@
 #include "PitchToolHandles.h"
+#include "VisiblePitch.h"
 #include "BinaryData.h"
 
 #include <algorithm>
@@ -28,7 +29,8 @@ PitchToolHandles::PitchToolHandles()
 
 void PitchToolHandles::updateHandles(const std::vector<Note*>& selectedNotes,
                                      const CoordinateMapper& mapper,
-                                     const juce::Rectangle<float>& hoverBounds) {
+                                     const juce::Rectangle<float>& hoverBounds,
+                                     float globalPitchOffset) {
   juce::ignoreUnused(hoverBounds);
   handles.clear();
 
@@ -41,7 +43,8 @@ void PitchToolHandles::updateHandles(const std::vector<Note*>& selectedNotes,
   const float left = mapper.timeToX(mapper.framesToSeconds(note->getStartFrame()));
   const float right = std::max(
       left + 4.0f, mapper.timeToX(mapper.framesToSeconds(note->getEndFrame())));
-  const float top = mapper.midiToY(note->getAdjustedMidiNote());
+  const float top = mapper.midiToY(pianoRollPitch::visibleMidi(
+      note->getAdjustedMidiNote(), globalPitchOffset));
   const float bottom = top + mapper.getPixelsPerSemitone();
   const float centreX = (left + right) * 0.5f;
   const float s = controlSize;

@@ -1,4 +1,5 @@
 #include "BoxSelector.h"
+#include "VisiblePitch.h"
 
 void BoxSelector::startSelection(float x, float y) {
     selecting = true;
@@ -38,7 +39,8 @@ std::vector<Note*> BoxSelector::getNotesInRect(Project* project, CoordinateMappe
 
         float noteX = framesToSeconds(note.getStartFrame()) * mapper->getPixelsPerSecond();
         float noteW = framesToSeconds(note.getDurationFrames()) * mapper->getPixelsPerSecond();
-        float noteY = mapper->midiToY(note.getAdjustedMidiNote());
+        float noteY = mapper->midiToY(
+            pianoRollPitch::visibleMidiForModel(project, note.getAdjustedMidiNote()));
         float noteH = mapper->getPixelsPerSemitone();
 
         juce::Rectangle<float> noteRect(noteX, noteY, noteW, noteH);

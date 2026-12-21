@@ -1,8 +1,11 @@
 #include "OverviewPanel.h"
 #include "VisualWaveformEnvelope.h"
+#include "VisiblePitch.h"
 #include "../../Domain/ScaleUtils.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <limits>
 
 namespace {
@@ -36,6 +39,30 @@ void OverviewPanel::paint(juce::Graphics &g) {
   // Navigation only changes the overlay. Rebuild the static image when its
   // timeline mapping changes, including a duration change caused by zooming.
   const auto state = getViewState ? getViewState() : ViewState{};
+  // Pitch Offset global: el encuadre vertical del minimapa cambia aunque el
+  // ViewState no cambie; una huella de los proyectos invalida el cache.
+  std::uint64_t pitchOffsetStamp = 1469598103934665603ull;
+  const auto mixOffset = [&pitchOffsetStamp](const Project *candidate) {
+    if (candidate == nullptr)
+      return;
+    const float offset = pianoRollPitch::globalOffset(candidate);
+    std::uint32_t bits = 0;
+    std::memcpy(&bits, &offset, sizeof(bits));
+    pitchOffsetStamp ^= bits;
+    pitchOffsetStamp *= 1099511628211ull;
+  };
+  mixOffset(project);
+  if (regionPreviews)
+    for (const auto &region : *regionPreviews)
+      mixOffset(region.project);
+  if (noteIndex)
+    for (const auto &region : noteIndex->regions)
+      mixOffset(region.project);
+  if (pitchOffsetStamp != cachedPitchOffsetStamp)
+  {
+    cacheDirty = true;
+    cachedPitchOffsetStamp = pitchOffsetStamp;
+  }
   if (state.totalTime != cachedViewState.totalTime ||
       state.trackMode != cachedViewState.trackMode ||
       state.viewStartSeconds != cachedViewState.viewStartSeconds ||
@@ -288,8 +315,11 @@ void OverviewPanel::paintStaticContent(juce::Graphics &g) {
             continue;
           for (const auto &ref : region.notes) {
             DocumentNoteShape shape;
-            if (documentNoteShape(region, ref, shape))
+            if (documentNoteShape(region, ref, shape)) {
+              shape.midi = pianoRollPitch::visibleMidiForModel(
+                  region.project, shape.midi);
               callback(shape);
+            }
           }
         }
       };
@@ -302,7 +332,8 @@ void OverviewPanel::paintStaticContent(juce::Graphics &g) {
                         framesToSeconds(note.getVisualEndFrame())))
         continue;
 
-      const float midi = note.getAdjustedMidiNote();
+      const float midi = pianoRollPitch::visibleMidiForModel(
+          project, note.getAdjustedMidiNote());
       minPitch = std::min(minPitch, midi);
       maxPitch = std::max(maxPitch, midi);
       hasNotePitch = true;
@@ -362,7 +393,8 @@ void OverviewPanel::paintStaticContent(juce::Graphics &g) {
       if (endTime <= startTime || !inActiveSpan(startTime, endTime))
         continue;
 
-      const float midi = note.getAdjustedMidiNote();
+      const float midi = pianoRollPitch::visibleMidiForModel(
+          project, note.getAdjustedMidiNote());
       const auto noteColour = getNoteGradientColours().side;
 
       const float x1 = timeToOverviewX(startTime);

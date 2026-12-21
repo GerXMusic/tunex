@@ -10,6 +10,7 @@
 // PencilAction and exactly one render request.
 
 #include "../PianoRollComponent.h"
+#include "VisiblePitch.h"
 #include "../../Domain/PencilCoverage.h"
 #include "../../Domain/PitchCurveProcessor.h"
 #include "../../Utils/Core/Constants.h"
@@ -48,9 +49,8 @@ int PianoRollComponent::secondsToPencilFrame(float worldX) const
 
 float PianoRollComponent::pencilMidiAt(float worldY) const
 {
-    float midi = yToMidi(worldY - pixelsPerSemitone * 0.5f);
-    if (project != nullptr)
-        midi -= project->getGlobalPitchOffset();
+    const float visible = yToMidi(worldY - pixelsPerSemitone * 0.5f);
+    const float midi = pianoRollPitch::modelMidiFromVisible(project, visible);
     return juce::jlimit(static_cast<float>(MIN_MIDI_NOTE),
                         static_cast<float>(MAX_MIDI_NOTE), midi);
 }
@@ -225,7 +225,8 @@ bool PianoRollComponent::isPencilDrawingAt(float worldX, float worldY) const
         // included, not the raw target stored in the pencil.
         const float drawnMidi = pencilVisibleMidiAt(frame);
         const float drawnY =
-            midiToY(drawnMidi + globalOffset) + pixelsPerSemitone * 0.5f;
+            midiToY(pianoRollPitch::visibleMidi(drawnMidi, globalOffset)) +
+            pixelsPerSemitone * 0.5f;
         if (std::abs(drawnY - worldY) <= kEraserRadiusPx)
             return true;
     }
@@ -255,7 +256,8 @@ bool PianoRollComponent::erasePencilAt(float worldX, float worldY,
         // gesture, never against the curve the previous segment just moved.
         const float drawnMidi = pencilVisibleMidiAt(frame);
         const float drawnY =
-            midiToY(drawnMidi + globalOffset) + pixelsPerSemitone * 0.5f;
+            midiToY(pianoRollPitch::visibleMidi(drawnMidi, globalOffset)) +
+            pixelsPerSemitone * 0.5f;
         if (std::abs(drawnY - worldY) > kEraserRadiusPx)
             continue;
         // Clear the coverage of every paintable note under this frame; all of

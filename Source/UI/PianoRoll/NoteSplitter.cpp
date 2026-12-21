@@ -1,4 +1,5 @@
 #include "NoteSplitter.h"
+#include "VisiblePitch.h"
 #include "../../Domain/NoteAmplitude.h"
 #include "../../Utils/Core/Constants.h"
 #include "../../Utils/Core/CurveResampler.h"
@@ -65,7 +66,8 @@ Note* NoteSplitter::findNoteAt(float x, float y) {
 
         float noteX = framesToSeconds(note.getStartFrame()) * pixelsPerSecond;
         float noteW = framesToSeconds(note.getDurationFrames()) * pixelsPerSecond;
-        float noteY = coordMapper->midiToY(note.getAdjustedMidiNote());
+        float noteY = coordMapper->midiToY(
+            pianoRollPitch::visibleMidiForModel(project, note.getAdjustedMidiNote()));
         float noteH = pixelsPerSemitone;
 
         if (x >= noteX && x < noteX + noteW && y >= noteY && y < noteY + noteH) {
@@ -611,11 +613,15 @@ std::pair<Note*, Note*> NoteSplitter::findMergeableNotesAt(float x, float y)
             const float boundaryX = 0.5f * framesToSeconds(
                 left.getEndFrame() + right.getStartFrame()) * pixelsPerSecond;
             const float lineTop = std::min(
-                coordMapper->midiToY(left.getAdjustedMidiNote()),
-                coordMapper->midiToY(right.getAdjustedMidiNote()));
+                coordMapper->midiToY(pianoRollPitch::visibleMidiForModel(
+                    project, left.getAdjustedMidiNote())),
+                coordMapper->midiToY(pianoRollPitch::visibleMidiForModel(
+                    project, right.getAdjustedMidiNote())));
             const float lineBottom = std::max(
-                coordMapper->midiToY(left.getAdjustedMidiNote()),
-                coordMapper->midiToY(right.getAdjustedMidiNote())) + pixelsPerSemitone;
+                coordMapper->midiToY(pianoRollPitch::visibleMidiForModel(
+                    project, left.getAdjustedMidiNote())),
+                coordMapper->midiToY(pianoRollPitch::visibleMidiForModel(
+                    project, right.getAdjustedMidiNote()))) + pixelsPerSemitone;
 
             if (std::abs(x - boundaryX) <= boundaryHitPadding &&
                 y >= lineTop && y <= lineBottom)

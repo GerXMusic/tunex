@@ -63,7 +63,8 @@ public:
    */
   void updateHandles(const std::vector<Note*>& selectedNotes,
                      const CoordinateMapper& mapper,
-                     const juce::Rectangle<float>& hoverBounds = {});
+                     const juce::Rectangle<float>& hoverBounds = {},
+                     float globalPitchOffset = 0.0f);
 
   /**
    * Draw all handles to graphics context.

@@ -1,6 +1,7 @@
 ﻿#include "TimingHandler.h"
 
 #include "../../PianoRollComponent.h"
+#include "../VisiblePitch.h"
 #include "../../../Utils/Core/Constants.h"
 #include "../../../Domain/TimingRegionUtils.h"
 #include "../../../Utils/UI/Theme.h"
@@ -81,7 +82,8 @@ std::vector<TimingHandler::Boundary> TimingHandler::buildBoundaries() const
     float bottom = std::numeric_limits<float>::lowest();
     for (auto* note : drawnNotes)
     {
-      const float y = owner_.midiToY(note->getAdjustedMidiNote());
+      const float y = owner_.midiToY(pianoRollPitch::visibleNoteMidi(
+          owner_.project, *note));
       top = std::min(top, y);
       bottom = std::max(bottom, y + owner_.pixelsPerSemitone);
     }

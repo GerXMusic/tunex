@@ -1,4 +1,5 @@
 #include "PianoRollComponent.h"
+#include "PianoRoll/VisiblePitch.h"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -541,7 +542,8 @@ const MainViewRegionPreview* PianoRollComponent::findTrackRegionAtPointer(
             framesToSeconds(note->getVisualStartFrame()) + preview->projectHostOffsetSeconds;
         const double end =
             framesToSeconds(note->getVisualEndFrame()) + preview->projectHostOffsetSeconds;
-        const float top = coordMapper->midiToY(note->getAdjustedMidiNote());
+        const float top = coordMapper->midiToY(
+            pianoRollPitch::visibleNoteMidi(region.project, *note, bypassView));
         if (hostTime >= start && hostTime < end && worldY >= top && worldY < top + pixelsPerSemitone)
           return preview;
       }
@@ -603,6 +605,7 @@ std::size_t PianoRollComponent::previewNotesFingerprint(
       continue;
     mix(static_cast<std::uint32_t>(
         reinterpret_cast<std::uintptr_t>(region.project) & 0xffffffffu));
+    mixFloat(region.project->getGlobalPitchOffset());
     for (const auto &note : region.project->getNotes())
     {
       mix(static_cast<std::uint32_t>(note.getStartFrame()));
@@ -876,6 +879,19 @@ void PianoRollComponent::setBypassView(bool active)
   pinnedLayer = {};
   invalidateWaveformCache();
   invalidateBasePitchCache();
+  updatePitchToolHandlesFromSelection();
+  repaint();
+}
+
+void PianoRollComponent::notifyGlobalPitchOffsetChanged()
+{
+  // El Pitch Offset global cambia la altura visible de blobs y curva: las
+  // capas cacheadas de vecinos/pinned y el minimapa se sueltan sin reabrir.
+  inactiveLayer = {};
+  pinnedLayer = {};
+  invalidateWaveformCache();
+  invalidateBasePitchCache();
+  updatePitchToolHandlesFromSelection();
   repaint();
 }
 
@@ -1612,7 +1628,8 @@ bool PianoRollComponent::centerOnCurrentPitchRange()
     if (note.isRest())
       continue;
 
-    const float midi = note.getAdjustedMidiNote();
+    const float midi =
+        pianoRollPitch::visibleMidiForModel(project, note.getAdjustedMidiNote());
     minMidi = std::min(minMidi, midi);
     maxMidi = std::max(maxMidi, midi);
     hasNotePitch = true;
@@ -2008,7 +2025,8 @@ Note *PianoRollComponent::findNoteAt(float x, float y)
 
     float noteX = framesToSeconds(note.getStartFrame()) * pixelsPerSecond;
     float noteW = framesToSeconds(note.getDurationFrames()) * pixelsPerSecond;
-    float noteY = midiToY(note.getAdjustedMidiNote());
+    float noteY = midiToY(
+        pianoRollPitch::visibleMidiForModel(project, note.getAdjustedMidiNote()));
     float noteH = pixelsPerSemitone;
 
     if (x >= noteX && x < noteX + noteW && y >= noteY && y < noteY + noteH)

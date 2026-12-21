@@ -17,6 +17,7 @@
 // drag. One gesture is one FadeAction (one undo step).
 
 #include "../../PianoRollComponent.h"
+#include "../VisiblePitch.h"
 #include "../../../Undo/FadeAction.h"
 #include "../../../Utils/Core/Constants.h"
 #include "../../../Utils/Core/NoteFadeEnvelope.h"
@@ -74,7 +75,8 @@ PianoRollComponent::noteBodyBoundsWorld(const Note &note) const
     const float w =
         framesToSeconds(note.getEndFrame() - note.getStartFrame()) *
         pixelsPerSecond;
-    const float y = midiToY(note.getAdjustedMidiNote());
+    const float y = midiToY(pianoRollPitch::visibleNoteMidi(
+        project, note, bypassView));
     return {x, y, juce::jmax(1.0f, w), juce::jmax(1.0f, pixelsPerSemitone)};
 }
 

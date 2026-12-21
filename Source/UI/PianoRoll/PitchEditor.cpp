@@ -1,4 +1,5 @@
 #include "PitchEditor.h"
+#include "VisiblePitch.h"
 #include "../../Domain/ScaleUtils.h"
 #include "../../Domain/NotePitch.h"
 #include <algorithm>
@@ -89,7 +90,8 @@ Note *PitchEditor::findNoteAt(float x, float y)
                   coordMapper->getPixelsPerSecond();
     float noteW = framesToSeconds(note.getDurationFrames()) *
                   coordMapper->getPixelsPerSecond();
-    float noteY = coordMapper->midiToY(note.getAdjustedMidiNote());
+    float noteY = coordMapper->midiToY(
+        pianoRollPitch::visibleMidiForModel(project, note.getAdjustedMidiNote()));
     float noteH = coordMapper->getPixelsPerSemitone();
 
     if (x >= noteX && x < noteX + noteW && y >= noteY && y < noteY + noteH)
@@ -338,8 +340,10 @@ void PitchEditor::updateMultiNoteDrag(float x, float y, DragSnapKind snapKind)
 
   float deltaY = dragStartY - y;
   float deltaSemitones = deltaY / coordMapper->getPixelsPerSemitone();
-  deltaSemitones =
-      resolveDragOffset(deltaSemitones, multiDragSnapAnchorMidi, snapKind);
+  deltaSemitones = resolveDragOffset(
+      deltaSemitones,
+      pianoRollPitch::visibleMidiForModel(project, multiDragSnapAnchorMidi),
+      snapKind);
 
   for (auto *note : draggedNotes)
   {
@@ -488,7 +492,8 @@ Note *PitchEditor::findDraggedNoteAt(float x, float y) const
                         coordMapper->getPixelsPerSecond();
     const float noteW = framesToSeconds(note->getDurationFrames()) *
                         coordMapper->getPixelsPerSecond();
-    const float noteY = coordMapper->midiToY(note->getAdjustedMidiNote());
+    const float noteY = coordMapper->midiToY(
+        pianoRollPitch::visibleMidiForModel(project, note->getAdjustedMidiNote()));
     const float noteH = coordMapper->getPixelsPerSemitone();
 
     if (x >= noteX && x < noteX + noteW && y >= noteY && y < noteY + noteH)

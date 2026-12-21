@@ -99,6 +99,7 @@ private:
   DocumentNoteIndexPtr noteIndex;
   juce::Image staticCache;
   ViewState cachedViewState;
+  std::uint64_t cachedPitchOffsetStamp = 0;
   bool cacheDirty = true;
   bool drawBackground = true;
   bool showSegmentsDebug = false;

@@ -28,6 +28,7 @@
 #include "../../../Undo/NoteMuteAction.h"
 #include "../../../Undo/NoteDeleteAction.h"
 #include "../PianoRollViewHelpers.h"
+#include "../VisiblePitch.h"
 #include "../TimelineGridSnap.h"
 #include "../../Components/AppFont.h"
 #include "../VisualWaveformEnvelope.h"
@@ -533,7 +534,8 @@ PianoRollComponent::getFormantHandleBounds(const Note &note) const
   // formant row: 0 st = body centre, each semitone = one piano-roll row.
   // Paint, hover cursor and drag start all use this same rectangle.
   constexpr float kHandleHeight = 16.0f;
-  const float bodyTop = midiToY(note.getAdjustedMidiNote());
+  const float bodyTop = midiToY(
+      pianoRollPitch::visibleNoteMidi(project, note, bypassView));
   const float centreY = bodyTop + pixelsPerSemitone * 0.5f;
   const float x = static_cast<float>(
       framesToSeconds(note.getStartFrame()) * pixelsPerSecond);

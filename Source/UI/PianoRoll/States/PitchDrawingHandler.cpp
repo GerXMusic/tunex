@@ -1,4 +1,5 @@
 #include "PitchDrawingHandler.h"
+#include "../VisiblePitch.h"
 #include "../../../Undo/PitchDrawingAction.h"
 #include "../../../Utils/Core/Constants.h"
 #include "../../../Domain/PitchCurveProcessor.h"
@@ -292,20 +293,17 @@ int PitchDrawingHandler::frameFromWorldX(float worldX) const
 
 float PitchDrawingHandler::midiFromWorldY(float worldY) const
 {
-  float midi = owner_.yToMidi(worldY - owner_.pixelsPerSemitone * 0.5f);
-  if (owner_.project)
-    midi -= owner_.project->getGlobalPitchOffset();
+  const float visible = owner_.yToMidi(worldY - owner_.pixelsPerSemitone * 0.5f);
+  const float midi = pianoRollPitch::modelMidiFromVisible(owner_.project, visible);
   return juce::jlimit(static_cast<float>(MIN_MIDI_NOTE),
                       static_cast<float>(MAX_MIDI_NOTE), midi);
 }
 
 juce::Point<float> PitchDrawingHandler::anchorPosition(const Anchor& anchor) const
 {
-  const float globalOffset = owner_.project
-                                 ? owner_.project->getGlobalPitchOffset()
-                                 : 0.0f;
   return {owner_.timeToX(framesToSeconds(anchor.frame)),
-          owner_.midiToY(anchor.midi + globalOffset) +
+          owner_.midiToY(pianoRollPitch::visibleMidiForModel(
+              owner_.project, anchor.midi)) +
               owner_.pixelsPerSemitone * 0.5f};
 }
 

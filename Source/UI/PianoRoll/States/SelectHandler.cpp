@@ -1,5 +1,6 @@
 #include "SelectHandler.h"
 #include "../../PianoRollComponent.h"
+#include "../VisiblePitch.h"
 #include "../../../Domain/PitchCurveProcessor.h"
 #include "../../../Domain/ScaleUtils.h"
 #include "../../../Domain/NotePitch.h"
@@ -449,14 +450,16 @@ bool SelectHandler::mouseDrag(const juce::MouseEvent &e, float worldX,
     float deltaY = dragStartY - worldY;
     float deltaSemitones = deltaY / owner_.pixelsPerSemitone;
     const auto snapKind = owner_.resolveDragSnapKind(e.mods);
-    // Absolute lands the pitch shown on screen (midi + offset at drag start)
-    // on a semitone, so include the starting offset in the anchor.
+    // Absolute lands the visible pitch on a semitone/scale row and converts
+    // the target back to the model by discounting the global offset once.
+    const float anchorMidi =
+        pianoRollPitch::visibleMidiForModel(owner_.project, originalMidiNote);
     deltaSemitones =
         snapKind == PitchEditor::DragSnapKind::Absolute
             ? owner_.pitchEditor->resolveDragOffset(
-                  deltaSemitones + originalPitchOffset, originalMidiNote, snapKind)
+                  deltaSemitones + originalPitchOffset, anchorMidi, snapKind)
             : owner_.pitchEditor->resolveDragOffset(deltaSemitones,
-                                                    originalMidiNote, snapKind);
+                                                    anchorMidi, snapKind);
 
     draggedNote->setPitchOffset(deltaSemitones);
     draggedNote->markDirty();

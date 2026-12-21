@@ -1,5 +1,6 @@
 #include "Main/DeferredRenderQueue.h"
 #include "MainComponent.h"
+#include "PianoRoll/VisiblePitch.h"
 #include "GpuDeviceList.h"
 #include "AraViewFocusPolicy.h"
 #include "CursorFollowPolicy.h"
@@ -1260,7 +1261,8 @@ void MainComponent::fitAnalyzedPitchRangeToView(Project &project,
     if (note.isRest())
       continue;
 
-    const float midi = note.getAdjustedMidiNote();
+    const float midi = pianoRollPitch::visibleMidiForModel(
+        &project, note.getAdjustedMidiNote());
     if (!std::isfinite(midi))
       continue;
 
@@ -2442,6 +2444,8 @@ void MainComponent::triggerResynthesis()
   }
   markRenderDirty();
   notifyProjectDataChanged();
+  pianoRoll.notifyGlobalPitchOffsetChanged();
+  pianoRollView.refreshOverview();
   if (onPitchEditFinished)
     onPitchEditFinished();
 }

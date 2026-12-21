@@ -26,6 +26,7 @@
 #include "../../../Undo/TrackDragAction.h"
 #include "../../../Undo/NoteMuteAction.h"
 #include "../../../Undo/NoteDeleteAction.h"
+#include "../VisiblePitch.h"
 #include "../PianoRollViewHelpers.h"
 #include "../TimelineGridSnap.h"
 #include "../../Components/AppFont.h"
@@ -164,7 +165,8 @@ std::vector<juce::Rectangle<float>> PianoRollComponent::trackNoteBounds(const No
     if (end <= region.startSeconds || start >= region.endSeconds) continue;
     const float left = pianoKeysWidth + timeToX(timelineToProject(std::max(start, region.startSeconds))) - scrollX;
     const float right = pianoKeysWidth + timeToX(timelineToProject(std::min(end, region.endSeconds))) - scrollX;
-    const float y = headerHeight + coordMapper->midiToY(note.getAdjustedMidiNote()) - scrollY;
+    const float y = headerHeight + coordMapper->midiToY(
+        pianoRollPitch::visibleNoteMidi(&owner, note, bypassView)) - scrollY;
     result.emplace_back(left, y, std::max(4.0f, right - left), pixelsPerSemitone);
   }
   return result;
@@ -294,7 +296,9 @@ void PianoRollComponent::updateTrackGesture(const juce::MouseEvent& e)
     // (midi + offset) like a multi-note drag, so all notes keep their intervals.
     if (!trackGestureNotes.empty()) {
       const auto& first = trackGestureNotes.front();
-      const float anchor = first.midi + first.note->getPitchOffset();
+      const float anchor =
+          pianoRollPitch::visibleMidiForModel(first.owner, first.midi) +
+          first.note->getPitchOffset();
       delta = pitchEditor->resolveDragOffset(delta, anchor, resolveDragSnapKind(e.mods));
     }
     for (auto& item : trackGestureNotes) {
@@ -564,7 +568,7 @@ PianoRollComponent::getNoteHoverShadowBounds(const Note &note) const
   const float w = (noteEndTime - noteStartTime) * pixelsPerSecond;
   const float renderedWidth = std::max(w, 4.0f);
   const float h = pixelsPerSemitone;
-  const float y = midiToY(note.getAdjustedMidiNote());
+  const float y = midiToY(pianoRollPitch::visibleNoteMidi(project, note));
 
   // Segment style: the highlight hugs the segment rectangle, like VariAudio.
   if (segmentStyle)
@@ -635,7 +639,7 @@ bool PianoRollComponent::isNoteTopZone(const Note &note, float worldY) const
 {
   // La franja superior de la nota: ahi el cursor se vuelve herramienta de corte.
   // Se mide desde la parte alta de la nota hacia abajo, en coordenadas del lienzo.
-  const float top = midiToY(note.getAdjustedMidiNote());
+  const float top = midiToY(pianoRollPitch::visibleNoteMidi(project, note));
   const float band = juce::jmax(4.0f, pixelsPerSemitone * noteTopZoneRatio);
   return worldY >= top && worldY <= top + band;
 }
@@ -649,7 +653,7 @@ PianoRollComponent::getPreviewHoverBounds(const Note &note) const
   const float noteX = noteStartTime * pixelsPerSecond;
   const float noteW = std::max((noteEndTime - noteStartTime) * pixelsPerSecond,
                                4.0f);
-  const float noteY = midiToY(note.getAdjustedMidiNote());
+  const float noteY = midiToY(pianoRollPitch::visibleNoteMidi(project, note));
   const juce::Rectangle<float> noteBounds(noteX, noteY, noteW,
                                           pixelsPerSemitone);
 

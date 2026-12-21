@@ -1,4 +1,5 @@
 ﻿#include "PitchCurveRenderer.h"
+#include "VisiblePitch.h"
 #include "PitchEditor.h"
 #include "States/SelectHandler.h"
 #include "../../Utils/Core/BasePitchCurve.h"
@@ -363,8 +364,8 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
         if (params.midiCurveOverride &&
             i < static_cast<int>(params.midiCurveOverride->size()))
         {
-          finalMidi = (*params.midiCurveOverride)[static_cast<size_t>(i)] +
-                      globalOffset;
+          finalMidi = pianoRollPitch::visibleMidi(
+              (*params.midiCurveOverride)[static_cast<size_t>(i)], globalOffset);
         }
         else
         {
@@ -379,7 +380,8 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
               (i < static_cast<int>(audioData.deltaPitch.size()))
                   ? audioData.deltaPitch[static_cast<size_t>(i)]
                   : 0.0f;
-          finalMidi = baseMidi + deltaMidi + globalOffset + macroOffset(note, i, true);
+          finalMidi = pianoRollPitch::visibleMidi(
+              baseMidi + deltaMidi + macroOffset(note, i, true), globalOffset);
         }
 
         if (isFrameVisible(voicedFrame, audibleFrame, finalMidi, pencilCovered,
@@ -545,7 +547,8 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
           if (baseMidi > 0.0f)
           {
             const float x = framesToSeconds(i) * pixelsPerSecond;
-            const float y = coordMapper->midiToY(baseMidi) +
+            const float y = coordMapper->midiToY(
+                                pianoRollPitch::visibleMidi(baseMidi, globalOffset)) +
                             pixelsPerSemitone * 0.5f;
 
             if (!basePathStarted)
