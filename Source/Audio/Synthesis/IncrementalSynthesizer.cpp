@@ -1165,6 +1165,26 @@ buildAlignedTimingSource(const TimingStagePlan &plan,
         leftSeamBoundary[static_cast<size_t>(seam.right)] = seam.boundarySample;
     }
 
+    // Bordes exteriores de una nota (sin vecina en costura): cruce corto con
+    // la base usando el contexto de R3. Evita el salto seco cuando el cuerpo
+    // estirado/desplazado corta contra audio distinto o silencio.
+    constexpr int kEdgeCrossfadeHalfSamples = 128;
+    std::vector<int> leftEdgeHalf(rendered.size(), 0);
+    std::vector<int> rightEdgeHalf(rendered.size(), 0);
+    for (int i = 0; i < static_cast<int>(rendered.size()); ++i)
+    {
+        const auto &entry = rendered[static_cast<size_t>(i)];
+        const int bodyLength = entry.stretched.bodyLength;
+        if (bodyLength <= 0)
+            continue;
+        if (leftSeamHalf[static_cast<size_t>(i)] == 0)
+            leftEdgeHalf[static_cast<size_t>(i)] = std::min(
+                {kEdgeCrossfadeHalfSamples, bodyLength / 2, entry.leftMargin});
+        if (rightSeamHalf[static_cast<size_t>(i)] == 0)
+            rightEdgeHalf[static_cast<size_t>(i)] = std::min(
+                {kEdgeCrossfadeHalfSamples, bodyLength / 2, entry.rightMargin});
+    }
+
     auto smooth = [](float t) {
         t = std::clamp(t, 0.0f, 1.0f);
         return t * t * (3.0f - 2.0f * t);
@@ -1209,6 +1229,34 @@ buildAlignedTimingSource(const TimingStagePlan &plan,
                     (static_cast<float>(absoluteSample - (boundary - rightHalf)) +
                      0.5f) /
                     static_cast<float>(2 * rightHalf);
+                return 1.0f - smooth(t);
+            }
+        }
+        const int leftEdge = leftEdgeHalf[static_cast<size_t>(jobIndex)];
+        if (leftEdge > 0)
+        {
+            if (absoluteSample >= bodyStart - leftEdge &&
+                absoluteSample < bodyStart + leftEdge)
+            {
+                const float t =
+                    (static_cast<float>(absoluteSample -
+                                        (bodyStart - leftEdge)) +
+                     0.5f) /
+                    static_cast<float>(2 * leftEdge);
+                return smooth(t);
+            }
+        }
+        const int rightEdge = rightEdgeHalf[static_cast<size_t>(jobIndex)];
+        if (rightEdge > 0)
+        {
+            if (absoluteSample >= bodyEnd - rightEdge &&
+                absoluteSample < bodyEnd + rightEdge)
+            {
+                const float t =
+                    (static_cast<float>(absoluteSample -
+                                        (bodyEnd - rightEdge)) +
+                     0.5f) /
+                    static_cast<float>(2 * rightEdge);
                 return 1.0f - smooth(t);
             }
         }

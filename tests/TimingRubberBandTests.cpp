@@ -406,6 +406,48 @@ int main() {
                     CHECK(errorFrames <= 1.0);
                     CHECK(diff <= 1.0e-6);
                 }
+                // 4a-bis. Estirado extremo con Vocoder (25->112 y 12->45
+                // tramas, como la nota editada del proyecto Haru): sin saltos
+                // de clic en los bordes exteriores ni en la costura.
+                {
+                    Project diag = makeLegatoProject();
+                    auto &da = diag.getAudioData();
+                    MelSpectrogram mc(kRate, N_FFT, kHop, NUM_MELS, FMIN, FMAX);
+                    const auto comp = mc.compute(da.originalWaveform.getReadPointer(0),
+                                                 da.originalWaveform.getNumSamples(), 1);
+                    da.melSpectrogram.assign(comp.begin(), comp.begin() + kTotalFrames);
+                    auto &dn = diag.getNotes();
+                    dn[0].setSrcStartFrame(40); dn[0].setSrcEndFrame(65);
+                    dn[0].setStartFrame(40); dn[0].setEndFrame(152);
+                    dn[0].markDirty(); dn[0].markSynthDirty();
+                    dn[1].setSrcStartFrame(65); dn[1].setSrcEndFrame(77);
+                    dn[1].setStartFrame(152); dn[1].setEndFrame(197);
+                    dn[1].setPitchOffset(-0.35f);
+                    dn[1].markDirty(); dn[1].markSynthDirty();
+                    PitchCurveProcessor::rebuildBaseFromNotes(diag);
+                    diag.setF0DirtyRange(20, 220);
+                    CHECK(renderAndWait(diag, SynthesisEngineType::Vocoder, &vocoder));
+                    const auto &out = da.waveform;
+                    double worst = 0.0; int worstAt = -1;
+                    for (int i = 40 * kHop; i < 197 * kHop; ++i) {
+                        const double d = std::abs(static_cast<double>(out.getSample(0, i)) -
+                                                  static_cast<double>(out.getSample(0, i - 1)));
+                        if (d > worst) { worst = d; worstAt = i; }
+                    }
+                    double edgeWorst = 0.0;
+                    for (int f : {40, 152, 197}) {
+                        const int ss = f * kHop;
+                        for (int i = ss - 8; i <= ss + 8; ++i)
+                            edgeWorst = std::max(edgeWorst,
+                                                 std::abs(static_cast<double>(out.getSample(0, i)) -
+                                                          static_cast<double>(out.getSample(0, i - 1))));
+                    }
+                    std::printf("[Vocoder extremo] peor salto %.4f en frame %.3f; bordes %.4f\n",
+                                worst, worstAt / static_cast<double>(kHop), edgeWorst);
+                    CHECK(worst <= 0.06);
+                    CHECK(edgeWorst <= 0.06);
+                }
+
                 // 4b. Tiempo + afinacion: R3 alinea y el Vocoder aplica +2 st.
                 {
                     Project project = prepareProject();
@@ -436,6 +478,45 @@ int main() {
         } else {
             std::printf("Vocoder: modelo ausente; caso omitido\n");
         }
+    }
+
+    // 5. Estirado extremo solo-tiempo (25 -> 112 tramas y 12 -> 45) con el
+    //    audio de origen continuando fuera de la nota: el borde exterior debe
+    //    cruzar contra la base sin clic (antes daba un salto de 0.16).
+    {
+        Project p = makeLegatoProject();
+        auto &nt = p.getNotes();
+        nt[0].setSrcStartFrame(40);
+        nt[0].setSrcEndFrame(65);
+        nt[0].setStartFrame(40);
+        nt[0].setEndFrame(152);
+        nt[0].markDirty();
+        nt[0].markSynthDirty();
+        nt[1].setSrcStartFrame(65);
+        nt[1].setSrcEndFrame(77);
+        nt[1].setStartFrame(152);
+        nt[1].setEndFrame(197);
+        nt[1].markDirty();
+        nt[1].markSynthDirty();
+        PitchCurveProcessor::rebuildBaseFromNotes(p);
+        p.setF0DirtyRange(20, 220);
+        CHECK(renderAndWait(p, SynthesisEngineType::Psola));
+        const auto &out = p.getAudioData().waveform;
+        double worst = 0.0; int worstAt = -1;
+        for (int i = 40 * kHop; i < 197 * kHop; ++i) {
+            const double d = std::abs(static_cast<double>(out.getSample(0, i)) -
+                                      static_cast<double>(out.getSample(0, i - 1)));
+            if (d > worst) { worst = d; worstAt = i; }
+        }
+        double endJump = 0.0;
+        for (int i = 197 * kHop - 8; i <= 197 * kHop + 8; ++i)
+            endJump = std::max(endJump,
+                               std::abs(static_cast<double>(out.getSample(0, i)) -
+                                        static_cast<double>(out.getSample(0, i - 1))));
+        std::printf("[PSOLA extremo] peor salto %.4f en frame %.3f; borde final %.4f\n",
+                    worst, worstAt / static_cast<double>(kHop), endJump);
+        CHECK(worst <= 0.06);
+        CHECK(endJump <= 0.06);
     }
 
     std::printf("TimingRubberBandTests OK\n");
