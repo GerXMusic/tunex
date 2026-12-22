@@ -8,6 +8,7 @@
 #include "../Models/Note.h"
 #include "../Models/Project.h"
 #include "../Utils/Core/Constants.h"
+#include "NoteWaveformSpan.h"
 
 #include <algorithm>
 #include <cmath>
@@ -68,6 +69,15 @@ inline int sourceFrameFor(const Note& note, int destinationFrame)
     return std::clamp(mapped, srcStart, srcStart + srcLength - 1);
 }
 
+// 0.6.1: 0.6.0 entrega el audio de una edicion de tiempo ya alineado en
+// coordenadas de DESTINO dentro de waveform. Solo entonces la acustica se lee
+// en destinationFrame; mientras el render no esta al dia (o en tests con la
+// onda en dominio de fuente) se conserva la lectura en sourceFrameFor.
+inline bool waveformAlignedToDestination(const Note& note)
+{
+    return noteWaveformSpan::waveformAlignedToDestination(note);
+}
+
 inline FrameAcoustics acousticsAt(const Project& project, const Note& note,
                                   int destinationFrame)
 {
@@ -75,9 +85,11 @@ inline FrameAcoustics acousticsAt(const Project& project, const Note& note,
     if (audio.waveform.getNumChannels() <= 0 ||
         audio.waveform.getNumSamples() <= 0)
         return {};
+    const int frame = waveformAlignedToDestination(note)
+                          ? destinationFrame
+                          : sourceFrameFor(note, destinationFrame);
     return measureFrame(audio.waveform.getReadPointer(0),
-                        audio.waveform.getNumSamples(), HOP_SIZE,
-                        sourceFrameFor(note, destinationFrame));
+                        audio.waveform.getNumSamples(), HOP_SIZE, frame);
 }
 
 // A frame the gesture may paint (and the pencil layer may ramp into/out of):

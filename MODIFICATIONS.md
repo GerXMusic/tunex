@@ -83,6 +83,16 @@ The full history of the changes is in the git log of this repository.
   In ARA hosts the audition is played by the editor renderer of the edited
   track.
 
+### Arreglo visual de tiempo (0.6.1)
+- `NoteRenderer` muestrea la onda de destino ya renderizada cuando la nota
+  tiene una edicion de tiempo con el render al dia; mientras hay preview o
+  render pendiente usa la fuente original estirada al ancho visual.
+- `PitchCurveRenderer` y `PencilCoverage` miden energia y acustica sobre la
+  trama de destino que dibujan cuando el render esta al dia; la mascara de voz
+  sigue mapeandose desde la trama de fuente.
+- `tests/TimingVisualTests.cpp`: mide el grosor del blob, la linea F0, la
+  cobertura del lapiz y el preview sin render sobre el piano roll real.
+
 ### Tiempo con Rubber Band R3 (0.6.0)
 - Vendorizado Rubber Band Library 4.0.0 (`third_party/rubberband`, GPLv2+,
   compatible con AGPLv3) y compilado como `rubberband_r3` estatico.

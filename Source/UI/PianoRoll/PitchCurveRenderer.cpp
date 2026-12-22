@@ -16,6 +16,10 @@ namespace
 // D-453: a real audio-energy gate for the F0 curve. The detector's per-frame
 // observation is too sparse (it broke the curve inside voiced notes); energy
 // cuts only where there is really no audio.
+// 0.6.1: la onda compuesta esta en coordenadas de DESTINO cuando el render de
+// la nota esta al dia (0.6.0 entrega ahi el audio estirado); la puerta debe
+// medir la misma trama i que se dibuja, no la trama de fuente mapeada, o
+// cortaba la linea al principio de notas expandidas (T2/T4).
 inline bool frameHasEnergy(const AudioData &audio, int frame)
 {
   const int total = audio.waveform.getNumSamples();
@@ -279,11 +283,10 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
       const float visualEndFrame = note.getVisualEndFrame();
       const int currentRegion = getRegionIndex(note);
 
-      // D-458: the voice mask, the energy and the detector outliers live in the
-      // SOURCE frames; the curve is drawn in destination frames. Asking the
-      // mask with the destination index made a moved or stretched note read
-      // another part of the take (valid vowels disappeared, unrelated frames
-      // showed F0). This is the same linear map the synthesis uses.
+      // D-458: la mascara de voz vive en tramas de fuente y se mapea a la
+      // trama de destino que se dibuja. La energia (0.6.1) se mide en la
+      // trama de destino si el render ya alineo la onda ahi; si no, en la de
+      // fuente como antes.
       const int dstStart = note.getStartFrame();
       const int dstLength = std::max(1, note.getEndFrame() - dstStart);
       const int srcStart = note.getSrcStartFrame();
@@ -297,6 +300,10 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
                                                     static_cast<double>(dstLength)));
         return std::clamp(mapped, srcStart, srcStart + srcLength - 1);
       };
+      // 0.6.1: con el render al dia la onda ya esta en destino y la energia se
+      // mide en la trama dibujada; si no, se conserva la lectura en fuente.
+      const bool energyAtDestination =
+          PencilCoverage::waveformAlignedToDestination(note);
 
       // D-304: la curva compuesta se dibuja continua entre notas contiguas
       // ("Las notas de la melodia original son continuas en la vista normal").
@@ -343,7 +350,8 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
             (sourceFrame >= 0 &&
              sourceFrame < static_cast<int>(audioData.voicedMask.size()) &&
              audioData.voicedMask[static_cast<size_t>(sourceFrame)]);
-        const bool audibleFrame = frameHasEnergy(audioData, sourceFrame);
+        const bool audibleFrame =
+            frameHasEnergy(audioData, energyAtDestination ? i : sourceFrame);
         const int pencilLocal = i - startFrame;
         const bool pencilCovered =
             pencilLocal >= 0 &&

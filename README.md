@@ -1,5 +1,5 @@
 <div align="center">
-  <h1>TuneX 0.6.0</h1>
+  <h1>TuneX 0.6.1</h1>
   <p>Editor monofónico de afinación vocal, estilo VariAudio/Melodyne, como plugin VST3 / ARA 2.<br>
   A monophonic vocal pitch editor with VariAudio/Melodyne-style controls, shipped as a VST3 / ARA 2 plug-in.</p>
 </div>
@@ -11,6 +11,15 @@ formantes, separar sílabas, crear armonías y trabajar con guías MIDI.
 - **Manual de uso:** [MANUAL.md](MANUAL.md).
 - **Descargas:** [github.com/GerXMusic/tunex/releases](https://github.com/GerXMusic/tunex/releases).
 - **Código:** [github.com/GerXMusic/tunex](https://github.com/GerXMusic/tunex).
+
+## Novedades 0.6.1
+
+- **Arreglo visual de ediciones de tiempo.** Tras estirar o comprimir notas
+  con Rubber Band R3 (0.6.0), el blob, la curva F0 y el rayado de sibilantes
+  leen la onda y la energia en las coordenadas de destino del render, no en el
+  tramo de fuente desplazado. Corrige la linea F0 cortada en notas expandidas
+  y el blob deformado o cortado en la nueva frontera.
+- **Version visible:** Configuracion muestra `TuneX v0.6.1`.
 
 ## Novedades 0.6.0
 

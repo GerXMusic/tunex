@@ -11,6 +11,8 @@
 #include "../Components/AppFont.h"
 #include "../EngineColours.h"
 #include "../../Utils/Core/Constants.h"
+#include "../../Domain/NoteWaveformSpan.h"
+#include "../../Domain/PencilCoverage.h"
 #include "../../Domain/ScaleUtils.h"
 #include "../../Utils/UI/Theme.h"
 
@@ -263,16 +265,10 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
   // 0.5.12 (D-503): en la vista de bypass la silueta de onda se dibuja en
   // posición de fuente. Si se toma del render corregido, la nota gris sigue
   // mostrando la melodía corregida; la fuente es `originalWaveform`.
-  const auto &visualAudio =
-      originalPitchView && audioData.originalWaveform.getNumSamples() > 0
-          ? audioData.originalWaveform
-          : audioData.waveform;
-  const float *globalSamples =
-      (drawBodies || drawHoverShadow) && visualAudio.getNumSamples() > 0
-          ? visualAudio.getReadPointer(0)
-          : nullptr;
-  int globalTotalSamples =
-      (drawBodies || drawHoverShadow) ? visualAudio.getNumSamples() : 0;
+  auto resolveNoteWaveformSpan = [&](const Note &note)
+  {
+    return noteWaveformSpan::resolve(*project, note, originalPitchView);
+  };
 
   auto getHighlightedShadowBounds = [&](const Note &note, float x, float y,
                                         float renderedWidth, float noteWidth,
@@ -280,24 +276,11 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
   {
     auto shadowVisualBounds =
         juce::Rectangle<float>(x, y, renderedWidth, noteHeight);
-    const float *samples = globalSamples;
-    int totalSamples = globalTotalSamples;
-    int startSample = 0;
-    int endSample = 0;
-    if (samples && totalSamples > 0)
-    {
-      // D-450: the envelope always samples the SOURCE span. The note may have
-      // been moved or stretched (destination frames differ); sampling the
-      // destination span drew unrelated audio over the note.
-      const float sampleStartFrame = static_cast<float>(note.getSrcStartFrame());
-      const float sampleEndFrame = static_cast<float>(note.getSrcEndFrame());
-      startSample = static_cast<int>(framesToSeconds(sampleStartFrame) *
-                                     audioData.sampleRate);
-      endSample = static_cast<int>(framesToSeconds(sampleEndFrame) *
-                                   audioData.sampleRate);
-      startSample = std::max(0, std::min(startSample, totalSamples - 1));
-      endSample = std::max(startSample + 1, std::min(endSample, totalSamples));
-    }
+    const auto span = resolveNoteWaveformSpan(note);
+    const float *samples = span.samples;
+    const int totalSamples = span.totalSamples;
+    const int startSample = span.startSample;
+    const int endSample = span.endSample;
 
     if (samples && totalSamples > 0 && noteWidth > 2.0f &&
         endSample > startSample)
@@ -437,26 +420,11 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
         g.reduceClipRegion(juce::Rectangle<int>());
       }
 
-      const float *samples = globalSamples;
-      int totalSamples = globalTotalSamples;
-      int startSample = 0;
-      int endSample = 0;
-      if (samples && totalSamples > 0)
-      {
-        // D-450: source span, always. The x position/width still come from the
-        // visual (destination) range, so a timing edit compresses/expands the
-        // shape but never shows audio from another segment.
-        const float sampleStartFrame =
-            static_cast<float>(note.getSrcStartFrame());
-        const float sampleEndFrame =
-            static_cast<float>(note.getSrcEndFrame());
-        startSample = static_cast<int>(framesToSeconds(sampleStartFrame) *
-                                       audioData.sampleRate);
-        endSample = static_cast<int>(framesToSeconds(sampleEndFrame) *
-                                     audioData.sampleRate);
-        startSample = std::max(0, std::min(startSample, totalSamples - 1));
-        endSample = std::max(startSample + 1, std::min(endSample, totalSamples));
-      }
+      const auto span = resolveNoteWaveformSpan(note);
+      const float *samples = span.samples;
+      const int totalSamples = span.totalSamples;
+      const int startSample = span.startSample;
+      const int endSample = span.endSample;
 
       if (segmentStyle)
       {
@@ -500,9 +468,11 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
           const size_t numPoints = waveValues.size();
           pointClasses.assign(numPoints, VisualWaveformEnvelope::PointClass::Normal);
           const auto &voicedMask = audioData.voicedMask;
-          const int srcStartFrame = note.getSrcStartFrame();
-          const int srcEndFrame = note.getSrcEndFrame();
-          const int srcFrameSpan = std::max(0, srcEndFrame - srcStartFrame - 1);
+          // Las muestras pueden venir del render en destino o de la fuente; la
+          // mascara de voz sigue en tramas de fuente en ambos casos.
+          const int spanStartFrame = span.firstFrame;
+          const int spanEndFrame = span.lastFrame;
+          const int spanFrameCount = std::max(0, spanEndFrame - spanStartFrame - 1);
           const float rawPeak = VisualWaveformEnvelope::peakOf(rawValues);
           for (size_t i = 0; i < numPoints; ++i)
           {
@@ -510,12 +480,17 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
                 numPoints > 1 ? static_cast<double>(i) /
                                     static_cast<double>(numPoints - 1)
                               : 0.0;
-            const int frame = srcStartFrame +
-                              static_cast<int>(std::lround(position * srcFrameSpan));
+            const int frame = spanStartFrame +
+                              static_cast<int>(std::lround(position * spanFrameCount));
+            const int voiceFrame =
+                span.destinationFrames
+                    ? PencilCoverage::sourceFrameFor(note, frame)
+                    : frame;
             const bool voiced =
                 voicedMask.empty() ||
-                (frame >= 0 && frame < static_cast<int>(voicedMask.size()) &&
-                 voicedMask[static_cast<size_t>(frame)]);
+                (voiceFrame >= 0 &&
+                 voiceFrame < static_cast<int>(voicedMask.size()) &&
+                 voicedMask[static_cast<size_t>(voiceFrame)]);
             const float zcr =
                 i < zcrValues.size() ? zcrValues[i] : 0.0f;
             const float raw = i < rawValues.size() ? rawValues[i] : 0.0f;

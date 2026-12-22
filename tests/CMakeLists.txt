@@ -628,6 +628,13 @@ target_link_libraries(PitchOffsetUiTests PRIVATE pitchnet_ui)
 target_compile_features(PitchOffsetUiTests PRIVATE cxx_std_17)
 add_test(NAME PitchOffsetUiTests COMMAND PitchOffsetUiTests)
 
+# 0.6.1: tras una edicion de tiempo, blob/curva/rayado leen la onda y la
+# acustica en coordenadas de destino; el preview sin render usa la fuente.
+add_executable(TimingVisualTests TimingVisualTests.cpp)
+target_link_libraries(TimingVisualTests PRIVATE pitchnet_ui)
+target_compile_features(TimingVisualTests PRIVATE cxx_std_17)
+add_test(NAME TimingVisualTests COMMAND TimingVisualTests)
+
 # 0.3.0 (V2): catalogo de herramientas compartido por la barra superior y la
 # tarjeta flotante, submenu al pasar el raton y Mano/Lupa sin editar.
 add_executable(ToolCatalogTests ToolCatalogTests.cpp)
