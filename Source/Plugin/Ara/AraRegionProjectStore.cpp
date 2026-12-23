@@ -43,6 +43,12 @@ const Project *PitchNetAudioProcessor::getAraProjectForPreview(
     revision = araCanvasEditSerial;
     return mainComponent != nullptr ? mainComponent->getProject() : nullptr;
   }
+
+  // 0.6.3: another processor instance may have published a newer archive for
+  // this shared modification. Refresh the cache before exposing it as a
+  // preview instead of drawing notes from the previous instance.
+  syncAraRegionWithSharedArchive(modificationKey, modification);
+
   auto it = araRegions.find(modificationKey);
   // Opening the editor does not select/hydrate every modification. Clones
   // and restored inactive regions can therefore have an archive but no entry
@@ -51,8 +57,10 @@ const Project *PitchNetAudioProcessor::getAraProjectForPreview(
   if ((it == araRegions.end() || !it->second.project) &&
       modificationKey != activeRegionKey) {
     juce::MemoryBlock archive;
-    if (modification->copyProjectArchive(archive)) {
-      restoreAraRegionProject(modificationKey, archive.getData(), archive.getSize());
+    std::uint64_t archiveRevision = 0;
+    if (modification->copyProjectArchive(archive, &archiveRevision)) {
+      restoreAraRegionProject(modificationKey, archive.getData(), archive.getSize(),
+                              archiveRevision);
       it = araRegions.find(modificationKey);
     }
   }
@@ -104,6 +112,12 @@ void PitchNetAudioProcessor::installAraRegionProject(
   }
   auto &state = araRegions[key];
   ++state.revision;
+  if (region != nullptr)
+    if (auto *modification =
+            region->getAudioModification<PitchNetAudioModification>()) {
+      state.modification = modification;
+      state.sharedArchiveRevision = modification->getProjectArchiveRevision();
+    }
   // Old undo actions hold pointers to the previous notes and must not survive
   // replacement of that project. The host owns undo of region split/glue.
   state.ensureUndoManager()->clear();
@@ -350,15 +364,23 @@ bool PitchNetAudioProcessor::restoredAraProjectAppearsToCover(
                                      regionEnd);
 }
 
-void PitchNetAudioProcessor::restoreAraRegionProject(const juce::String &regionKey,
-                                                     const void *data,
-                                                     size_t sizeInBytes) {
+void PitchNetAudioProcessor::restoreAraRegionProject(
+    const juce::String &regionKey, const void *data, size_t sizeInBytes,
+    std::uint64_t sharedArchiveRevision) {
   ARA_DIAG("restoreProject key=" + regionKey + " bytes=" +
            juce::String((int)sizeInBytes) + " activeKey=" + activeRegionKey);
   if (regionKey.isEmpty() || data == nullptr || sizeInBytes == 0)
     return;
 
-  auto installRestoredProject = [this, &regionKey](
+  const Project *hydrationSource = nullptr;
+  if (const auto existing = araRegions.find(regionKey);
+      existing != araRegions.end() && existing->second.project)
+    hydrationSource = existing->second.project.get();
+  if (regionKey == activeRegionKey && mainComponent != nullptr &&
+      mainComponent->getProject() != nullptr)
+    hydrationSource = mainComponent->getProject();
+
+  auto installRestoredProject = [this, &regionKey, sharedArchiveRevision](
                                     std::unique_ptr<Project> project) {
     attachMacroParameters(*project);
     applyDocumentSynthesisEngine(*project);
@@ -382,6 +404,8 @@ void PitchNetAudioProcessor::restoreAraRegionProject(const juce::String &regionK
         archivedState.project.get() != project.get())
       mainComponent->releaseBorrowedProject(archivedState.project.get());
     archivedState.project = std::move(project);
+    if (sharedArchiveRevision != 0)
+      archivedState.sharedArchiveRevision = sharedArchiveRevision;
     archivedState.ensureUndoManager()->clear();
     for (auto& entry : trackUndoManagers) entry.second->removeContext(regionKey);
 
@@ -411,6 +435,8 @@ void PitchNetAudioProcessor::restoreAraRegionProject(const juce::String &regionK
       // source, source-derived mel, and rendered waveform have been rebuilt.
       // Otherwise an edit could synthesize without all required inputs.
       if (mainComponent->getProject() != nullptr) {
+        if (canvasShowsActiveAraRegion)
+          mainComponent->releaseBorrowedProject(mainComponent->getProject());
         auto displaced = mainComponent->exchangeProject(nullptr);
         juce::ignoreUnused(displaced);
       }
@@ -436,6 +462,8 @@ void PitchNetAudioProcessor::restoreAraRegionProject(const juce::String &regionK
       return;
     }
 
+    if (canvasShowsActiveAraRegion && mainComponent->getProject() != nullptr)
+      mainComponent->releaseBorrowedProject(mainComponent->getProject());
     auto displaced =
         mainComponent->exchangeProject(std::move(liveState.project));
     juce::ignoreUnused(displaced);
@@ -467,6 +495,8 @@ void PitchNetAudioProcessor::restoreAraRegionProject(const juce::String &regionK
       ProjectSerializer::fromBinaryArchive(*project, data, sizeInBytes) &&
       projectHasRestorableAnalysisData(*project);
   if (binaryRestored) {
+    if (hydrationSource != nullptr)
+      adoptSourceDerivedProjectData(*project, *hydrationSource);
     const double parseMs =
         juce::Time::getMillisecondCounterHiRes() - restoreStartMs;
     lastArchiveRestoreMs.store(parseMs);
@@ -491,6 +521,8 @@ void PitchNetAudioProcessor::restoreAraRegionProject(const juce::String &regionK
   lastArchiveRestoreMs.store(parseMs);
   lastActivationParseMs.store(parseMs);
   if (jsonRestored) {
+    if (hydrationSource != nullptr)
+      adoptSourceDerivedProjectData(*project, *hydrationSource);
     const double installStartMs =
         juce::Time::getMillisecondCounterHiRes();
     installRestoredProject(std::move(project));

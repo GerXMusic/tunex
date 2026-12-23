@@ -7,6 +7,7 @@
 #if JucePlugin_Enable_ARA
 
 #include <atomic>
+#include <cstring>
 #include <memory>
 
 #include "../Utils/Diagnostics/AraDiagnostics.h"
@@ -101,6 +102,10 @@ public:
             sourceModification->processedAudio->startSampleInModification);
       }
       projectArchive = sourceModification->projectArchive;
+      projectArchiveRevision.store(
+          sourceModification->projectArchiveRevision.load(
+              std::memory_order_acquire),
+          std::memory_order_release);
     }
   }
 
@@ -163,22 +168,39 @@ public:
     return static_cast<SynthesisEngineType>(value);
   }
 
-  void setProjectArchive(const void *data, size_t sizeInBytes) const {
+  // 0.6.3: the archive is the shared source of truth for every processor
+  // instance bound to this modification. The monotonic revision lets each
+  // per-processor cache tell whether its Project is still current.
+  std::uint64_t setProjectArchive(const void *data, size_t sizeInBytes) const {
     if (data == nullptr || sizeInBytes == 0)
-      return;
+      return getProjectArchiveRevision();
 
     const ProcessedScopedLock lock(processedAudioLock);
+    const bool changed =
+        projectArchive.getSize() != sizeInBytes ||
+        (projectArchive.getSize() > 0 &&
+         std::memcmp(projectArchive.getData(), data, sizeInBytes) != 0);
+    if (!changed)
+      return projectArchiveRevision.load(std::memory_order_acquire);
     projectArchive = juce::MemoryBlock(data, sizeInBytes);
+    return projectArchiveRevision.fetch_add(1, std::memory_order_acq_rel) + 1;
+  }
+
+  std::uint64_t getProjectArchiveRevision() const noexcept {
+    return projectArchiveRevision.load(std::memory_order_acquire);
   }
 
   //============================================================================
   // Queries
-  bool copyProjectArchive(juce::MemoryBlock &dest) const {
+  bool copyProjectArchive(juce::MemoryBlock &dest,
+                          std::uint64_t *revisionOut = nullptr) const {
     const ProcessedScopedLock lock(processedAudioLock);
     if (projectArchive.getSize() == 0)
       return false;
 
     dest = projectArchive;
+    if (revisionOut != nullptr)
+      *revisionOut = projectArchiveRevision.load(std::memory_order_acquire);
     return true;
   }
 
@@ -312,6 +334,7 @@ private:
   std::atomic<juce::uint64> liveModelRevision{0};
   std::atomic<juce::uint64> publishedModelRevision{0};
   mutable juce::MemoryBlock projectArchive;
+  mutable std::atomic<std::uint64_t> projectArchiveRevision{0};
   // D-179: latest engine written for this modification by any instance. The
   // per-instance Project copies are caches; this is the shared value the other
   // windows read when they switch to the region.

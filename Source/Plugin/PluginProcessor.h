@@ -297,7 +297,19 @@ public:
   bool restoredAraProjectAppearsToCover(double regionStart,
                                         double regionEnd) const;
   void restoreAraRegionProject(const juce::String &regionKey, const void *data,
-                               size_t sizeInBytes);
+                               size_t sizeInBytes,
+                               std::uint64_t sharedArchiveRevision = 0);
+  // 0.6.3: the ARA modification is shared by every processor instance that
+  // references it (split items, take FX clones). These helpers keep each
+  // processor's Project cache tied to the modification's archive revision.
+  std::uint64_t publishAraRegionArchive(PitchNetAudioModification *modification,
+                                        const juce::String &regionKey,
+                                        const void *data, size_t sizeInBytes);
+  bool syncAraRegionWithSharedArchive(const juce::String &regionKey,
+                                      PitchNetAudioModification *modification);
+  bool flushActiveAraRegionToSharedArchive(const juce::String &regionKey,
+                                           PitchNetAudioModification *modification);
+  bool activeAraProjectIsStaleForSharedArchive() const;
   // Finish a pending active-region switch when analysis data was found in an
   // archive/cache instead of being produced by a new analysis job.
   bool showAraRegionProjectIfActive(const juce::String &regionKey);
@@ -498,6 +510,11 @@ private:
     std::uint64_t revision = 0;
     std::unique_ptr<Project> project;
     std::unique_ptr<PitchUndoManager> undoManager;
+    // 0.6.3: shared ARA modification that owns this key and the archive
+    // revision this processor last adopted. A mismatch means another
+    // instance edited the modification and the cached Project is stale.
+    PitchNetAudioModification *modification = nullptr;
+    std::uint64_t sharedArchiveRevision = 0;
 
     PitchUndoManager *ensureUndoManager() {
       if (!undoManager)

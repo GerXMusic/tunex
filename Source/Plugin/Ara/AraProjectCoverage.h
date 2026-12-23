@@ -26,6 +26,37 @@ inline bool projectAppearsToCoverRegion(const Project &project, double regionSta
   return false;
 }
 
+// 0.6.3: when a processor adopts a newer shared archive, the archive carries
+// the edited model and rendered waveform but intentionally omits the immutable
+// source buffers. Reuse those buffers from the Project this processor already
+// hydrated instead of forcing a source reanalysis.
+inline bool adoptSourceDerivedProjectData(Project &dst, const Project &src) {
+  if (&dst == &src)
+    return false;
+  auto &d = dst.getAudioData();
+  const auto &s = src.getAudioData();
+  if (d.sampleRate <= 0 || d.sampleRate != s.sampleRate || d.f0.empty() ||
+      d.f0.size() != s.f0.size() || s.originalWaveform.getNumSamples() <= 0)
+    return false;
+  bool adopted = false;
+  if (d.originalWaveform.getNumSamples() == 0) {
+    d.originalWaveform.makeCopyOf(s.originalWaveform);
+    adopted = true;
+  }
+  if (d.melSpectrogram.empty() && !s.melSpectrogram.empty()) {
+    d.melSpectrogram = s.melSpectrogram;
+    adopted = true;
+  }
+  // An unedited host-backed archive omits waveform too: the pristine source is
+  // the correct view. Edited archives carry their rendered waveform.
+  if (d.waveform.getNumSamples() == 0 &&
+      d.originalWaveform.getNumSamples() > 0 && !dst.hasRegionEdits()) {
+    d.waveform.makeCopyOf(d.originalWaveform);
+    adopted = true;
+  }
+  return adopted;
+}
+
 inline bool projectHasRestorableAnalysisData(const Project &project) {
   const auto &audioData = project.getAudioData();
   // Host-backed ARA region archives contain the analysis/edit shell but omit

@@ -175,9 +175,11 @@ void PitchNetDocumentController::snapshotRegionState(
   if (processor == nullptr)
     return;
 
-  juce::MemoryBlock archive;
-  if (processor->serializeAraRegionProject(pitchnetRegionKey(region), archive))
-    modification->setProjectArchive(archive.getData(), archive.getSize());
+  // 0.6.3: only the live canvas project of this exact modification may be
+  // flushed. A stale cached Project from another processor must not overwrite
+  // a newer shared archive when the host clones or splits the take.
+  processor->flushActiveAraRegionToSharedArchive(pitchnetRegionKey(region),
+                                                 modification);
 }
 
 void PitchNetDocumentController::didUpdateAudioModificationProperties(

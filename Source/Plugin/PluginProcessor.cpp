@@ -519,8 +519,17 @@ void PitchNetAudioProcessor::setMainComponent(IMainView *mc) {
     activeModification->renderPending.store(false, std::memory_order_release);
 #endif
   if (mainComponent != nullptr && mainComponent != mc) {
-    if (auto *project = mainComponent->getProject())
-      updateProjectStateFromEditor(*project);
+    if (auto *project = mainComponent->getProject()) {
+      // 0.6.3: closing a window whose shared modification was updated by
+      // another instance must not republish the older Project over it.
+      bool publishStale = false;
+#if JucePlugin_Enable_ARA
+      publishStale = canvasShowsActiveAraRegion &&
+                     activeAraProjectIsStaleForSharedArchive();
+#endif
+      if (!publishStale)
+        updateProjectStateFromEditor(*project);
+    }
     viewportState = mainComponent->getViewportState();
 #if JucePlugin_Enable_ARA
     if (canvasShowsActiveAraRegion && activeRegionKey.isNotEmpty())
@@ -555,6 +564,16 @@ void PitchNetAudioProcessor::setMainComponent(IMainView *mc) {
       mc->showAnalysisProgress(0.0);
       restoredPersistentProject = true;
     } else if (activeRegionKey.isNotEmpty()) {
+      // 0.6.3: before attaching the new editor, adopt the shared archive if
+      // another processor instance published edits while this one was closed.
+      auto sharedModification = activeModification;
+      if (sharedModification == nullptr) {
+        const auto state = araRegions.find(activeRegionKey);
+        if (state != araRegions.end())
+          sharedModification = state->second.modification;
+      }
+      if (sharedModification != nullptr)
+        syncAraRegionWithSharedArchive(activeRegionKey, sharedModification);
       auto activeIt = araRegions.find(activeRegionKey);
       if (activeIt != araRegions.end() && activeIt->second.project) {
         auto displaced =

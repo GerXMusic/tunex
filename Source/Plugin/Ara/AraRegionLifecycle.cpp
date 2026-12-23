@@ -35,6 +35,13 @@ void PitchNetAudioProcessor::setActiveAraRegion(
   } activationTotal{lastActivationTotalMs, activationStartMs};
 
   const auto selector = pitchnetRegionSelector(*region);
+  auto *regionModification =
+      region->getAudioModification<PitchNetAudioModification>();
+
+  // 0.6.3: reopening a region whose modification was edited by another
+  // processor must adopt the shared archive before showing the cached Project.
+  if (key == activeRegionKey && regionModification != nullptr)
+    syncAraRegionWithSharedArchive(key, regionModification);
 
   if (key != activeRegionKey && trackAnalysisRunning) {
     // A host selection can change even while our modal overlay is visible.
@@ -84,12 +91,18 @@ void PitchNetAudioProcessor::setActiveAraRegion(
 
   activeRegionKey = key;
   activeRegionSelector = selector;
-  activeModification = region->getAudioModification<PitchNetAudioModification>();
+  activeModification = regionModification;
   activeRegionStartSeconds = std::max(0.0, region->getStartInPlaybackTime());
   activeRegionEndSeconds = std::max(activeRegionStartSeconds,
                                     region->getEndInPlaybackTime());
   activeStartSampleInModification =
       region->getStartInAudioModificationSamples();
+
+  if (activeModification != nullptr &&
+      syncAraRegionWithSharedArchive(key, activeModification) &&
+      canvasShowsActiveAraRegion && mainComponent != nullptr &&
+      mainComponent->getProject() != nullptr)
+    return;
 
   auto &incomingState = araRegions[key];
   auto *incomingUndoManager = incomingState.ensureUndoManager();
@@ -105,12 +118,14 @@ void PitchNetAudioProcessor::setActiveAraRegion(
     if ((it == araRegions.end() || !it->second.project) &&
         activeModification != nullptr) {
       juce::MemoryBlock archive;
+      std::uint64_t archiveRevision = 0;
       const double archiveCopyStartMs =
           juce::Time::getMillisecondCounterHiRes();
-      if (activeModification->copyProjectArchive(archive)) {
+      if (activeModification->copyProjectArchive(archive, &archiveRevision)) {
         lastActivationCopyMs.store(
             juce::Time::getMillisecondCounterHiRes() - archiveCopyStartMs);
-        restoreAraRegionProject(key, archive.getData(), archive.getSize());
+        restoreAraRegionProject(key, archive.getData(), archive.getSize(),
+                                archiveRevision);
         // Restoring the archive can synchronously hydrate and move the Project
         // into the canvas. Its map slot is then empty by design, not evidence
         // that anything further needs loading.

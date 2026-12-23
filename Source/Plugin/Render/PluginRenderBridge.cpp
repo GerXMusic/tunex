@@ -105,6 +105,11 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
   auto &pendingRerun =
       target != nullptr ? modificationRenders[targetKey].pending
       : renderActiveAraRegion ? regionCanvasRenderPendingRerun : araRenderPendingRerun;
+  // 0.6.3: capture the shared archive revision this request is rendering.
+  // Another instance may publish a newer edit before this render finishes.
+  const std::uint64_t renderBaseSharedRevision =
+      renderModification != nullptr
+          ? renderModification->getProjectArchiveRevision() : 0;
 
   controller->resynthesizeIncrementalAsync(
       *backendProject,
@@ -121,7 +126,7 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
       [this, controller, renderActiveAraRegion, renderRegionKey, renderRegionRevision,
        renderModification, renderStartSampleInModification,
        renderRegionStartSeconds, renderRegionEndSeconds,
-       renderModelFingerprint, target, clearFlushGate](bool success) {
+       renderModelFingerprint, renderBaseSharedRevision, target, clearFlushGate](bool success) {
         if (renderActiveAraRegion) {
           const auto current = araRegions.find(renderRegionKey);
           if (current == araRegions.end() ||
@@ -162,26 +167,36 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
             // 0.5.9 (D-496): un render tardío no puede pisar una edición más
             // nueva. Si el modelo vivo cambió desde la petición, se descarta
             // entero; la edición nueva ya tiene su propio render encolado.
+            // 0.6.3: the shared modification archive is the authority across
+            // processor instances: a render requested before another instance
+            // published a newer edit must not overwrite that archive or audio.
+            const bool sharedArchiveChanged =
+                renderModification != nullptr &&
+                renderModification->getProjectArchiveRevision() !=
+                    renderBaseSharedRevision;
             const bool renderIsCurrent =
-                persistentProject == nullptr ||
-                renderedStateIsCurrent(
-                    persistentProject->computeModelFingerprint(),
-                    renderModelFingerprint);
+                !sharedArchiveChanged &&
+                (persistentProject == nullptr ||
+                 renderedStateIsCurrent(
+                     persistentProject->computeModelFingerprint(),
+                     renderModelFingerprint));
             if (persistentProject != nullptr) {
               if (renderIsCurrent)
                 mergeRenderedState(*persistentProject, *renderedProject);
-            } else {
+            } else if (renderIsCurrent) {
               araRegions[renderRegionKey].project =
                   std::make_unique<Project>(*renderedProject);
+              araRegions[renderRegionKey].modification = renderModification;
             }
             if (renderIsCurrent && renderRegionKey == activeRegionKey)
               publishPersistentProjectSnapshot(*renderedProject);
 
-            if (renderModification != nullptr) {
+            if (renderIsCurrent && renderModification != nullptr) {
               juce::MemoryBlock projectArchive;
               if (serializeAraRegionProject(renderRegionKey, projectArchive))
-                renderModification->setProjectArchive(
-                    projectArchive.getData(), projectArchive.getSize());
+                publishAraRegionArchive(renderModification, renderRegionKey,
+                                        projectArchive.getData(),
+                                        projectArchive.getSize());
             }
 
             if (renderIsCurrent && renderModification != nullptr &&
@@ -384,12 +399,14 @@ void PitchNetAudioProcessor::updateProjectStateFromEditor(
   // region's key stored the whole-timeline waveform as the region's processed
   // audio, so the renderer played the composite's leading silence at the
   // region position (the old realtime-processor safety net masked this).
-  if (canvasShowsActiveAraRegion && activeRegionKey.isNotEmpty()) {
+  if (canvasShowsActiveAraRegion && activeRegionKey.isNotEmpty() &&
+      !activeAraProjectIsStaleForSharedArchive()) {
     if (activeModification != nullptr) {
       juce::MemoryBlock projectArchive;
       if (serializeAraRegionProject(activeRegionKey, projectArchive))
-        activeModification->setProjectArchive(projectArchive.getData(),
-                                              projectArchive.getSize());
+        publishAraRegionArchive(activeModification, activeRegionKey,
+                                projectArchive.getData(),
+                                projectArchive.getSize());
     }
 
     // Resynth-on-edit: republish the active region's freshly synthesised

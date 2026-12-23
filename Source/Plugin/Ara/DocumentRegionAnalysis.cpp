@@ -146,6 +146,9 @@ void PitchNetDocumentController::requestRegionCanvasAnalysis(
     return; // Samples not ready yet; the sample-access handler will retry.
 
   const auto liveKey = pitchnetRegionKey(*region);
+  if (auto *pitchModification =
+          dynamic_cast<PitchNetAudioModification *>(modification))
+    processor->syncAraRegionWithSharedArchive(liveKey, pitchModification);
   ARA_DIAG("canvasRequest key=" + liveKey + " hasProject=" +
            juce::String(processor->hasAraRegionProject(liveKey) ? 1 : 0) +
            " needsHydration=" +
@@ -161,9 +164,10 @@ void PitchNetDocumentController::requestRegionCanvasAnalysis(
         region->getAudioModification<PitchNetAudioModification>();
     if (pitchModification != nullptr) {
       juce::MemoryBlock archive;
-      if (pitchModification->copyProjectArchive(archive)) {
+      std::uint64_t archiveRevision = 0;
+      if (pitchModification->copyProjectArchive(archive, &archiveRevision)) {
         processor->restoreAraRegionProject(liveKey, archive.getData(),
-                                           archive.getSize());
+                                           archive.getSize(), archiveRevision);
         if (!processor->araRegionProjectNeedsSourceHydration(liveKey) &&
             processor->showAraRegionProjectIfActive(liveKey))
           return;

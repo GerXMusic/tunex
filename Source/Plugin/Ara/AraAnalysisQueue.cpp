@@ -217,6 +217,7 @@ void PitchNetAudioProcessor::analyzeAraRegionForCanvas(
         // edits persist across switches.
         auto &regionState = araRegions[regionKey];
         regionState.project = std::make_unique<Project>(*project);
+        regionState.modification = modification;
         auto *regionUndoManager = regionState.ensureUndoManager();
         regionUndoManager->clear();
         const bool completedPendingRegion =
@@ -288,8 +289,9 @@ void PitchNetAudioProcessor::analyzeAraRegionForCanvas(
         if (modification != nullptr) {
           juce::MemoryBlock projectArchive;
           if (serializeAraRegionProject(regionKey, projectArchive))
-            modification->setProjectArchive(projectArchive.getData(),
-                                            projectArchive.getSize());
+            publishAraRegionArchive(modification, regionKey,
+                                    projectArchive.getData(),
+                                    projectArchive.getSize());
         }
 
         // No audio is published on analysis: an unedited region plays its raw

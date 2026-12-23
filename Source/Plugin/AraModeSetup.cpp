@@ -212,7 +212,8 @@ void PitchNetAudioProcessorEditor::setupARAMode() {
               if (render) {
                 juce::MemoryBlock archive;
                 if (editor->audioProcessor.serializeAraRegionProject(key, archive))
-                  mod->setProjectArchive(archive.getData(), archive.getSize());
+                  editor->audioProcessor.publishAraRegionArchive(
+                      mod, key, archive.getData(), archive.getSize());
                 editor->audioProcessor.requestPluginProjectRender(*project, mod);
               }
               editor->regionPreviewCache.clear();
@@ -228,7 +229,8 @@ void PitchNetAudioProcessorEditor::setupARAMode() {
             if (pitchnetRegionKey(*live) == key) {
               juce::MemoryBlock archive;
               if (editor->audioProcessor.serializeAraRegionProject(key, archive))
-                live->getAudioModification<PitchNetAudioModification>()->setProjectArchive(
+                editor->audioProcessor.publishAraRegionArchive(
+                    live->getAudioModification<PitchNetAudioModification>(), key,
                     archive.getData(), archive.getSize());
               return;
             }

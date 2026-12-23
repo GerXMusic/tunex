@@ -93,6 +93,27 @@ The full history of the changes is in the git log of this repository.
 - `tests/TimingVisualTests.cpp`: mide el grosor del blob, la linea F0, la
   cobertura del lapiz y el preview sin render sobre el piano roll real.
 
+### Ediciones ARA compartidas entre items (0.6.3)
+- `PitchNetAudioModification` numera cada cambio real de su archivo de proyecto
+  (revision monotona; escribir los mismos bytes no avanza la revision) y lo
+  entrega junto al archivo. Cada procesador recuerda en `AraRegionState` la
+  modificacion duena de la clave y la ultima revision adoptada.
+- `AraSharedProjectSync.cpp`: `publishAraRegionArchive` publica el archivo en
+  la modificacion y rechaza una escritura de una instancia cuya cache esta en
+  una revision anterior; `syncAraRegionWithSharedArchive` adopta el archivo
+  compartido mas nuevo; `flushActiveAraRegionToSharedArchive` solo vuelca el
+  proyecto vivo de la region activa.
+- Al reabrir o activar una region se sincroniza la cache; al cerrar, una
+  ventana atrasada no republica; el guardado ARA lee el archivo de la
+  modificacion compartida; un render iniciado contra una revision anterior se
+  descarta antes de tocar archivo o audio.
+- `adoptSourceDerivedProjectData` reutiliza `originalWaveform` y el mel ya
+  hidratados del proyecto anterior, de modo que sincronizar no exige reanalizar
+  la fuente.
+- `tests/AraSharedProjectSyncTests.cpp`: revision del archivo, sincronizacion
+  entre dos procesadores con una misma modificacion, rechazo de escritura
+  atrasada y conservacion de la hidratacion.
+
 ### Tiempo sin Rubber Band R3 en el render (0.6.2)
 - PSOLA y Vocoder vuelven a su camino de tiempo anterior a 0.6.0: granos
   sincronizados a la voz y mel retimada. Pitchcore construye su fuente alineada

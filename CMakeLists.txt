@@ -8,7 +8,7 @@ if(CMAKE_HOST_APPLE AND NOT CMAKE_OSX_ARCHITECTURES)
         "macOS target architectures" FORCE)
 endif()
 
-project(PitchNet VERSION 0.6.2) # TuneX version (based on PitchNet 0.7.2)
+project(PitchNet VERSION 0.6.3) # TuneX version (based on PitchNet 0.7.2)
 
 # Fail fast on a 32-bit toolchain. Every ONNX Runtime package selected below is
 # x64/arm64 only, so a 32-bit build cannot link - it dies much later with a wall
@@ -602,6 +602,7 @@ file(GLOB PLUGIN_SOURCES
     "Source/Plugin/Ara/AraProjectCoverage.h"
     "Source/Plugin/Ara/AraRegionLifecycle.cpp"
     "Source/Plugin/Ara/AraRegionProjectStore.cpp"
+    "Source/Plugin/Ara/AraSharedProjectSync.cpp"
     "Source/Plugin/Ara/AraRegionSpan.h"
     "Source/Plugin/Ara/AraPlaybackRegionMix.cpp"
     "Source/Plugin/Ara/AraRenderHelpers.cpp"

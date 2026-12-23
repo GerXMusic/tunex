@@ -1,5 +1,5 @@
 <div align="center">
-  <h1>TuneX 0.6.2</h1>
+  <h1>TuneX 0.6.3</h1>
   <p>Editor monofónico de afinación vocal, estilo VariAudio/Melodyne, como plugin VST3 / ARA 2.<br>
   A monophonic vocal pitch editor with VariAudio/Melodyne-style controls, shipped as a VST3 / ARA 2 plug-in.</p>
 </div>
@@ -11,6 +11,16 @@ formantes, separar sílabas, crear armonías y trabajar con guías MIDI.
 - **Manual de uso:** [MANUAL.md](MANUAL.md).
 - **Descargas:** [github.com/GerXMusic/tunex/releases](https://github.com/GerXMusic/tunex/releases).
 - **Código:** [github.com/GerXMusic/tunex](https://github.com/GerXMusic/tunex).
+
+## Novedades 0.6.3
+
+- **Ediciones ARA compartidas entre items.** Cuando un item con TuneX se corta
+  en dos o dos instancias comparten la misma modificacion ARA, la edicion
+  confirmada en una ventana se adopta al abrir o activar la otra, tambien al
+  cerrar y guardar. Una ventana con un estado anterior ya no puede pisar una
+  edicion mas nueva ni publicar un render atrasado. La reapertura reutiliza el
+  analisis de fuente ya hidratado, sin pedir un analisis nuevo.
+- **Version visible:** Configuracion muestra `TuneX v0.6.3`.
 
 ## Novedades 0.6.2
 

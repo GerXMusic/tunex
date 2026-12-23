@@ -342,7 +342,8 @@ private:
   // (inline it re-entered the ARA document and the restore never finished).
   void notifyMidiGuidesChangedLater();
   void restoreAraRegionProjectOrPend(const juce::String &regionKey,
-                                     const void *data, size_t sizeInBytes);
+                                     const void *data, size_t sizeInBytes,
+                                     std::uint64_t sharedArchiveRevision = 0);
   void flushPendingAraRegionProjects();
   void snapshotRegionState(juce::ARAPlaybackRegion &region);
   PitchNetAudioProcessor *getRegionCanvasProcessor() const;
@@ -403,6 +404,7 @@ private:
   struct PendingAraRegionProject {
     juce::String regionKey;
     juce::MemoryBlock data;
+    std::uint64_t sharedArchiveRevision = 0;
   };
   std::vector<PendingAraRegionProject> pendingRestoredRegionProjects;
   std::shared_ptr<AnalysisState> analysisState =

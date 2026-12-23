@@ -49,24 +49,28 @@ void PitchNetDocumentController::setPersistenceCallbacks(
 }
 
 void PitchNetDocumentController::restoreAraRegionProjectOrPend(
-    const juce::String &regionKey, const void *data, size_t sizeInBytes) {
+    const juce::String &regionKey, const void *data, size_t sizeInBytes,
+    std::uint64_t sharedArchiveRevision) {
   if (regionKey.isEmpty() || data == nullptr || sizeInBytes == 0)
     return;
 
   if (auto *processor = getRegionCanvasProcessor()) {
-    processor->restoreAraRegionProject(regionKey, data, sizeInBytes);
+    processor->restoreAraRegionProject(regionKey, data, sizeInBytes,
+                                        sharedArchiveRevision);
     return;
   }
 
   for (auto &pending : pendingRestoredRegionProjects) {
     if (pending.regionKey == regionKey) {
       pending.data.replaceAll(data, sizeInBytes);
+      pending.sharedArchiveRevision = sharedArchiveRevision;
       return;
     }
   }
 
   juce::MemoryBlock copy(data, sizeInBytes);
-  pendingRestoredRegionProjects.push_back({regionKey, std::move(copy)});
+  pendingRestoredRegionProjects.push_back(
+      {regionKey, std::move(copy), sharedArchiveRevision});
 }
 
 void PitchNetDocumentController::flushPendingAraRegionProjects() {
@@ -75,9 +79,9 @@ void PitchNetDocumentController::flushPendingAraRegionProjects() {
     return;
 
   for (const auto &pending : pendingRestoredRegionProjects) {
-    processor->restoreAraRegionProject(pending.regionKey,
-                                       pending.data.getData(),
-                                       pending.data.getSize());
+    processor->restoreAraRegionProject(
+        pending.regionKey, pending.data.getData(), pending.data.getSize(),
+        pending.sharedArchiveRevision);
   }
 
   pendingRestoredRegionProjects.clear();
@@ -275,12 +279,14 @@ bool PitchNetDocumentController::doRestoreObjectsFromStream(
                  (liveKey.isEmpty() ? juce::String("none") : liveKey) +
                  " jsonBytes=" + juce::String((int)json.getSize()) +
                  " hasAudio=" + juce::String(hasAudio));
-        if (payloadIsUsable && liveKey.isNotEmpty())
-          restoreAraRegionProjectOrPend(liveKey, json.getData(),
-                                        json.getSize());
+        std::uint64_t archiveRevision = 0;
         if (payloadIsUsable && pitchModification != nullptr &&
             json.getSize() > 0)
-          pitchModification->setProjectArchive(json.getData(), json.getSize());
+          archiveRevision =
+              pitchModification->setProjectArchive(json.getData(), json.getSize());
+        if (payloadIsUsable && liveKey.isNotEmpty())
+          restoreAraRegionProjectOrPend(liveKey, json.getData(), json.getSize(),
+                                        archiveRevision);
 
         if (hasAudio != 0) {
           if (payloadIsUsable && pitchModification != nullptr) {
@@ -443,16 +449,16 @@ bool PitchNetDocumentController::doStoreObjectsToStream(
         auto *processor = getRegionCanvasProcessor();
         juce::MemoryBlock json;
 
-        // The processor owns the live Project, so prefer serialising it at the
-        // instant the host asks us to save; the modification's cache can lag an
-        // edit or an asynchronous resynthesis callback. Neither lookup needs a
-        // live playback region, so an inactive track version whose regions the
-        // host has removed still persists its edits here rather than needing a
-        // separate branch.
-        bool hasProject = processor != nullptr && liveKey.isNotEmpty() &&
-                          processor->serializeAraRegionProject(liveKey, json);
-        if (!hasProject && pitchModification != nullptr)
-          hasProject = pitchModification->copyProjectArchive(json);
+        // 0.6.3: the shared modification archive is authoritative for every
+        // processor instance bound to the document. Reading the current
+        // editor's cached Project for a different liveKey could write a stale
+        // copy over an edit published by another instance. The processor
+        // fallback only covers legacy state with no modification archive yet.
+        bool hasProject =
+            pitchModification != nullptr &&
+            pitchModification->copyProjectArchive(json);
+        if (!hasProject && processor != nullptr && liveKey.isNotEmpty())
+          hasProject = processor->serializeAraRegionProject(liveKey, json);
 
         ARA_DIAG("store mod=" + ARA_DIAG_PTR(pitchModification) +
                  " liveKey=" + liveKey +

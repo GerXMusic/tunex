@@ -747,6 +747,33 @@ endforeach()
 
 # D-152 characterization: describes the pre-implementation behaviour. It needs
 # the ARA diagnostics definitions, because the hydration flag is diagnostic-only.
+# 0.6.3: two processor instances share one ARA modification (split item,
+# take FX clones). Needs the real ARA model objects, so it links the plugin
+# sources like D152 rather than only pitchnet_core.
+if(ARA_AVAILABLE)
+    add_executable(AraSharedProjectSyncTests AraSharedProjectSyncTests.cpp)
+    target_link_libraries(AraSharedProjectSyncTests PRIVATE
+        PitchNetPlugin
+        pitchnet_ui
+        pitchnet_core
+        juce::juce_audio_processors
+        juce::juce_audio_plugin_client
+        juce::juce_audio_utils
+        juce::juce_gui_extra
+        juce::juce_recommended_config_flags)
+    target_compile_definitions(AraSharedProjectSyncTests PRIVATE
+        JucePlugin_Enable_ARA=1)
+    target_include_directories(AraSharedProjectSyncTests PRIVATE
+        ${ARA_SDK_PATH})
+    target_sources(AraSharedProjectSyncTests PRIVATE
+        ${ARA_SDK_PATH}/ARA_Library/PlugIn/ARAPlug.cpp
+        ${ARA_SDK_PATH}/ARA_Library/Dispatch/ARAPlugInDispatch.cpp
+        ${ARA_SDK_PATH}/ARA_Library/Utilities/ARAPitchInterpretation.cpp
+        ${ARA_SDK_PATH}/ARA_Library/Utilities/ARAChannelFormat.cpp)
+    target_compile_features(AraSharedProjectSyncTests PRIVATE cxx_std_17)
+    add_test(NAME AraSharedProjectSyncTests COMMAND AraSharedProjectSyncTests)
+endif()
+
 if(ARA_AVAILABLE AND PITCHNET_ARA_DIAGNOSTICS)
     add_executable(D152CharacterizationTests D152CharacterizationTests.cpp)
     target_link_libraries(D152CharacterizationTests PRIVATE
