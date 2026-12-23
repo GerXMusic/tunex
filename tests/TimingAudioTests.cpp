@@ -708,7 +708,7 @@ int main(int argc, char **argv) {
   // 1. Clase C sintetica: los dos motores del producto.
   checkTimingAudio(makeSyntheticProject(), SynthesisEngineType::Psola, "PSOLA",
                    fcpe);
-  // 0.6.0: Pitchcore ya retimea por la etapa comun de Rubber Band R3.
+  // 0.6.2: Pitchcore retimea con PSOLA como alineador de tiempo.
   checkTimingAudio(makeSyntheticProject(), SynthesisEngineType::Pitchcore,
                    "Pitchcore", fcpe, /*expectRetime=*/true);
 

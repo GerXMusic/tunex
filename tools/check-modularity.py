@@ -50,10 +50,9 @@ SIZE_LIMIT = 1000
 # with the dead MCP/segment paths; MainComponent.h leaves the 1.000-line edge.
 RATCHET = {
     "UI/MainComponent.cpp": 2629,
-    # 2026-12-22 (0.6.1): deuda de 0.6.0 por la etapa R3 (3640 lineas); se
-    # registra el valor actual para que la guarda vuelva a verde. Dividir en
-    # TimingRenderStage es una tanda aparte.
-    "Audio/Synthesis/IncrementalSynthesizer.cpp": 3640,
+    # 2026-12-23 (0.6.2): el render de tiempo deja de usar R3; el archivo baja
+    # de 3640 a 3370 lineas al retirar la etapa de estirado por nota.
+    "Audio/Synthesis/IncrementalSynthesizer.cpp": 3370,
     "UI/PianoRollComponent.cpp": 2401,
     "Plugin/PluginEditor.cpp": 1681,
     "Audio/EditorController.cpp": 1409,

@@ -1,5 +1,5 @@
 <div align="center">
-  <h1>TuneX 0.6.1</h1>
+  <h1>TuneX 0.6.2</h1>
   <p>Editor monofónico de afinación vocal, estilo VariAudio/Melodyne, como plugin VST3 / ARA 2.<br>
   A monophonic vocal pitch editor with VariAudio/Melodyne-style controls, shipped as a VST3 / ARA 2 plug-in.</p>
 </div>
@@ -11,6 +11,15 @@ formantes, separar sílabas, crear armonías y trabajar con guías MIDI.
 - **Manual de uso:** [MANUAL.md](MANUAL.md).
 - **Descargas:** [github.com/GerXMusic/tunex/releases](https://github.com/GerXMusic/tunex/releases).
 - **Código:** [github.com/GerXMusic/tunex](https://github.com/GerXMusic/tunex).
+
+## Novedades 0.6.2
+
+- **Tiempo sin Rubber Band R3.** La herramienta Tiempo vuelve al camino de
+  PSOLA en Clasico y Pitchcore y al retime de mel en Vocoder. Elimina el timbre
+  metalico dentro de la nota estirada, los clicks de los bordes exteriores y
+  la cancelacion en fronteras compartidas. Se corrige ademas el hueco de una
+  nota que pisaba el cuerpo expandido de la vecina.
+- **Version visible:** Configuracion muestra `TuneX v0.6.2`.
 
 ## Novedades 0.6.1
 

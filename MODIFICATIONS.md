@@ -93,6 +93,17 @@ The full history of the changes is in the git log of this repository.
 - `tests/TimingVisualTests.cpp`: mide el grosor del blob, la linea F0, la
   cobertura del lapiz y el preview sin render sobre el piano roll real.
 
+### Tiempo sin Rubber Band R3 en el render (0.6.2)
+- PSOLA y Vocoder vuelven a su camino de tiempo anterior a 0.6.0: granos
+  sincronizados a la voz y mel retimada. Pitchcore construye su fuente alineada
+  con PSOLA a pitch 1.0 en lugar de Rubber Band R3.
+- `applyNoteTimingToSourceFrames` y `applyNoteTimingToMel` no dejan que el
+  hueco de una nota pise el cuerpo de otra en una frontera compartida.
+- `tests/TimingRubberBandTests.cpp`: cobertura de fase armonica en el cuerpo,
+  frontera compartida con evento de amplitud y criterios actualizados.
+- Rubber Band R3 y `RubberBandTimeStretch` se conservan compilados con su test,
+  pero ya no intervienen en el render de tiempo.
+
 ### Tiempo con Rubber Band R3 (0.6.0)
 - Vendorizado Rubber Band Library 4.0.0 (`third_party/rubberband`, GPLv2+,
   compatible con AGPLv3) y compilado como `rubberband_r3` estatico.

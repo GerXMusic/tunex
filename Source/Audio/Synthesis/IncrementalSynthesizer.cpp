@@ -4,7 +4,6 @@
 #include "../DSP/MelSpectrogram.h"
 #include "FormantShifter.h"
 #include "OriginalWaveformRestore.h"
-#include "RubberBandTimeStretch.h"
 #include "../../Utils/Core/NoteGainCurve.h"
 #include "../../Utils/Core/NoteFadeEnvelope.h"
 #include "../../Domain/PitchCurveProcessor.h"
@@ -571,6 +570,7 @@ std::vector<float> interpolateMelFrame(
 void retimeMelInterval(const std::vector<std::vector<float>> &sourceMel,
                        int sourceStart, int sourceEnd, int destinationStart,
                        int destinationEnd, int rangeStart, int rangeEnd,
+                       const std::vector<std::uint8_t> &occupied,
                        std::vector<std::vector<float>> &melRange) {
   const int sourceLength = sourceEnd - sourceStart;
   const int destinationLength = destinationEnd - destinationStart;
@@ -599,6 +599,8 @@ void retimeMelInterval(const std::vector<std::vector<float>> &sourceMel,
     const int from = std::max(rangeStart, sourceStart);
     const int to = std::min(rangeEnd, destinationStart);
     for (int frame = from; frame < to; ++frame) {
+      if (occupied[static_cast<size_t>(frame - rangeStart)])
+        continue;
       const int sourceFrame = std::max(0, frame - startDelta);
       if (sourceFrame < static_cast<int>(sourceMel.size()))
         melRange[static_cast<size_t>(frame - rangeStart)] =
@@ -609,12 +611,30 @@ void retimeMelInterval(const std::vector<std::vector<float>> &sourceMel,
     const int from = std::max(rangeStart, destinationEnd);
     const int to = std::min(rangeEnd, sourceEnd);
     for (int frame = from; frame < to; ++frame) {
+      if (occupied[static_cast<size_t>(frame - rangeStart)])
+        continue;
       const int sourceFrame = frame + endDelta;
       if (sourceFrame < static_cast<int>(sourceMel.size()))
         melRange[static_cast<size_t>(frame - rangeStart)] =
             sourceMel[static_cast<size_t>(sourceFrame)];
     }
   }
+}
+
+std::vector<std::uint8_t> timingBodyMask(const Project &project,
+                                         int rangeStart, int rangeEnd) {
+  std::vector<std::uint8_t> occupied(
+      static_cast<size_t>(std::max(0, rangeEnd - rangeStart)), 0);
+  for (const auto &note : project.getNotes()) {
+    if (note.isRest() || note.getEndFrame() <= rangeStart ||
+        note.getStartFrame() >= rangeEnd)
+      continue;
+    const int from = std::max(rangeStart, note.getStartFrame());
+    const int to = std::min(rangeEnd, note.getEndFrame());
+    for (int frame = from; frame < to; ++frame)
+      occupied[static_cast<size_t>(frame - rangeStart)] = 1;
+  }
+  return occupied;
 }
 
 void moveMelInterval(const std::vector<std::vector<float>> &sourceMel,
@@ -635,6 +655,7 @@ void applyNoteTimingToMel(const Project &project, int rangeStart,
                           int rangeEnd,
                           std::vector<std::vector<float>> &melRange) {
   const auto &sourceMel = project.getAudioData().melSpectrogram;
+  const auto occupied = timingBodyMask(project, rangeStart, rangeEnd);
   for (const auto &note : project.getNotes()) {
     if (note.isRest() || !hasTimingEdit(note))
       continue;
@@ -644,7 +665,8 @@ void applyNoteTimingToMel(const Project &project, int rangeStart,
 
     retimeMelInterval(sourceMel, note.getSrcStartFrame(),
                       note.getSrcEndFrame(), note.getStartFrame(),
-                      note.getEndFrame(), rangeStart, rangeEnd, melRange);
+                      note.getEndFrame(), rangeStart, rangeEnd, occupied,
+                      melRange);
   }
 }
 
@@ -661,6 +683,7 @@ void moveSourceFrameInterval(const PreservedTimingSpan &span, int rangeStart,
 void retimeSourceFrameInterval(int sourceStart, int sourceEnd,
                                int destinationStart, int destinationEnd,
                                int rangeStart, int rangeEnd,
+                               const std::vector<std::uint8_t> &occupied,
                                std::vector<double> &sourceFrameMap) {
   const int sourceLength = sourceEnd - sourceStart;
   const int destinationLength = destinationEnd - destinationStart;
@@ -685,16 +708,22 @@ void retimeSourceFrameInterval(int sourceStart, int sourceEnd,
   if (startDelta > 0) {
     const int from = std::max(rangeStart, sourceStart);
     const int to = std::min(rangeEnd, destinationStart);
-    for (int frame = from; frame < to; ++frame)
+    for (int frame = from; frame < to; ++frame) {
+      if (occupied[static_cast<size_t>(frame - rangeStart)])
+        continue;
       sourceFrameMap[static_cast<size_t>(frame - rangeStart)] =
           static_cast<double>(std::max(0, frame - startDelta));
+    }
   }
   if (endDelta > 0) {
     const int from = std::max(rangeStart, destinationEnd);
     const int to = std::min(rangeEnd, sourceEnd);
-    for (int frame = from; frame < to; ++frame)
+    for (int frame = from; frame < to; ++frame) {
+      if (occupied[static_cast<size_t>(frame - rangeStart)])
+        continue;
       sourceFrameMap[static_cast<size_t>(frame - rangeStart)] =
           static_cast<double>(frame + endDelta);
+    }
   }
 }
 
@@ -705,6 +734,7 @@ void retimeSourceFrameInterval(int sourceStart, int sourceEnd,
 void applyNoteTimingToSourceFrames(const Project &project, int rangeStart,
                                    int rangeEnd,
                                    std::vector<double> &sourceFrameMap) {
+  const auto occupied = timingBodyMask(project, rangeStart, rangeEnd);
   for (const auto &note : project.getNotes()) {
     if (note.isRest() || !hasTimingEdit(note))
       continue;
@@ -714,7 +744,7 @@ void applyNoteTimingToSourceFrames(const Project &project, int rangeStart,
 
     retimeSourceFrameInterval(note.getSrcStartFrame(), note.getSrcEndFrame(),
                               note.getStartFrame(), note.getEndFrame(),
-                              rangeStart, rangeEnd, sourceFrameMap);
+                              rangeStart, rangeEnd, occupied, sourceFrameMap);
   }
 }
 
@@ -901,27 +931,16 @@ int findBestCommitSpliceCenter(const float *existing,
 }
 
 // ---------------------------------------------------------------------------
-// 0.6.0: etapa comun de tiempo con Rubber Band R3.
+// 0.6.2: alineacion de tiempo para Pitchcore.
 //
-// Las ediciones de tiempo (arrastrar fronteras, cuantizar, estirar) se
-// resuelven una sola vez sobre la onda original: R3 estira el cuerpo de cada
-// nota con duracion cambiada y el resto del mapa (identidad, huecos y margenes
-// preservados) se copia tal cual. El resultado es una fuente ya alineada en
-// coordenadas de destino; si no hay cambio de tono ni formante se entrega
-// directamente, y si lo hay el motor elegido solo aplica tono/formante sobre
-// esa fuente con un mapa de tiempo identidad. Asi Clasico, Pitchcore y Vocoder
-// comparten el mismo tiempo y dejan de interpretarlo cada uno a su manera.
+// PSOLA y Vocoder vuelven a su camino de tiempo propio (granos sincronizados
+// y mel retimada, respectivamente). Pitchcore necesita una fuente ya alineada
+// porque su nucleo no interpreta el mapa de tiempo: se construye con PSOLA a
+// pitch 1.0, que conserva la fase de los armonicos y evita el empalme de dos
+// salidas independientes en una frontera compartida.
 // ---------------------------------------------------------------------------
 constexpr int kTimingContextFrames = 16;
-constexpr int kTimingStretchContextSamples = 4096;
-
-struct TimingStretchJob
-{
-    int srcStartFrame = 0;
-    int srcEndFrame = 0;
-    int dstStartFrame = 0;
-    int dstEndFrame = 0;
-};
+constexpr int kTimingAlignerContextSamples = 4096;
 
 struct TimingStagePlan
 {
@@ -935,7 +954,6 @@ struct TimingStagePlan
     int sourceSliceStart = 0;
     std::vector<float> sourceSlice;
     std::vector<double> sourceFrameMap; // one entry per aligned frame
-    std::vector<TimingStretchJob> jobs; // one per timing-edited note
     std::vector<std::pair<int, int>> affectedIntervals; // destination frames
     std::vector<float> denseF0;
     std::vector<std::uint8_t> voiced;
@@ -986,41 +1004,20 @@ buildAlignedTimingSource(const TimingStagePlan &plan,
         result.error = "empty aligned timing range";
         return result;
     }
+    if (static_cast<int>(plan.sourceFrameMap.size()) < alignedFrames)
+    {
+        result.error = "incomplete timing frame map";
+        return result;
+    }
 
-    const int alignedStartSample = plan.alignedStartFrame * hop;
-    const int alignedSampleCount = alignedFrames * hop;
-    result.samples.assign(static_cast<size_t>(alignedSampleCount), 0.0f);
     result.f0.assign(static_cast<size_t>(alignedFrames), 0.0f);
     result.voiced.assign(static_cast<size_t>(alignedFrames), 0);
     result.pitchNeutral = !plan.requiresPitchEngine;
-
-    auto sliceSample = [&](int absoluteSample) -> float {
-        const int index = absoluteSample - plan.sourceSliceStart;
-        if (index < 0 || index >= static_cast<int>(plan.sourceSlice.size()))
-            return 0.0f;
-        return plan.sourceSlice[static_cast<size_t>(index)];
-    };
-    auto cancelled = [&]() {
-        return cancelFlag != nullptr && cancelFlag->load();
-    };
-
-    // Base: identity outside timing edits, shifted copies in preserved region
-    // margins and outside-note material in vacated holes. R3 overwrites note
-    // bodies below, but keeping this map first means any frame not owned by a
-    // stretched body still has defined audio.
     for (int localFrame = 0; localFrame < alignedFrames; ++localFrame)
     {
-        if ((localFrame & 63) == 0 && cancelled())
-        {
-            result.cancelled = true;
-            return result;
-        }
-        if (localFrame >= static_cast<int>(plan.sourceFrameMap.size()))
-            continue;
         const double sourceFrame = plan.sourceFrameMap[static_cast<size_t>(localFrame)];
         if (!std::isfinite(sourceFrame))
             continue;
-
         result.f0[static_cast<size_t>(localFrame)] =
             interpolateF0(plan.denseF0, sourceFrame);
         const int voicedIndex = static_cast<int>(std::lround(sourceFrame));
@@ -1028,303 +1025,42 @@ buildAlignedTimingSource(const TimingStagePlan &plan,
             voicedIndex < static_cast<int>(plan.voiced.size()) &&
             plan.voiced[static_cast<size_t>(voicedIndex)])
             result.voiced[static_cast<size_t>(localFrame)] = 1;
-
-        const double sourceSample = sourceFrame * static_cast<double>(hop);
-        const int base = static_cast<int>(std::floor(sourceSample));
-        const double fraction = sourceSample - static_cast<double>(base);
-        float *destination =
-            result.samples.data() + static_cast<size_t>(localFrame * hop);
-        if (std::abs(fraction) < 1.0e-7)
-        {
-            for (int s = 0; s < hop; ++s)
-                destination[s] = sliceSample(base + s);
-        }
-        else
-        {
-            const float amount = static_cast<float>(fraction);
-            for (int s = 0; s < hop; ++s)
-            {
-                const float a = sliceSample(base + s);
-                const float b = sliceSample(base + s + 1);
-                destination[s] = a + (b - a) * amount;
-            }
-        }
     }
 
-    // Stretch each timing-edited note body with R3 (Finer), offline. R3 keeps
-    // pitch at 1.0; any later pitch/formant work belongs to the selected engine.
-    // Each result includes its stretched context, so consecutive stretched
-    // notes can crossfade around a shared boundary instead of cutting hard.
-    struct RenderedJob
-    {
-        TimingStretchJob job;
-        RubberBandTimeStretch::ContextResult stretched;
-        int fullStartSample = 0;
-        int leftMargin = 0;
-        int rightMargin = 0;
-    };
-    std::vector<RenderedJob> rendered;
-    for (const auto &job : plan.jobs)
-    {
-        if (cancelled())
-        {
-            result.cancelled = true;
-            return result;
-        }
-        const int srcStartSample = job.srcStartFrame * hop;
-        const int srcEndSample = job.srcEndFrame * hop;
-        const int dstStartSample = job.dstStartFrame * hop;
-        const int dstEndSample = job.dstEndFrame * hop;
-        if (srcEndSample <= srcStartSample || dstEndSample <= dstStartSample)
-            continue;
-        if (dstEndSample <= alignedStartSample ||
-            dstStartSample >= alignedStartSample + alignedSampleCount)
-            continue;
+    DspSynthesisRequest request;
+    request.source = plan.sourceSlice;
+    request.sourceStartSample = plan.sourceSliceStart;
+    request.sourceFrame.assign(
+        plan.sourceFrameMap.begin(),
+        plan.sourceFrameMap.begin() + static_cast<std::ptrdiff_t>(alignedFrames));
+    request.pitchRatio.assign(static_cast<size_t>(alignedFrames), 1.0f);
+    request.sourceF0 = plan.denseF0;
+    request.sourceVoiced = plan.voiced;
+    request.hopSize = hop;
+    request.numOutputFrames = alignedFrames;
+    request.sampleRate = plan.sampleRate;
 
-        auto stretched = RubberBandTimeStretch::stretchWithContextFull(
-            plan.sourceSlice.data(), static_cast<int>(plan.sourceSlice.size()),
-            plan.sourceSliceStart, srcStartSample, srcEndSample,
-            dstEndSample - dstStartSample, kTimingStretchContextSamples,
-            plan.sampleRate, cancelFlag);
-        if (stretched.cancelled)
-        {
-            result.cancelled = true;
-            return result;
-        }
-        if (!stretched.ok)
-        {
-            result.error = stretched.error.empty()
-                               ? "Rubber Band R3 stretch failed"
-                               : stretched.error;
-            return result;
-        }
-
-        RenderedJob entry;
-        entry.fullStartSample = dstStartSample - stretched.bodyOffset;
-        entry.leftMargin = stretched.bodyOffset;
-        entry.rightMargin = static_cast<int>(stretched.samples.size()) -
-                            stretched.bodyOffset - stretched.bodyLength;
-        entry.job = job;
-        entry.stretched = std::move(stretched);
-        rendered.push_back(std::move(entry));
-    }
-
-    if (cancelled())
+    std::shared_ptr<std::atomic<bool>> sharedCancel;
+    if (cancelFlag != nullptr)
+        sharedCancel = std::shared_ptr<std::atomic<bool>>(
+            const_cast<std::atomic<bool> *>(cancelFlag),
+            [](std::atomic<bool> *) {});
+    std::vector<float> rendered = PsolaSynthesizer::render(request, sharedCancel);
+    if (cancelFlag != nullptr && cancelFlag->load())
     {
         result.cancelled = true;
         return result;
     }
-
-    constexpr int kSeamCrossfadeHalfSamples = 256;
-    struct Seam
+    const size_t expectedSamples =
+        static_cast<size_t>(alignedFrames) * static_cast<size_t>(hop);
+    if (rendered.size() != expectedSamples)
     {
-        int left = 0;
-        int right = 0;
-        int boundarySample = 0;
-        int half = 0;
-    };
-    std::vector<Seam> seams;
-    if (rendered.size() > 1)
-    {
-        std::vector<int> order(rendered.size());
-        for (int i = 0; i < static_cast<int>(order.size()); ++i)
-            order[static_cast<size_t>(i)] = i;
-        std::sort(order.begin(), order.end(), [&](int a, int b) {
-            return rendered[static_cast<size_t>(a)].job.dstStartFrame <
-                   rendered[static_cast<size_t>(b)].job.dstStartFrame;
-        });
-        for (size_t k = 1; k < order.size(); ++k)
-        {
-            const int leftIndex = order[k - 1];
-            const int rightIndex = order[k];
-            const auto &left = rendered[static_cast<size_t>(leftIndex)];
-            const auto &right = rendered[static_cast<size_t>(rightIndex)];
-            if (left.job.dstEndFrame != right.job.dstStartFrame)
-                continue;
-            const int leftBody = left.stretched.bodyLength;
-            const int rightBody = right.stretched.bodyLength;
-            const int half = std::min(
-                {kSeamCrossfadeHalfSamples, leftBody / 2, rightBody / 2,
-                 left.rightMargin, right.leftMargin});
-            if (half <= 0)
-                continue;
-            seams.push_back({leftIndex, rightIndex,
-                             left.job.dstEndFrame * hop, half});
-        }
-    }
-
-    std::vector<int> leftSeamHalf(rendered.size(), 0);
-    std::vector<int> leftSeamBoundary(rendered.size(), 0);
-    std::vector<int> rightSeamHalf(rendered.size(), 0);
-    std::vector<int> rightSeamBoundary(rendered.size(), 0);
-    for (const auto &seam : seams)
-    {
-        rightSeamHalf[static_cast<size_t>(seam.left)] = seam.half;
-        rightSeamBoundary[static_cast<size_t>(seam.left)] = seam.boundarySample;
-        leftSeamHalf[static_cast<size_t>(seam.right)] = seam.half;
-        leftSeamBoundary[static_cast<size_t>(seam.right)] = seam.boundarySample;
-    }
-
-    // Bordes exteriores de una nota (sin vecina en costura): cruce corto con
-    // la base usando el contexto de R3. Evita el salto seco cuando el cuerpo
-    // estirado/desplazado corta contra audio distinto o silencio.
-    constexpr int kEdgeCrossfadeHalfSamples = 128;
-    std::vector<int> leftEdgeHalf(rendered.size(), 0);
-    std::vector<int> rightEdgeHalf(rendered.size(), 0);
-    for (int i = 0; i < static_cast<int>(rendered.size()); ++i)
-    {
-        const auto &entry = rendered[static_cast<size_t>(i)];
-        const int bodyLength = entry.stretched.bodyLength;
-        if (bodyLength <= 0)
-            continue;
-        if (leftSeamHalf[static_cast<size_t>(i)] == 0)
-            leftEdgeHalf[static_cast<size_t>(i)] = std::min(
-                {kEdgeCrossfadeHalfSamples, bodyLength / 2, entry.leftMargin});
-        if (rightSeamHalf[static_cast<size_t>(i)] == 0)
-            rightEdgeHalf[static_cast<size_t>(i)] = std::min(
-                {kEdgeCrossfadeHalfSamples, bodyLength / 2, entry.rightMargin});
-    }
-
-    auto smooth = [](float t) {
-        t = std::clamp(t, 0.0f, 1.0f);
-        return t * t * (3.0f - 2.0f * t);
-    };
-    auto jobWeight = [&](int jobIndex, int absoluteSample) -> float {
-        const auto &entry = rendered[static_cast<size_t>(jobIndex)];
-        const int fullStart = entry.fullStartSample;
-        const int fullEnd =
-            fullStart + static_cast<int>(entry.stretched.samples.size());
-        if (absoluteSample < fullStart || absoluteSample >= fullEnd)
-            return 0.0f;
-        const int bodyStart = entry.job.dstStartFrame * hop;
-        const int bodyEnd = entry.job.dstEndFrame * hop;
-
-        // Fuera del cuerpo manda la base (identidad, huecos, margenes
-        // preservados): el contexto de R3 solo se usa dentro de la ventana de
-        // cruce de una costura compartida, para no alterar audio ajeno.
-        const int leftHalf = leftSeamHalf[static_cast<size_t>(jobIndex)];
-        if (leftHalf > 0)
-        {
-            const int boundary =
-                leftSeamBoundary[static_cast<size_t>(jobIndex)];
-            if (absoluteSample >= boundary - leftHalf &&
-                absoluteSample < boundary + leftHalf)
-            {
-                const float t =
-                    (static_cast<float>(absoluteSample - (boundary - leftHalf)) +
-                     0.5f) /
-                    static_cast<float>(2 * leftHalf);
-                return smooth(t);
-            }
-        }
-        const int rightHalf = rightSeamHalf[static_cast<size_t>(jobIndex)];
-        if (rightHalf > 0)
-        {
-            const int boundary =
-                rightSeamBoundary[static_cast<size_t>(jobIndex)];
-            if (absoluteSample >= boundary - rightHalf &&
-                absoluteSample < boundary + rightHalf)
-            {
-                const float t =
-                    (static_cast<float>(absoluteSample - (boundary - rightHalf)) +
-                     0.5f) /
-                    static_cast<float>(2 * rightHalf);
-                return 1.0f - smooth(t);
-            }
-        }
-        const int leftEdge = leftEdgeHalf[static_cast<size_t>(jobIndex)];
-        if (leftEdge > 0)
-        {
-            if (absoluteSample >= bodyStart - leftEdge &&
-                absoluteSample < bodyStart + leftEdge)
-            {
-                const float t =
-                    (static_cast<float>(absoluteSample -
-                                        (bodyStart - leftEdge)) +
-                     0.5f) /
-                    static_cast<float>(2 * leftEdge);
-                return smooth(t);
-            }
-        }
-        const int rightEdge = rightEdgeHalf[static_cast<size_t>(jobIndex)];
-        if (rightEdge > 0)
-        {
-            if (absoluteSample >= bodyEnd - rightEdge &&
-                absoluteSample < bodyEnd + rightEdge)
-            {
-                const float t =
-                    (static_cast<float>(absoluteSample -
-                                        (bodyEnd - rightEdge)) +
-                     0.5f) /
-                    static_cast<float>(2 * rightEdge);
-                return 1.0f - smooth(t);
-            }
-        }
-        return (absoluteSample >= bodyStart && absoluteSample < bodyEnd) ? 1.0f
-                                                                        : 0.0f;
-    };
-
-    if (!rendered.empty())
-    {
-        std::vector<float> accumulated(static_cast<size_t>(alignedSampleCount),
-                                       0.0f);
-        std::vector<float> weightSum(static_cast<size_t>(alignedSampleCount),
-                                     0.0f);
-        const int alignedEndSample = alignedStartSample + alignedSampleCount;
-        for (int jobIndex = 0; jobIndex < static_cast<int>(rendered.size());
-             ++jobIndex)
-        {
-            if (cancelled())
-            {
-                result.cancelled = true;
-                return result;
-            }
-            const auto &entry = rendered[static_cast<size_t>(jobIndex)];
-            const int fullStart = entry.fullStartSample;
-            const int fullEnd =
-                fullStart + static_cast<int>(entry.stretched.samples.size());
-            const int from = std::max(fullStart, alignedStartSample);
-            const int to = std::min(fullEnd, alignedEndSample);
-            for (int absoluteSample = from; absoluteSample < to;
-                 ++absoluteSample)
-            {
-                const float weight = jobWeight(jobIndex, absoluteSample);
-                if (weight <= 0.0f)
-                    continue;
-                const size_t local =
-                    static_cast<size_t>(absoluteSample - alignedStartSample);
-                accumulated[local] +=
-                    entry.stretched.samples[static_cast<size_t>(
-                        absoluteSample - fullStart)] *
-                    weight;
-                weightSum[local] += weight;
-            }
-        }
-        for (int local = 0; local < alignedSampleCount; ++local)
-        {
-            const float sum = weightSum[static_cast<size_t>(local)];
-            if (sum <= 0.0f)
-                continue;
-            const float base = result.samples[static_cast<size_t>(local)];
-            const float stretched = accumulated[static_cast<size_t>(local)];
-            if (sum >= 1.0f)
-                result.samples[static_cast<size_t>(local)] = stretched / sum;
-            else
-                result.samples[static_cast<size_t>(local)] =
-                    base * (1.0f - sum) + stretched;
-        }
-    }
-
-    if (cancelled())
-    {
-        result.cancelled = true;
+        result.error = "PSOLA timing aligner returned " +
+                       std::to_string(rendered.size()) + " samples, expected " +
+                       std::to_string(expectedSamples);
         return result;
     }
-
-    // Pure timing: no note or global control asks for a pitch or formant
-    // change, so the aligned source is the final audio. The engine would only
-    // add a round trip (the target curve may differ slightly from the source
-    // curve on note transitions even with no pitch edit).
+    result.samples = std::move(rendered);
     result.ok = true;
     return result;
 }
@@ -2400,17 +2136,17 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
   const int formantSampleRate = audioData.sampleRate;
   const bool hasGlobalFormant = std::abs(project->getFormantShift()) > 0.001f;
 
-  // 0.6.0: si el pase toca una nota con edicion de tiempo, la fuente alineada
-  // se construye en segundo plano con Rubber Band R3. Los pasos clasicos de
-  // mel/curvas de abajo se conservan intactos para los pases sin tiempo.
+  // 0.6.2: PSOLA y Vocoder usan su camino de tiempo historico. Solo Pitchcore
+  // necesita la etapa de fuente alineada, construida ahora con PSOLA.
   bool hasTimingStage = false;
   TimingStagePlan timingPlan;
+  const bool needsAlignedTiming = std::any_of(
+      enginePlan.begin(), enginePlan.end(),
+      [](const engineBlocks::Block &block) {
+        return block.engine == SynthesisEngineType::Pitchcore;
+      });
+  if (needsAlignedTiming)
   {
-    const auto &timingSourceBuffer =
-        audioData.originalWaveform.getNumSamples() > 0
-            ? audioData.originalWaveform
-            : audioData.waveform;
-    const int totalSourceSamples = timingSourceBuffer.getNumSamples();
     for (const auto &note : project->getNotes())
     {
       if (note.isRest() || !hasTimingEdit(note))
@@ -2419,8 +2155,6 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
       const int srcEnd = note.getSrcEndFrame();
       const int dstStart = note.getStartFrame();
       const int dstEnd = note.getEndFrame();
-      if (srcEnd > srcStart && dstEnd > dstStart)
-        timingPlan.jobs.push_back({srcStart, srcEnd, dstStart, dstEnd});
       timingPlan.affectedIntervals.emplace_back(
           std::min(srcStart, dstStart), std::max(srcEnd, dstEnd));
       for (const auto &span : getPreservedTimingSpans(*project, note))
@@ -2429,7 +2163,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
             std::max(span.sourceEnd, span.destinationEnd));
     }
   }
-  if (!timingPlan.jobs.empty())
+  if (!timingPlan.affectedIntervals.empty())
   {
     timingPlan.affectedIntervals =
         mergeTimingIntervals(std::move(timingPlan.affectedIntervals));
@@ -2526,13 +2260,9 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
       if (!std::isfinite(sourceFrame))
         continue;
       const long long sample = std::llround(sourceFrame * hopSize);
-      includeSampleRange(sample - hopSize, sample + 2LL * hopSize + 2);
+      includeSampleRange(sample - kTimingAlignerContextSamples,
+                         sample + kTimingAlignerContextSamples + 2LL * hopSize);
     }
-    for (const auto &job : timingPlan.jobs)
-      includeSampleRange(1LL * job.srcStartFrame * hopSize -
-                             kTimingStretchContextSamples,
-                         1LL * job.srcEndFrame * hopSize +
-                             kTimingStretchContextSamples);
     if (totalSourceSamples > 0 && minSample < maxSample &&
         timingSourceBuffer.getNumChannels() > 0)
     {
@@ -3440,7 +3170,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
 
   // 0.6.0: despacho comun. El unico cambio respecto de 0.5.20 es que el
   // callback onRendered vive en un shared_ptr y que este bloque es un lambda:
-  // asi lo pueden invocar tanto el camino clasico como el hilo de R3.
+  // asi lo pueden invocar tanto el camino clasico como el hilo de alineado.
   auto launchEngine =
       [this, onRendered, capturedCancelFlag, currentJobId, startFrame,
        endFrame, hopSize, enginePlan, adjustedF0Range,
@@ -3577,9 +3307,9 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
   chain->start();
   };
 
-  // 0.6.0: camino con ediciones de tiempo. R3 corre en un hilo de trabajo;
-  // al terminar entrega la fuente alineada directamente si el pase es solo de
-  // tiempo, o se la pasa al motor elegido para que aplique tono/formante.
+  // 0.6.2: Pitchcore con tiempo. El alineador PSOLA corre en un hilo y entrega
+  // la fuente alineada directa si el pase es solo de tiempo, o a Pitchcore
+  // para que aplique tono/formante.
   if (hasTimingStage) {
     auto plan = std::make_shared<TimingStagePlan>(std::move(timingPlan));
     auto launch = std::make_shared<decltype(launchEngine)>(
@@ -3595,7 +3325,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
       if (capturedCancelFlag->load() || aligned.cancelled || !aligned.ok)
       {
         if (!aligned.error.empty())
-          LOG("timing stretch (R3): " + juce::String(aligned.error));
+          LOG("timing align (PSOLA): " + juce::String(aligned.error));
         (*onRendered)({});
         return;
       }

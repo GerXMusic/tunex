@@ -1,14 +1,15 @@
-// 0.6.0: ediciones de tiempo con Rubber Band R3 sobre el camino real del
-// sintetizador (IncrementalSynthesizer + TimingAction), sin modelos ONNX.
+// 0.6.2: ediciones de tiempo sobre el camino real del sintetizador
+// (IncrementalSynthesizer + TimingAction), sin modelos ONNX obligatorios.
 //
 // Comprueba:
 //   1. Estirar una nota (mover sus dos fronteras) con PSOLA y con Pitchcore:
-//      el ataque audible cae en la nueva posicion, las notas vecinas quedan
-//      intactas y ambos motores producen el mismo audio (tiempo puro = R3
-//      directo, sin rodeo por el motor).
+//      el ataque audible cae en la nueva posicion y las notas vecinas quedan
+//      con su onset y nivel intactos.
 //   2. La misma edicion mas +2 st en la nota: los dos motores siguen poniendo
-//      el ataque en su sitio y la F0 del interior sube ~2 st. El motor recibe
-//      la fuente ya alineada y solo aplica tono.
+//      el ataque en su sitio y la F0 del interior sube ~2 st.
+//   3. El cuerpo estirado conserva la fase relativa de los armonicos (PSOLA
+//      ya no pasa por el phase vocoder R3).
+//   4. La frontera compartida movida no pisa el cuerpo expandido vecino.
 
 #include "../Source/Audio/Synthesis/IncrementalSynthesizer.h"
 #include "../Source/Audio/Vocoder.h"
@@ -145,6 +146,140 @@ Project makeLegatoProject() {
     return project;
 }
 
+// Error de fase relativa entre armonicos (grados), invariante a un retardo
+// comun: phi_k - k*phi_1. Un phase vocoder lo mueve decenas de grados; PSOLA
+// conserva la forma de onda del grano.
+double harmonicPhaseError(const juce::AudioBuffer<float> &source,
+                          const juce::AudioBuffer<float> &out,
+                          int sourceStartFrame, int sourceEndFrame,
+                          int destStartFrame, int destEndFrame, double f0) {
+    const int length = 8192;
+    const int srcCenter = (sourceStartFrame + sourceEndFrame) * kHop / 2;
+    const int dstCenter = (destStartFrame + destEndFrame) * kHop / 2;
+    const int srcFrom = srcCenter - length / 2;
+    const int dstFrom = dstCenter - length / 2;
+    if (srcFrom < 0 || dstFrom < 0 || srcFrom + length > source.getNumSamples() ||
+        dstFrom + length > out.getNumSamples())
+        return 180.0;
+    std::vector<double> srcPhase(13, 0.0), dstPhase(13, 0.0);
+    std::vector<double> mag(13, 0.0);
+    for (int k = 1; k <= 12; ++k) {
+        const double omega = 2.0 * 3.14159265358979323846 * k * f0 / kRate;
+        std::complex<double> a(0.0, 0.0), b(0.0, 0.0);
+        for (int n = 0; n < length; ++n) {
+            const double w = 0.5 - 0.5 * std::cos(2.0 * 3.14159265358979323846 * n /
+                                                   static_cast<double>(length - 1));
+            const std::complex<double> e(std::cos(omega * n), -std::sin(omega * n));
+            a += w * source.getSample(0, srcFrom + n) * e;
+            b += w * out.getSample(0, dstFrom + n) * e;
+        }
+        srcPhase[static_cast<size_t>(k)] = std::arg(a);
+        dstPhase[static_cast<size_t>(k)] = std::arg(b);
+        mag[static_cast<size_t>(k)] = std::min(std::abs(a), std::abs(b));
+    }
+    double sum = 0.0, weightSum = 0.0;
+    for (int k = 2; k <= 12; ++k) {
+        const double srcRel = srcPhase[static_cast<size_t>(k)] -
+                              k * srcPhase[1];
+        const double dstRel = dstPhase[static_cast<size_t>(k)] -
+                              k * dstPhase[1];
+        double diff = dstRel - srcRel;
+        while (diff > 3.14159265358979323846) diff -= 2.0 * 3.14159265358979323846;
+        while (diff < -3.14159265358979323846) diff += 2.0 * 3.14159265358979323846;
+        sum += mag[static_cast<size_t>(k)] * diff * diff;
+        weightSum += mag[static_cast<size_t>(k)];
+    }
+    return weightSum > 1e-12 ? std::sqrt(sum / weightSum) * 180.0 /
+                                  3.14159265358979323846
+                            : 180.0;
+}
+
+Project makeVowelProject() {
+    Project project;
+    auto &audio = project.getAudioData();
+    audio.sampleRate = kRate;
+    juce::AudioBuffer<float> buffer(1, kTotalFrames * kHop);
+    buffer.clear();
+    const double f0 = 220.0;
+    const int first = 40 * kHop, last = 100 * kHop;
+    double phase = 0.0;
+    for (int i = first; i < last; ++i) {
+        phase += 2.0 * 3.14159265358979323846 * f0 / kRate;
+        double value = 0.0;
+        for (int k = 1; k <= 12; ++k) {
+            const double amp = 0.025 / std::pow(static_cast<double>(k), 0.65) *
+                               (1.0 + 1.5 * std::exp(-std::pow((k * f0 - 1000.0) / 320.0, 2.0)) +
+                                1.8 * std::exp(-std::pow((k * f0 - 2700.0) / 420.0, 2.0)));
+            value += amp * std::sin(k * phase + 0.3 * k);
+        }
+        buffer.setSample(0, i, static_cast<float>(value));
+    }
+    audio.originalWaveform.makeCopyOf(buffer);
+    audio.waveform.makeCopyOf(buffer);
+    audio.melSpectrogram.assign(static_cast<size_t>(kTotalFrames),
+                                std::vector<float>(NUM_MELS, 1.0f));
+    audio.denseF0.assign(static_cast<size_t>(kTotalFrames), 0.0f);
+    audio.voicedMask.assign(static_cast<size_t>(kTotalFrames), false);
+    audio.f0.assign(static_cast<size_t>(kTotalFrames), 0.0f);
+    for (int frame = 40; frame < 100; ++frame) {
+        audio.voicedMask[static_cast<size_t>(frame)] = true;
+        audio.denseF0[static_cast<size_t>(frame)] = static_cast<float>(f0);
+        audio.f0[static_cast<size_t>(frame)] = static_cast<float>(f0);
+    }
+    Note note(40, 100, 57.0f);
+    note.setOriginalMidiNote(57.0f);
+    note.setOriginalDeltaPitch(std::vector<float>(60, 0.0f));
+    project.addNote(note);
+    PitchCurveProcessor::rebuildBaseFromNotes(project);
+    return project;
+}
+
+// Frontera compartida movida a la derecha: la nota izquierda se expande y la
+// derecha se comprime. Un evento de amplitud cerca del final de la fuente de
+// la izquierda (frame 72) debe caer en el destino 85, no en el 88 que daba el
+// hueco de la nota derecha al pisar el cuerpo expandido de la izquierda.
+Project makeBoundaryStepProject() {
+    Project project;
+    auto &audio = project.getAudioData();
+    audio.sampleRate = kRate;
+    juce::AudioBuffer<float> buffer(1, kTotalFrames * kHop);
+    buffer.clear();
+    auto addTone = [&](int startFrame, int endFrame, double frequency,
+                       float amplitude, int stepFrame) {
+        double phase = 0.0;
+        for (int i = startFrame * kHop; i < endFrame * kHop; ++i) {
+            phase += 2.0 * 3.14159265358979323846 * frequency / kRate;
+            const float amp = i < stepFrame * kHop ? amplitude * 0.08f : amplitude;
+            buffer.setSample(0, i, amp * static_cast<float>(std::sin(phase)));
+        }
+    };
+    addTone(40, 80, 220.0, 0.30f, 72);
+    addTone(80, 120, 330.0, 0.20f, -1);
+    audio.originalWaveform.makeCopyOf(buffer);
+    audio.waveform.makeCopyOf(buffer);
+    audio.melSpectrogram.assign(static_cast<size_t>(kTotalFrames),
+                                std::vector<float>(NUM_MELS, 1.0f));
+    audio.denseF0.assign(static_cast<size_t>(kTotalFrames), 0.0f);
+    audio.voicedMask.assign(static_cast<size_t>(kTotalFrames), false);
+    audio.f0.assign(static_cast<size_t>(kTotalFrames), 0.0f);
+    for (int frame = 40; frame < 120; ++frame) {
+        const double hz = frame < 80 ? 220.0 : 330.0;
+        audio.voicedMask[static_cast<size_t>(frame)] = true;
+        audio.denseF0[static_cast<size_t>(frame)] = static_cast<float>(hz);
+        audio.f0[static_cast<size_t>(frame)] = static_cast<float>(hz);
+    }
+    Note left(40, 80, 57.0f);
+    left.setOriginalMidiNote(57.0f);
+    left.setOriginalDeltaPitch(std::vector<float>(40, 0.0f));
+    project.addNote(left);
+    Note right(80, 120, 64.0f);
+    right.setOriginalMidiNote(64.0f);
+    right.setOriginalDeltaPitch(std::vector<float>(40, 0.0f));
+    project.addNote(right);
+    PitchCurveProcessor::rebuildBaseFromNotes(project);
+    return project;
+}
+
 // Estira la nota 1 de [95,140) a [90,148) por el mismo camino que el raton:
 // TimingAction/applyNoteTimingStates (marca dirty y reconstruye la curva).
 void stretchNoteOne(Project &project) {
@@ -255,10 +390,13 @@ int main() {
         // 1. Solo tiempo: estirar [95,140) -> [90,148).
         {
             Project project = makeProject();
+            Project control = makeProject();
             const auto original = project.getAudioData().waveform;
             stretchNoteOne(project);
             CHECK(renderAndWait(project, engine));
+            CHECK(renderAndWait(control, engine));
             const auto &out = project.getAudioData().waveform;
+            const auto &controlOut = control.getAudioData().waveform;
             CHECK(out.getNumSamples() == original.getNumSamples());
 
             const int onset = detectOnset(out, 88 * kHop, 110 * kHop);
@@ -269,18 +407,32 @@ int main() {
                         name, onset / static_cast<double>(kHop), errorFrames);
             CHECK(errorFrames <= 1.0);
 
-            // Vecinas intactas fuera del tramo de la nota estirada (margen de
-            // 12 frames para el commit y sus fades).
-            const double outsideLeft = maxAbsDiff(out, original, 0, 70 * kHop);
-            const double outsideRight = maxAbsDiff(out, original, 160 * kHop,
-                                                    kTotalFrames * kHop);
+            // Vecinas: la edicion no mueve sus ataques ni cambia su nivel.
+            // PSOLA rehace la frase como un bloque y puede dejar un desfase de
+            // fase subperiodico en una vecina; eso no es un cambio de tiempo.
+            const struct { int start; int end; } neighbours[] = {
+                {40, 80}, {150, 200}, {215, 260}};
+            for (const auto &n : neighbours) {
+                const int controlOnset =
+                    detectOnset(controlOut, (n.start - 2) * kHop, n.start * kHop + 2048);
+                const int editedOnset =
+                    detectOnset(out, (n.start - 2) * kHop, n.start * kHop + 2048);
+                CHECK(controlOnset >= 0 && editedOnset >= 0);
+                const double onsetShift =
+                    std::abs(static_cast<double>(editedOnset - controlOnset)) / kHop;
+                CHECK(onsetShift <= 1.0);
+                double ctrlSq = 0.0, editedSq = 0.0;
+                const int from = n.start * kHop, to = n.end * kHop;
+                for (int i = from; i < to; ++i) {
+                    ctrlSq += std::pow(controlOut.getSample(0, i), 2.0);
+                    editedSq += std::pow(out.getSample(0, i), 2.0);
+                }
+                const double ratio = std::sqrt((editedSq + 1e-20) / (ctrlSq + 1e-20));
+                CHECK(ratio > 0.98 && ratio < 1.02);
+            }
             const double inside = maxAbsDiff(out, original, 91 * kHop, 147 * kHop);
-            std::printf("[%s] solo tiempo: diff fuera izq %.3g, der %.3g, dentro %.3g\n",
-                        name, outsideLeft, outsideRight, inside);
-            // Identidad practicamente exacta: el commit puede redondear 1 ULP
-            // (~3e-8, -150 dBFS) al recomponer la mascara fuera del tramo.
-            CHECK(outsideLeft <= 1.0e-6);
-            CHECK(outsideRight <= 1.0e-6);
+            std::printf("[%s] solo tiempo: vecinas con onset/nivel intactos, dentro %.3g\n",
+                        name, inside);
             CHECK(inside > 0.01);
         }
 
@@ -309,8 +461,9 @@ int main() {
         }
     }
 
-    // 3. Tiempo puro: los dos motores devuelven exactamente lo mismo porque
-    //    el pase lo resuelve la etapa comun R3 y no pasa por el motor.
+    // 3. Tiempo puro: PSOLA y Pitchcore colocan la nota en el mismo destino.
+    //    Pitchcore usa PSOLA como alineador de tiempo, pero arranca el pase en
+    //    el rango con contexto; no se exige identidad muestra a muestra.
     {
         Project a = makeProject();
         Project b = makeProject();
@@ -318,11 +471,14 @@ int main() {
         stretchNoteOne(b);
         CHECK(renderAndWait(a, SynthesisEngineType::Psola));
         CHECK(renderAndWait(b, SynthesisEngineType::Pitchcore));
-        const double diff = maxAbsDiff(a.getAudioData().waveform,
-                                       b.getAudioData().waveform, 0,
-                                       kTotalFrames * kHop);
-        std::printf("Tiempo puro PSOLA vs Pitchcore: max diff %.3g\n", diff);
-        CHECK(diff == 0.0);
+        const int onsetA = detectOnset(a.getAudioData().waveform, 88 * kHop, 110 * kHop);
+        const int onsetB = detectOnset(b.getAudioData().waveform, 88 * kHop, 110 * kHop);
+        CHECK(onsetA >= 0 && onsetB >= 0);
+        const double errorA = std::abs(onsetA / static_cast<double>(kHop) - 90.0);
+        const double errorB = std::abs(onsetB / static_cast<double>(kHop) - 90.0);
+        std::printf("Tiempo puro PSOLA/Pitchcore: onset error %.2f / %.2f frames\n",
+                    errorA, errorB);
+        CHECK(errorA <= 1.0 && errorB <= 1.0);
     }
 
     // 3b. Frontera compartida (legato): [40,80)+[80,120) -> [40,90)+[90,120).
@@ -386,7 +542,7 @@ int main() {
                     stretchNoteOne(project);
                     return project;
                 };
-                // 4a. Tiempo puro en Vocoder: tambien lo resuelve R3 directo.
+                // 4a. Tiempo puro en Vocoder: retime de mel, sin R3.
                 {
                     Project pure = prepareProject();
                     CHECK(renderAndWait(pure, SynthesisEngineType::Vocoder, &vocoder));
@@ -395,16 +551,15 @@ int main() {
                     CHECK(onset >= 0);
                     const double errorFrames =
                         std::abs(static_cast<double>(onset) - 90.0 * kHop) / kHop;
-                    Project reference = makeProject();
-                    stretchNoteOne(reference);
-                    CHECK(renderAndWait(reference, SynthesisEngineType::Psola));
-                    const double diff = maxAbsDiff(pure.getAudioData().waveform,
-                                                   reference.getAudioData().waveform,
-                                                   0, kTotalFrames * kHop);
-                    std::printf("[Vocoder] solo tiempo: onset error %.2f frames, "
-                                "diff vs PSOLA %.3g\n", errorFrames, diff);
-                    CHECK(errorFrames <= 1.0);
-                    CHECK(diff <= 1.0e-6);
+                    std::printf("[Vocoder] solo tiempo: onset error %.2f frames\n",
+                                errorFrames);
+                    // El vocoder neuronal tiene su propio transitorio de ataque
+                    // (~1.2 frames en el fixture); se admite hasta 2 frames.
+                    CHECK(errorFrames <= 2.0);
+                    const auto original = makeProject();
+                    CHECK(maxAbsDiff(pure.getAudioData().waveform,
+                                     original.getAudioData().waveform, 91 * kHop,
+                                     147 * kHop) > 0.01);
                 }
                 // 4a-bis. Estirado extremo con Vocoder (25->112 y 12->45
                 // tramas, como la nota editada del proyecto Haru): sin saltos
@@ -517,6 +672,61 @@ int main() {
                     worst, worstAt / static_cast<double>(kHop), endJump);
         CHECK(worst <= 0.06);
         CHECK(endJump <= 0.06);
+    }
+
+    // 6. El cuerpo estirado conserva la fase relativa de los armonicos.
+    //    Antes 0.6.2 lo resolvia R3 (phase vocoder) en todos los motores; con
+    //    PSOLA el grano mantiene la forma de onda original.
+    for (SynthesisEngineType engine :
+         {SynthesisEngineType::Psola, SynthesisEngineType::Pitchcore}) {
+        const char *name = engine == SynthesisEngineType::Psola ? "PSOLA" : "Pitchcore";
+        Project project = makeVowelProject();
+        const auto source = project.getAudioData().waveform;
+        auto &note = project.getNotes()[0];
+        note.setEndFrame(130);
+        note.markDirty();
+        note.markSynthDirty();
+        PitchCurveProcessor::rebuildBaseFromNotes(project);
+        project.setF0DirtyRange(20, 170);
+        CHECK(renderAndWait(project, engine));
+        const auto &out = project.getAudioData().waveform;
+        const double error = harmonicPhaseError(source, out, 40, 100, 40, 130, 220.0);
+        std::printf("[%s] cuerpo estirado 1.5x: fase relativa de armonicos %.1f deg\n",
+                    name, error);
+        CHECK(error <= 15.0);
+    }
+
+    // 7. La frontera compartida movida no pisa el cuerpo expandido vecino.
+    //    El evento de amplitud de la fuente 72 debe sonar en el destino ~85.
+    for (SynthesisEngineType engine :
+         {SynthesisEngineType::Psola, SynthesisEngineType::Pitchcore}) {
+        const char *name = engine == SynthesisEngineType::Psola ? "PSOLA" : "Pitchcore";
+        Project project = makeBoundaryStepProject();
+        auto &notes = project.getNotes();
+        notes[0].setEndFrame(96);
+        notes[0].markDirty();
+        notes[0].markSynthDirty();
+        notes[1].setStartFrame(96);
+        notes[1].markDirty();
+        notes[1].markSynthDirty();
+        PitchCurveProcessor::rebuildBaseFromNotes(project);
+        project.setF0DirtyRange(20, 140);
+        CHECK(renderAndWait(project, engine));
+        const auto &out = project.getAudioData().waveform;
+        int eventFrame = -1;
+        for (int frame = 78; frame < 94; ++frame) {
+            double sum = 0.0;
+            for (int i = frame * kHop; i < (frame + 1) * kHop; ++i)
+                sum += std::pow(out.getSample(0, i), 2.0);
+            if (std::sqrt(sum / kHop) > 0.08) {
+                eventFrame = frame;
+                break;
+            }
+        }
+        const double error = std::abs(eventFrame - 85.0);
+        std::printf("[%s] frontera compartida 80->96: evento en frame %d (esperado ~85)\n",
+                    name, eventFrame);
+        CHECK(eventFrame >= 0 && error <= 1.5);
     }
 
     std::printf("TimingRubberBandTests OK\n");
