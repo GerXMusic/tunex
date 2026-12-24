@@ -43,8 +43,7 @@ int SettingsComponent::measureWrappedTextHeight(const juce::String &text,
 
 int SettingsComponent::getInfoTextRequiredHeight() const
 {
-  // 0.6.8: CPU has no help card; do not reserve a blank GPU-like gap or the
-  // bottom help area for it.
+  // 0.6.9: CPU has its own explanatory card again (matching DirectML/CUDA).
   if (infoLabel.getText().isEmpty())
     return 0;
 
@@ -54,9 +53,9 @@ int SettingsComponent::getInfoTextRequiredHeight() const
       juce::jmax(1, cardBounds.getWidth() - 32);
   const auto font = AppFont::getFont(15.0f);
   const juce::StringArray candidates{
-      TR("settings.directml_desc"), TR("settings.cuda_desc"),
-      TR("settings.coreml_desc"), TR("settings.device_locked"),
-      infoLabel.getText()};
+      TR("settings.cpu_desc"), TR("settings.directml_desc"),
+      TR("settings.cuda_desc"), TR("settings.coreml_desc"),
+      TR("settings.device_locked"), infoLabel.getText()};
   int best = 0;
   for (const auto &candidate : candidates)
     best = juce::jmax(best, measureWrappedTextHeight(candidate, font, labelWidth));

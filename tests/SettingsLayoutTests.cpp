@@ -281,6 +281,14 @@ int main(int argc, char **argv) {
   component.getThemeModeComboBox().setSelectedId(2, juce::sendNotificationSync);
   CHECK(component.getThemeMode() == 1);
   CHECK(currentThemeMode() == 1);
+  // 0.6.9: third neutral grey theme is persisted as mode 2.
+  component.getThemeModeComboBox().setSelectedId(3, juce::sendNotificationSync);
+  CHECK(component.getThemeMode() == 2);
+  CHECK(currentThemeMode() == 2);
+  CHECK(APP_COLOR_BACKGROUND.getRed() == 0x55);
+  CHECK(APP_COLOR_BACKGROUND.getGreen() == 0x55);
+  CHECK(APP_COLOR_BACKGROUND.getBlue() == 0x55);
+  component.getThemeModeComboBox().setSelectedId(2, juce::sendNotificationSync);
   // 0.6.8: theme samples are 5:3 landscape rectangles (wider than tall), and
   // three grading faders are centred at zero and modify theme + accent live.
   for (int slot = 0; slot < APP_ACCENT_COUNT; ++slot)

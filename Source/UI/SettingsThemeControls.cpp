@@ -73,7 +73,9 @@ juce::String localisedOr(const char *key, const char *fallback)
 
 juce::String deviceInfoTextFor(const juce::String &device)
 {
-  // 0.6.8: CPU needs no explanatory card; GPU providers keep their help.
+  // 0.6.9: CPU and GPU providers both show their explanatory card.
+  if (device == "CPU")
+    return TR("settings.cpu_desc");
   if (device == "CUDA")
     return TR("settings.cuda_desc");
   if (device == "DirectML")

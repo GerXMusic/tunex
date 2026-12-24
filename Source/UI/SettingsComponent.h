@@ -296,6 +296,7 @@ private:
   juce::Label themeModeLabel;
   juce::TextButton themeDarkButton{"Oscuro"};
   juce::TextButton themeLightButton{"Claro"};
+  juce::TextButton themeGreyButton{"Gris"};
   StyledComboBox themeModeComboBox;
   juce::Label accentHueLabel;
   StyledComboBox accentHueComboBox;

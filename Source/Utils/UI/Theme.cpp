@@ -274,12 +274,13 @@ int currentThemeMode()
 void applyUiTheme(int themeMode, int accentHue, int saturation,
                   int contrast, int brightness)
 {
-    activeThemeMode = themeMode == 1 ? 1 : 0;
+    activeThemeMode = juce::jlimit(0, 2, themeMode);
     activeAccentHue = juce::jlimit(0, 7, accentHue);
     activeSaturation = juce::jlimit(-100, 100, saturation);
     activeContrast = juce::jlimit(-100, 100, contrast);
     activeBrightness = juce::jlimit(-100, 100, brightness);
     const bool light = activeThemeMode == 1;
+    const bool grey = activeThemeMode == 2;
 
     if (light)
     {
@@ -328,6 +329,54 @@ void applyUiTheme(int themeMode, int accentHue, int saturation,
         APP_COLOR_SCROLLBAR_TRACK = juce::Colour(0xFFC9C9C9u);
         APP_COLOR_TOOLBAR = juce::Colour(0xFFE4E4E4u);
         APP_COLOR_TOOLBAR_INSET = juce::Colour(0xFFD2D2D2u);
+    }
+    else if (grey)
+    {
+        // 0.6.9: neutral mid-grey palette between dark and light, with light
+        // text and balanced contrast at every hierarchy level.
+        APP_COLOR_BACKGROUND = juce::Colour(0xFF555555u);
+        APP_COLOR_SURFACE = juce::Colour(0xFF5D5D5Du);
+        APP_COLOR_SURFACE_ALT = juce::Colour(0xFF484848u);
+        APP_COLOR_SURFACE_RAISED = juce::Colour(0xFF666666u);
+        APP_COLOR_BORDER = juce::Colour(0xFF7A7A7Au);
+        APP_COLOR_BORDER_SUBTLE = juce::Colour(0xFF696969u);
+        APP_COLOR_BORDER_HIGHLIGHT = juce::Colour(0xFF989898u);
+        APP_COLOR_GRID = juce::Colour(0xFF6A6A6Au);
+        APP_COLOR_GRID_BAR = juce::Colour(0xFF868686u);
+        APP_COLOR_TIMELINE = juce::Colour(0xFF5E5E5Eu);
+        APP_COLOR_PIANO_WHITE = juce::Colour(0xFF747474u);
+        APP_COLOR_PIANO_BLACK = juce::Colour(0xFF3E3E3Eu);
+        APP_COLOR_PIANO_TEXT = juce::Colour(0xFFF5F5F5u);
+        APP_COLOR_PIANO_TEXT_DIM = juce::Colour(0xFFD0D0D0u);
+        APP_COLOR_TEXT_PRIMARY = juce::Colour(0xFFF7F7F7u);
+        APP_COLOR_TEXT_MUTED = juce::Colour(0xFFD4D4D4u);
+        APP_COLOR_PITCH_CURVE = juce::Colour(0xFFF5F5F5u);
+        APP_COLOR_WAVEFORM = juce::Colour(0xFF4D4D4Du);
+        APP_COLOR_KNOB_SHADOW = juce::Colour(0xFF222222u);
+        APP_COLOR_ALERT_WARNING = juce::Colour(0xFFFFB626u);
+        APP_COLOR_ALERT_ERROR = juce::Colour(0xFFFF4D5Au);
+        APP_COLOR_OVERLAY_DIM = juce::Colour(0xB0000000u);
+        APP_COLOR_OVERLAY_SHADOW = juce::Colour(0x90000000u);
+        APP_COLOR_SELECTION_OVERLAY = juce::Colour(0x18000000u);
+        APP_COLOR_RAIL = juce::Colour(0xFF484848u);
+        APP_COLOR_RAIL_ACTIVE = juce::Colour(0xFF6E6E6Eu);
+        APP_COLOR_RAIL_ICON = juce::Colour(0xFFDDDDDDu);
+        APP_COLOR_DRAWER = juce::Colour(0xFF505050u);
+        APP_COLOR_DRAWER_HEADER = juce::Colour(0xFF636363u);
+        APP_COLOR_CANVAS_ROW_WHITE = juce::Colour(0xFF646464u);
+        APP_COLOR_CANVAS_ROW_BLACK = juce::Colour(0xFF565656u);
+        APP_COLOR_NOTE_WAVE = juce::Colour(0xFFF5F5F5u);
+        APP_COLOR_NOTE_IN_TUNE = juce::Colour(0xFF2E8C62u);
+        APP_COLOR_NOTE_OUT_OF_TUNE = juce::Colour(0xFFE0A040u);
+        APP_COLOR_PLAYHEAD = juce::Colour(0xFFF5F5F5u);
+        APP_COLOR_ACCENT_WARM = juce::Colour(0xFFE0A34Au);
+        APP_COLOR_ACCENT_SELECT = juce::Colour(0xFFFFD166u);
+        APP_COLOR_TOOL_PILL = juce::Colour(0xF04A4A4Au);
+        APP_COLOR_TIMELINE_TEXT = juce::Colour(0xFFD0D0D0u);
+        APP_COLOR_SCROLLBAR_THUMB = juce::Colour(0xFF9A9A9Au);
+        APP_COLOR_SCROLLBAR_TRACK = juce::Colour(0xFF383838u);
+        APP_COLOR_TOOLBAR = juce::Colour(0xFF585858u);
+        APP_COLOR_TOOLBAR_INSET = juce::Colour(0xFF4C4C4Cu);
     }
     else
     {
@@ -391,17 +440,24 @@ void applyUiTheme(int themeMode, int accentHue, int saturation,
     // 0.6.5 (D-531): derived UI controls. On white, buttons are neutral grey
     // with a slight tint of the chosen accent; the same rule works in dark.
     const auto neutralButton = light ? juce::Colour(0xFFD6D6D6u)
+                              : grey ? juce::Colour(0xFF686868u)
                                      : juce::Colour(0xFF333333u);
     const auto neutralActive = light ? juce::Colour(0xFFC5C5C5u)
+                              : grey ? juce::Colour(0xFF787878u)
                                      : juce::Colour(0xFF454545u);
+    const float buttonTint = light ? 0.10f : (grey ? 0.14f : 0.12f);
+    const float activeTint = light ? 0.24f : (grey ? 0.22f : 0.26f);
     APP_COLOR_BUTTON =
-        neutralButton.interpolatedWith(APP_COLOR_PRIMARY, light ? 0.10f : 0.12f);
+        neutralButton.interpolatedWith(APP_COLOR_PRIMARY, buttonTint);
     APP_COLOR_BUTTON_ACTIVE =
-        neutralActive.interpolatedWith(APP_COLOR_PRIMARY, light ? 0.24f : 0.26f);
+        neutralActive.interpolatedWith(APP_COLOR_PRIMARY, activeTint);
     // 0.6.7: selected menu items must stay unmistakable in light mode.
-    const auto menuNeutral = light ? juce::Colour(0xFF969696u) : neutralActive;
+    const auto menuNeutral = light ? juce::Colour(0xFF969696u)
+                            : grey ? juce::Colour(0xFF707070u)
+                                   : neutralActive;
     APP_COLOR_MENU_HIGHLIGHT =
-        menuNeutral.interpolatedWith(APP_COLOR_PRIMARY, light ? 0.20f : 0.26f);
+        menuNeutral.interpolatedWith(APP_COLOR_PRIMARY,
+                                     light ? 0.20f : 0.24f);
 
     // Note blobs follow the accent, with a gradient that keeps the waveform
     // and F0 curve legible on both canvases. The F0 line stays light on every
@@ -466,9 +522,10 @@ void applyUiTheme(int themeMode, int accentHue, int saturation,
                                    activeBrightness);
 
     APP_COLOR_ACCENT_INK =
-        light ? darkenUntilContrast(APP_COLOR_PRIMARY, APP_COLOR_RAIL_ACTIVE,
-                                    4.5f)
-              : APP_COLOR_PRIMARY;
+        activeThemeMode != 0
+            ? darkenUntilContrast(APP_COLOR_PRIMARY, APP_COLOR_RAIL_ACTIVE,
+                                  4.5f)
+            : APP_COLOR_PRIMARY;
     setRegionNoteColours(APP_COLOR_NOTE_BODY_CENTRE, APP_COLOR_NOTE_BODY_SIDE);
 
     // 0.6.5: refresh the shared LookAndFeel so every already-open standard

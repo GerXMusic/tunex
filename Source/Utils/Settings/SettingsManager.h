@@ -124,7 +124,7 @@ public:
     }
   }
   int getThemeMode() const { return themeMode; }
-  void setThemeMode(int mode) { themeMode = mode == 1 ? 1 : 0; }
+  void setThemeMode(int mode) { themeMode = juce::jlimit(0, 2, mode); }
   int getAccentHue() const { return accentHue; }
   void setAccentHue(int hue) { accentHue = juce::jlimit(0, 7, hue); }
   // 0.6.8: live theme grading faders, centred at 0 (no change).
@@ -234,7 +234,7 @@ private:
   bool pianoKeyAuditionEnabled = true;
   int pitchReferenceHz = 440;
   int defaultGridDivision = 4; // TimelineGridDivision::Quarter
-  int themeMode = 0;           // 0 dark, 1 light
+  int themeMode = 0;           // 0 dark, 1 light, 2 grey
   int accentHue = 0;           // 0 blue .. 7 yellow
   int themeSaturation = 0;     // -100..100, 0 = original palette
   int themeContrast = 0;

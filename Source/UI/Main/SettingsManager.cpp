@@ -273,8 +273,8 @@ void SettingsManager::loadConfig()
         ProjectDefaults::pitchReferenceHz() = pitchReferenceHz;
         ProjectDefaults::gridDivision() = defaultGridDivision;
         if (configObj->hasProperty("themeMode"))
-          themeMode =
-              static_cast<int>(configObj->getProperty("themeMode")) == 1 ? 1 : 0;
+          themeMode = juce::jlimit(
+              0, 2, static_cast<int>(configObj->getProperty("themeMode")));
         if (configObj->hasProperty("accentHue"))
           accentHue = juce::jlimit(
               0, 7, static_cast<int>(configObj->getProperty("accentHue")));

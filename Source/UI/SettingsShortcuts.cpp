@@ -9,6 +9,12 @@
 
 namespace
 {
+juce::String trOr(const char* key, const char* fallback)
+{
+    const auto value = TR(key);
+    return value.isEmpty() || value == key ? juce::String(fallback) : value;
+}
+
 // 0.6.6: the action is a left-aligned row label; the shortcut is a separate
 // editable field on the right that captures the next key combination.
 class ShortcutActionButton final : public juce::Button
@@ -232,7 +238,7 @@ juce::String describeShortcutKey(const juce::KeyPress& key)
         name = key.getTextDescription().retainCharacters(
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+");
     if (name.isEmpty())
-        name = "Tecla";
+        name = trOr("shortcut.key", "Tecla");
     parts.add(name);
     return parts.joinIntoString(" + ");
 }
@@ -309,7 +315,8 @@ void SettingsShortcuts::beginCaptureForRow(int rowIndex)
         return;
     selectedRow = rowIndex;
     captureCommand = rows[static_cast<size_t>(rowIndex)]->entry.id;
-    status.setText("Presiona una combinacion (Esc cancela, Supr borra)",
+    status.setText(trOr("shortcut.press_combo",
+                        "Presiona una combinacion (Esc cancela, Supr borra)"),
                    juce::dontSendNotification);
     refreshLabels();
     grabKeyboardFocus();
@@ -358,11 +365,15 @@ juce::String SettingsShortcuts::getShortcutTextForRow(int index) const
          commandManager->getKeyMappings()->getKeyPressesAssignedToCommand(row.entry.id))
         if (key.getKeyCode() != 0)
             parts.add(describeShortcutKey(key));
-    return parts.isEmpty() ? juce::String("Sin atajo") : parts.joinIntoString(", ");
+    return parts.isEmpty() ? trOr("shortcut.no_shortcut", "Sin atajo")
+                           : parts.joinIntoString(", ");
 }
 
 void SettingsShortcuts::refreshLabels()
 {
+    assignButton.setButtonText(trOr("shortcut.assign", "Asignar..."));
+    clearButton.setButtonText(trOr("shortcut.clear", "Quitar"));
+    restoreButton.setButtonText(trOr("shortcut.restore", "Restablecer"));
     for (int i = 0; i < static_cast<int>(rows.size()); ++i)
     {
         auto& row = *rows[static_cast<size_t>(i)];
@@ -441,7 +452,8 @@ void SettingsShortcuts::applyKeyToSelected(const juce::KeyPress& key)
     mappings->clearAllKeyPresses(id);
     mappings->addKeyPress(id, key);
     captureCommand = 0;
-    status.setText("Atajo asignado: " + describeShortcutKey(key),
+    status.setText(trOr("shortcut.assigned", "Atajo asignado: {key}")
+                       .replace("{key}", describeShortcutKey(key)),
                    juce::dontSendNotification);
     persist();
     refreshLabels();
@@ -457,7 +469,8 @@ void SettingsShortcuts::clearSelected()
         return;
     commandManager->getKeyMappings()->clearAllKeyPresses(id);
     captureCommand = 0;
-    status.setText("Atajo quitado", juce::dontSendNotification);
+    status.setText(trOr("shortcut.cleared", "Atajo quitado"),
+                   juce::dontSendNotification);
     persist();
     refreshLabels();
 }
@@ -468,7 +481,8 @@ void SettingsShortcuts::restoreDefaults()
         return;
     commandManager->getKeyMappings()->resetToDefaultMappings();
     captureCommand = 0;
-    status.setText("Atajos restablecidos", juce::dontSendNotification);
+    status.setText(trOr("shortcut.restored", "Atajos restablecidos"),
+                   juce::dontSendNotification);
     persist();
     refreshLabels();
 }
@@ -480,7 +494,8 @@ bool SettingsShortcuts::keyPressed(const juce::KeyPress& key)
     if (key == juce::KeyPress::escapeKey)
     {
         captureCommand = 0;
-        status.setText("Captura cancelada", juce::dontSendNotification);
+        status.setText(trOr("shortcut.cancelled", "Captura cancelada"),
+                       juce::dontSendNotification);
         return true;
     }
     if ((key.getKeyCode() == juce::KeyPress::deleteKey ||

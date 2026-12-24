@@ -35,8 +35,8 @@ void SideRail::RailButton::paintButton(juce::Graphics& g, bool over, bool down)
     // 0.6.8: in light mode every accent gets a contrast-safe dark ink so the
     // selected menu icon and its lines stay visible on the grey active cell.
     drawGuiIcon(g, icon, iconBox,
-                active ? (currentThemeMode() == 1 ? APP_COLOR_ACCENT_INK
-                                                  : APP_COLOR_PRIMARY_GLOW)
+                active ? (currentThemeMode() != 0 ? APP_COLOR_ACCENT_INK
+                                                 : APP_COLOR_PRIMARY_GLOW)
                        : (over ? APP_COLOR_TEXT_PRIMARY : APP_COLOR_RAIL_ICON),
                 1.55f);
 }

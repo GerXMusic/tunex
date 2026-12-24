@@ -171,6 +171,7 @@ SettingsComponent::SettingsComponent(
   referencePitchUnit.setText("Hz", juce::dontSendNotification);
   referencePitchUnit.setFont(AppFont::getFont(13.0f));
   referencePitchUnit.setJustificationType(juce::Justification::centredRight);
+  referencePitchUnit.setInterceptsMouseClicks(false, false);
   addAndMakeVisible(referencePitchUnit);
 
   defaultGridLabel.setText(localisedOr("settings.default_grid", "Grilla por defecto"),
@@ -210,7 +211,7 @@ SettingsComponent::SettingsComponent(
   themeModeLabel.setText(localisedOr("settings.theme_mode", "Tema"), juce::dontSendNotification);
   configureRowLabel(themeModeLabel);
   addAndMakeVisible(themeModeLabel);
-  for (auto *button : {&themeDarkButton, &themeLightButton})
+  for (auto *button : {&themeDarkButton, &themeLightButton, &themeGreyButton})
   {
     button->setClickingTogglesState(false);
     button->setWantsKeyboardFocus(false);
@@ -221,9 +222,11 @@ SettingsComponent::SettingsComponent(
   }
   themeDarkButton.onClick = [this] { setThemeSelection(0, accentHue); };
   themeLightButton.onClick = [this] { setThemeSelection(1, accentHue); };
+  themeGreyButton.onClick = [this] { setThemeSelection(2, accentHue); };
 
   themeModeComboBox.addItem(localisedOr("settings.theme_dark", "Oscuro"), 1);
   themeModeComboBox.addItem(localisedOr("settings.theme_light", "Claro"), 2);
+  themeModeComboBox.addItem(localisedOr("settings.theme_gray", "Gris"), 3);
   themeModeComboBox.addListener(this);
   themeModeComboBox.applyStyle();
   addChildComponent(themeModeComboBox);
@@ -440,7 +443,7 @@ SettingsComponent::~SettingsComponent()
     deviceManager->removeChangeListener(this);
   for (auto &button : tabButtons)
     button.setLookAndFeel(nullptr);
-  for (auto *button : {&themeDarkButton, &themeLightButton})
+  for (auto *button : {&themeDarkButton, &themeLightButton, &themeGreyButton})
     button->setLookAndFeel(nullptr);
   for (auto *slider : {&saturationSlider, &contrastSlider, &brightnessSlider})
     slider->setLookAndFeel(nullptr);
@@ -569,20 +572,22 @@ void SettingsComponent::updateThemeButtonStyles()
     button.getProperties().set("isSwatchActive", active);
     button.repaint();
   };
-  style(themeDarkButton, themeMode != 1,
+  style(themeDarkButton, themeMode == 0,
         adjustThemeColour(juce::Colour(0xFF1B1B1Bu), themeSaturation,
                           themeContrast, themeBrightness));
   style(themeLightButton, themeMode == 1,
         adjustThemeColour(juce::Colour(0xFFECECECu), themeSaturation,
                           themeContrast, themeBrightness));
+  style(themeGreyButton, themeMode == 2,
+        adjustThemeColour(juce::Colour(0xFF777777u), themeSaturation,
+                          themeContrast, themeBrightness));
 }
 
 void SettingsComponent::setThemeSelection(int mode, int hue)
 {
-  themeMode = mode == 1 ? 1 : 0;
+  themeMode = juce::jlimit(0, 2, mode);
   accentHue = juce::jlimit(0, 7, hue);
-  themeModeComboBox.setSelectedId(themeMode == 1 ? 2 : 1,
-                                  juce::dontSendNotification);
+  themeModeComboBox.setSelectedId(themeMode + 1, juce::dontSendNotification);
   accentHueComboBox.setSelectedId(accentHue + 1, juce::dontSendNotification);
   if (settingsManager)
   {
@@ -765,6 +770,8 @@ void SettingsComponent::layoutThemeTab(juce::Rectangle<int> content)
                             cellHeight);
   themeLightButton.setBounds(modeRow.getX() + cellWidth + 8, modeRow.getY(),
                              cellWidth, cellHeight);
+  themeGreyButton.setBounds(modeRow.getX() + (cellWidth + 8) * 2,
+                            modeRow.getY(), cellWidth, cellHeight);
   content.removeFromTop(12);
   accentHueLabel.setBounds(content.removeFromTop(28));
   content.removeFromTop(4);
@@ -792,14 +799,19 @@ void SettingsComponent::layoutReferencePitchRow(juce::Rectangle<int> &content)
 {
   const int rowHeight = 28;
   const int rowGap = 5;
-  const int controlWidth = juce::jlimit(150, 300, content.getWidth() / 3);
-  const int labelWidth = juce::jmax(0, content.getWidth() - controlWidth - 24);
+  // 0.6.9: the reference-pitch field matches the combo-box width; its Hz unit
+  // occupies the extra suffix space to the right of that same column.
+  const int fieldWidth =
+      juce::jlimit(150, 300, juce::jmax(220, content.getWidth() / 3));
+  constexpr int unitWidth = 28;
+  const int totalControlWidth = fieldWidth + unitWidth;
+  const int labelWidth =
+      juce::jmax(0, content.getWidth() - totalControlWidth - 24);
   auto row = content.removeFromTop(rowHeight);
   referencePitchLabel.setBounds(row.removeFromLeft(labelWidth));
-  auto control = row.removeFromRight(controlWidth).reduced(0, 2);
-  auto unit = control.removeFromRight(28);
-  referencePitchEditor.setBounds(control);
-  referencePitchUnit.setBounds(unit);
+  auto control = row.removeFromRight(totalControlWidth).reduced(0, 2);
+  referencePitchEditor.setBounds(control.removeFromLeft(fieldWidth));
+  referencePitchUnit.setBounds(control);
   content.removeFromTop(rowGap);
 }
 
@@ -978,8 +990,9 @@ void SettingsComponent::comboBoxChanged(juce::ComboBox *comboBox)
   }
   else if (comboBox == &themeModeComboBox || comboBox == &accentHueComboBox)
   {
-    const int requestedMode =
-        themeModeComboBox.getSelectedId() == 2 ? 1 : themeMode;
+    const int requestedMode = comboBox == &themeModeComboBox
+                                  ? juce::jlimit(0, 2, themeModeComboBox.getSelectedId() - 1)
+                                  : themeMode;
     const int requestedHue =
         juce::jlimit(0, 7, accentHueComboBox.getSelectedId() - 1);
     setThemeSelection(requestedMode, requestedHue);
@@ -1082,9 +1095,9 @@ void SettingsComponent::updateTabVisibility()
   gpuDeviceLabel.setVisible(showGpu);
   gpuDeviceComboBox.setVisible(showGpu);
   setVisible({&themeModeLabel, &themeDarkButton, &themeLightButton,
-              &accentHueLabel, &saturationLabel, &saturationSlider,
-              &contrastLabel, &contrastSlider, &brightnessLabel,
-              &brightnessSlider}, themes);
+              &themeGreyButton, &accentHueLabel, &saturationLabel,
+              &saturationSlider, &contrastLabel, &contrastSlider,
+              &brightnessLabel, &brightnessSlider}, themes);
   themeModeComboBox.setVisible(false);
   accentHueComboBox.setVisible(false);
   shortcutsComponent->setVisible(shortcuts);
@@ -1167,7 +1180,7 @@ void SettingsComponent::updateAboutText()
 #ifdef TUNEX_VERSION_STRING
   const juce::String version = TUNEX_VERSION_STRING;
 #else
-  const juce::String version = "0.6.9";
+  const juce::String version = "0.6.10";
 #endif
   aboutTitleLabel.setText("TuneX v" + version, juce::dontSendNotification);
   aboutTextLabel.setText(
@@ -1226,12 +1239,15 @@ void SettingsComponent::refreshLocalisedText()
   themeModeLabel.setText(localisedOr("settings.theme_mode", "Tema"), juce::dontSendNotification);
   themeDarkButton.setButtonText({});
   themeLightButton.setButtonText({});
+  themeGreyButton.setButtonText({});
   themeDarkButton.setTooltip(localisedOr("settings.theme_dark", "Oscuro"));
   themeLightButton.setTooltip(localisedOr("settings.theme_light", "Claro"));
+  themeGreyButton.setTooltip(localisedOr("settings.theme_gray", "Gris"));
   themeModeComboBox.clear(juce::dontSendNotification);
   themeModeComboBox.addItem(localisedOr("settings.theme_dark", "Oscuro"), 1);
   themeModeComboBox.addItem(localisedOr("settings.theme_light", "Claro"), 2);
-  themeModeComboBox.setSelectedId(themeMode == 1 ? 2 : 1, juce::dontSendNotification);
+  themeModeComboBox.addItem(localisedOr("settings.theme_gray", "Gris"), 3);
+  themeModeComboBox.setSelectedId(themeMode + 1, juce::dontSendNotification);
   accentHueLabel.setText(localisedOr("settings.accent_hue", "Color de acento"),
                          juce::dontSendNotification);
   accentHueComboBox.clear(juce::dontSendNotification);
@@ -1416,7 +1432,7 @@ void SettingsComponent::loadSettings()
   referencePitchEditor.setText(juce::String(referencePitchHz),
                                juce::dontSendNotification);
   defaultGridComboBox.setSelectedId(defaultGridDivision, juce::dontSendNotification);
-  themeModeComboBox.setSelectedId(themeMode == 1 ? 2 : 1, juce::dontSendNotification);
+  themeModeComboBox.setSelectedId(themeMode + 1, juce::dontSendNotification);
   accentHueComboBox.setSelectedId(accentHue + 1, juce::dontSendNotification);
   saturationSlider.setValue(themeSaturation, juce::dontSendNotification);
   contrastSlider.setValue(themeContrast, juce::dontSendNotification);
