@@ -20,6 +20,8 @@ void MainComponent::refreshEditorTheme()
   parameterPanel.refreshTheme();
   variAudioInspector.refreshTheme();
   enginePanel.refreshTheme();
+  analysisBackdrop.repaint();
+  analysisProgressPopup.repaint();
   refreshCanvasScrollBars(*this);
   if (settingsOverlay)
     settingsOverlay->refreshTheme();

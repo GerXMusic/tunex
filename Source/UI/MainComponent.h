@@ -18,6 +18,7 @@
 #include "Main/MenuHandler.h"
 #include "Main/RenderState.h"
 #include "../Utils/Settings/SettingsManager.h"
+#include "../Utils/UI/Theme.h"
 #include "ParameterPanel.h"
 #include "TrackListPanel.h"
 #include "LayersPanel.h"
@@ -46,7 +47,7 @@ public:
     setInterceptsMouseClicks(true, true);
   }
   void paint(juce::Graphics &g) override {
-    g.fillAll(juce::Colours::black.withAlpha(0.40f));
+    g.fillAll(APP_COLOR_OVERLAY_DIM);
   }
 };
 class AnalysisProgressPopup : public juce::Component {
@@ -57,10 +58,13 @@ public:
   }
   void paint(juce::Graphics &g) override {
     auto bounds = getLocalBounds().toFloat();
-    g.setColour(juce::Colour(0xFF333333u));
+    // 0.6.9: the analysis card follows the active theme palette and grading.
+    g.setColour(APP_COLOR_SURFACE_RAISED);
     g.fillRoundedRectangle(bounds, 7.0f);
+    g.setColour(APP_COLOR_BORDER_HIGHLIGHT);
+    g.drawRoundedRectangle(bounds.reduced(0.5f), 7.0f, 1.0f);
 
-    g.setColour(juce::Colour(0xFFEFEFEFu));
+    g.setColour(APP_COLOR_TEXT_PRIMARY);
     g.setFont(AppFont::getFont(16.0f));
     g.drawText(TR("progress.analyzing_title"),
                getLocalBounds().withHeight(44).translated(0, 4),
@@ -68,17 +72,24 @@ public:
 
     auto bar = juce::Rectangle<float>(29.0f, 53.0f, bounds.getWidth() - 58.0f, 20.0f);
     const auto barRadius = bar.getHeight() * 0.5f;
-    g.setColour(juce::Colour(0xFF191717u));
+    g.setColour(APP_COLOR_SURFACE_ALT);
     g.fillRoundedRectangle(bar, barRadius);
+    g.setColour(APP_COLOR_BORDER);
+    g.drawRoundedRectangle(bar.reduced(0.5f), barRadius, 1.0f);
 
     auto fillBounds = bar.reduced(2.0f);
     auto fill = fillBounds.withWidth(fillBounds.getWidth() * static_cast<float>(progress));
     if (fill.getWidth() > 0.0f) {
-      g.setColour(juce::Colour(0xFF9A9A9Au));
+      g.setColour(APP_COLOR_PRIMARY);
       g.fillRoundedRectangle(fill, fillBounds.getHeight() * 0.5f);
     }
 
-    g.setColour(juce::Colour(0xFFEFEFEFu));
+    // Pick ink from what is actually under the centred percentage.
+    const auto behindText =
+        progress >= 0.5f ? APP_COLOR_PRIMARY : APP_COLOR_SURFACE_ALT;
+    g.setColour(behindText.getPerceivedBrightness() > 0.55f
+                    ? juce::Colours::black
+                    : juce::Colours::white);
     g.setFont(juce::Font(juce::FontOptions(12.0f)).boldened());
     g.drawText(juce::String(static_cast<int>(std::round(progress * 100.0))) + "%",
                bar.toNearestInt(), juce::Justification::centred, false);
