@@ -234,7 +234,11 @@ juce::Colour adjustThemeColour(juce::Colour colour, int saturation,
 
     if (contrast != 0)
     {
-        const float factor = 1.0f + static_cast<float>(contrast) / 100.0f;
+        // 0.6.9: keep contrast usable at -100. A full flatten (factor 0) made
+        // every surface and glyph the same grey; bound the multiplier instead.
+        const float amount = static_cast<float>(contrast) / 100.0f;
+        const float factor =
+            1.0f + amount * (amount >= 0.0f ? 0.35f : 0.28f);
         r = (r - 0.5f) * factor + 0.5f;
         g = (g - 0.5f) * factor + 0.5f;
         b = (b - 0.5f) * factor + 0.5f;
@@ -242,20 +246,14 @@ juce::Colour adjustThemeColour(juce::Colour colour, int saturation,
 
     if (brightness != 0)
     {
+        // 0.6.9: brightness is an exposure multiplier clamped to [0.70,
+        // 1.30]. Mixing to pure black/white at the extremes collapsed text
+        // and surfaces together; scaling preserves their relative contrast.
         const float amount = static_cast<float>(brightness) / 100.0f;
-        if (amount >= 0.0f)
-        {
-            r += (1.0f - r) * amount;
-            g += (1.0f - g) * amount;
-            b += (1.0f - b) * amount;
-        }
-        else
-        {
-            const float scale = 1.0f + amount;
-            r *= scale;
-            g *= scale;
-            b *= scale;
-        }
+        const float factor = 1.0f + amount * 0.30f;
+        r *= factor;
+        g *= factor;
+        b *= factor;
     }
 
     return juce::Colour::fromFloatRGBA(juce::jlimit(0.0f, 1.0f, r),

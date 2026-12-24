@@ -750,8 +750,8 @@ void SettingsComponent::resized()
 void SettingsComponent::layoutThemeTab(juce::Rectangle<int> content)
 {
   themeSwatchBounds.fill({});
-  // 0.6.8: the two mode samples use the same 36x60 rectangles (3:5 ratio) as
-  // the eight accent samples. Buttons are 44x68 cells with a 4 px pad so the
+  // 0.6.8: the two mode samples use the same 50x30 horizontal rectangles as
+  // the eight accent samples. Buttons are 58x38 cells with a 4 px pad so the
   // active ring remains inside the clickable area.
   constexpr int swatchWidth = 50;
   constexpr int swatchHeight = 30;
@@ -1167,7 +1167,7 @@ void SettingsComponent::updateAboutText()
 #ifdef TUNEX_VERSION_STRING
   const juce::String version = TUNEX_VERSION_STRING;
 #else
-  const juce::String version = "0.6.8";
+  const juce::String version = "0.6.9";
 #endif
   aboutTitleLabel.setText("TuneX v" + version, juce::dontSendNotification);
   aboutTextLabel.setText(

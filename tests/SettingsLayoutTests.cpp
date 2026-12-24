@@ -298,10 +298,18 @@ int main(int argc, char **argv) {
     CHECK(bri.getMinimum() == -100.0 && bri.getMaximum() == 100.0);
     CHECK(adjustThemeColour(juce::Colour(0xFF2E8FD6u), 0, 0, 0) ==
           juce::Colour(0xFF2E8FD6u));
-    CHECK(adjustThemeColour(juce::Colour(0xFF2E8FD6u), 0, 0, 100) ==
-          juce::Colours::white);
-    CHECK(adjustThemeColour(juce::Colour(0xFF2E8FD6u), 0, 0, -100) ==
-          juce::Colours::black);
+    // 0.6.9: extremes stay readable instead of collapsing to black/white/grey.
+    const auto brightMax = adjustThemeColour(juce::Colour(0xFF2E8FD6u), 0, 0, 100);
+    const auto brightMin = adjustThemeColour(juce::Colour(0xFF2E8FD6u), 0, 0, -100);
+    CHECK(brightMax != juce::Colours::white);
+    CHECK(brightMin != juce::Colours::black);
+    CHECK(brightMin.getRed() > 20 && brightMin.getBlue() > 100);
+    const auto contrastMin =
+        adjustThemeColour(juce::Colour(0xFF171717u), 0, -100, 0);
+    const auto contrastMinPaper =
+        adjustThemeColour(juce::Colour(0xFFE0E0E0u), 0, -100, 0);
+    CHECK(contrastMin != juce::Colour(0xFF808080u));
+    CHECK(contrastMinPaper.getBrightness() - contrastMin.getBrightness() > 0.45f);
     sat.setValue(-100.0, juce::sendNotificationSync);
     CHECK(component.getThemeSaturation() == -100);
     CHECK(manager.getThemeSaturation() == -100);
