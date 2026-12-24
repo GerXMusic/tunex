@@ -1,9 +1,13 @@
 #include "SettingsComponent.h"
 #include "GpuDeviceList.h"
+#include "SettingsShortcuts.h"
+#include "../Domain/NoteNaming.h"
 #include "../Utils/Core/OnnxRuntime.h"
 #include "../Utils/Core/Constants.h"
 #include "../Utils/UI/Theme.h"
 #include "../Utils/Core/Localization.h"
+#include "../Utils/Core/PlatformPaths.h"
+#include "Components/AppFont.h"
 
 #include <cmath>
 
@@ -13,60 +17,38 @@
 
 namespace
 {
-  constexpr int kFollowSystemOutputId = 1;
+constexpr int kFollowSystemOutputId = 1;
 
-#if JUCE_DEBUG
-  constexpr bool kShowSettingsTabSelector = true;
-#else
-  constexpr bool kShowSettingsTabSelector = false;
-#endif
-
-  juce::String resolveDefaultOutputDeviceName(juce::AudioDeviceManager *deviceManager)
-  {
-    if (deviceManager == nullptr)
-      return {};
-
-    auto *currentType = deviceManager->getCurrentDeviceTypeObject();
-    if (currentType == nullptr)
-      return {};
-
-    auto devices = currentType->getDeviceNames(false);
-    const int defaultIndex = currentType->getDefaultDeviceIndex(false);
-    if (juce::isPositiveAndBelow(defaultIndex, devices.size()))
-      return devices[defaultIndex];
-
-    if (devices.size() > 0)
-      return devices[0];
-
+juce::String resolveDefaultOutputDeviceName(juce::AudioDeviceManager *deviceManager)
+{
+  if (deviceManager == nullptr)
     return {};
-  }
+  auto *currentType = deviceManager->getCurrentDeviceTypeObject();
+  if (currentType == nullptr)
+    return {};
+  auto devices = currentType->getDeviceNames(false);
+  const int defaultIndex = currentType->getDefaultDeviceIndex(false);
+  if (juce::isPositiveAndBelow(defaultIndex, devices.size()))
+    return devices[defaultIndex];
+  return devices.size() > 0 ? devices[0] : juce::String();
+}
 
+juce::String localisedOr(const char *key, const char *fallback)
+{
+  const auto text = TR(key);
+  return text.isEmpty() || text == key ? juce::String::fromUTF8(fallback) : text;
+}
 } // namespace
-
-//==============================================================================
-// SettingsComponent
-//==============================================================================
 
 SettingsComponent::SettingsComponent(
     SettingsManager *settingsMgr, juce::AudioDeviceManager *audioDeviceManager)
     : deviceManager(audioDeviceManager),
       pluginMode(audioDeviceManager == nullptr), settingsManager(settingsMgr)
 {
-  // Allow transparent corners for rounded window styling
   setOpaque(false);
-  // The settings card paints a flat background, a border and the shadow of its
-  // own card; buffering it keeps resizes/combo changes from flickering the
-  // whole dialog.
   setBufferedToImage(true);
+  setWantsKeyboardFocus(true);
 
-  auto configureRowLabel = [](juce::Label &label)
-  {
-    label.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
-    label.setFont(AppFont::getFont(15.0f));
-    label.setJustificationType(juce::Justification::centredLeft);
-  };
-
-  // 0.5.13 (D-504): version del plugin, visible sin abrir un dialogo.
   {
 #ifdef TUNEX_VERSION_STRING
     const juce::String versionText = juce::String("TuneX v") + TUNEX_VERSION_STRING;
@@ -76,83 +58,62 @@ SettingsComponent::SettingsComponent(
     versionLabel.setText(versionText, juce::dontSendNotification);
     versionLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
     versionLabel.setFont(AppFont::getFont(12.0f));
-    versionLabel.setJustificationType(juce::Justification::centredLeft);
+    versionLabel.setJustificationType(juce::Justification::centredRight);
     addAndMakeVisible(versionLabel);
   }
 
-  // Title
-  titleLabel.setText(TR("settings.title"), juce::dontSendNotification);
   titleLabel.setFont(AppFont::getBoldFont(20.0f));
   titleLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
   addAndMakeVisible(titleLabel);
 
-  auto configureTabButton = [this](juce::TextButton &button)
+  for (int i = 0; i < kTabCount; ++i)
   {
+    auto &button = tabButtons[static_cast<size_t>(i)];
     button.setClickingTogglesState(false);
+    button.setWantsKeyboardFocus(false);
     button.setMouseCursor(juce::MouseCursor::PointingHandCursor);
     button.setLookAndFeel(&settingsLookAndFeel);
-  };
+    button.onClick = [this, i]
+    { setActiveTab(static_cast<SettingsTab>(i)); };
+    addAndMakeVisible(button);
+  }
 
-  // Tabs
-  generalTabButton.setButtonText(TR("settings.general"));
-  configureTabButton(generalTabButton);
-  generalTabButton.onClick = [this]()
-  { setActiveTab(SettingsTab::General); };
-  addAndMakeVisible(generalTabButton);
-
-  audioTabButton.setButtonText(TR("settings.audio"));
-  configureTabButton(audioTabButton);
-  audioTabButton.onClick = [this]()
-  { setActiveTab(SettingsTab::Audio); };
-  addAndMakeVisible(audioTabButton);
-
-  // Device selection
-  deviceLabel.setText(TR("settings.device"), juce::dontSendNotification);
-  configureRowLabel(deviceLabel);
-  addAndMakeVisible(deviceLabel);
-
-  deviceComboBox.addListener(this);
-  deviceComboBox.applyStyle();
-  addAndMakeVisible(deviceComboBox);
-
-  // GPU device ID selection
-  gpuDeviceLabel.setText(TR("settings.gpu_device"), juce::dontSendNotification);
-  configureRowLabel(gpuDeviceLabel);
-  addAndMakeVisible(gpuDeviceLabel);
-
-  // GPU device list will be populated dynamically based on available devices
-  gpuDeviceComboBox.addListener(this);
-  gpuDeviceComboBox.applyStyle();
-  addAndMakeVisible(gpuDeviceComboBox);
-  gpuDeviceLabel.setVisible(false);
-  gpuDeviceComboBox.setVisible(false);
-
-  // Pitch detector selection
-  pitchDetectorLabel.setText(TR("settings.pitch_detector"),
-                             juce::dontSendNotification);
-  configureRowLabel(pitchDetectorLabel);
-  addAndMakeVisible(pitchDetectorLabel);
-
-  pitchDetectorComboBox.addItem("RMVPE", 1);
-  pitchDetectorComboBox.addItem("FCPE", 2);
-  pitchDetectorComboBox.setSelectedId(
-      2, juce::dontSendNotification); // Default to FCPE
-  pitchDetectorComboBox.addListener(this);
-  pitchDetectorComboBox.applyStyle();
-  addAndMakeVisible(pitchDetectorComboBox);
-
+  // General: language, note spelling, piano keys and selection audition.
   setupLanguageRow();
+  notationLabel.setText(localisedOr("settings.notation", "Cifrado"), juce::dontSendNotification);
+  configureRowLabel(notationLabel);
+  addAndMakeVisible(notationLabel);
+  notationComboBox.addItem(localisedOr("settings.notation_anglo", "C-D-E (anglosajon)"), 1);
+  notationComboBox.addItem(localisedOr("settings.notation_solfege", "Do-Re-Mi (latino)"), 2);
+  notationComboBox.addListener(this);
+  notationComboBox.applyStyle();
+  addAndMakeVisible(notationComboBox);
 
-  // 0.4.0 (V2): short vocal preview when one note is selected. Independent of
-  // the live drag audition and off by default.
-  selectionAuditionLabel.setText(TR("settings.selection_audition"),
-                                 juce::dontSendNotification);
+  pianoKeyAuditionLabel.setText(localisedOr("settings.piano_key_audition", "Escuchar notas del piano"),
+                                juce::dontSendNotification);
+  configureRowLabel(pianoKeyAuditionLabel);
+  addAndMakeVisible(pianoKeyAuditionLabel);
+  pianoKeyAuditionToggle.setButtonText("");
+  pianoKeyAuditionToggle.setClickingTogglesState(true);
+  pianoKeyAuditionToggle.onClick = [this]
+  {
+    pianoKeyAuditionEnabled = pianoKeyAuditionToggle.getToggleState();
+    if (settingsManager)
+    {
+      settingsManager->setPianoKeyAuditionEnabled(pianoKeyAuditionEnabled);
+      settingsManager->saveConfig();
+    }
+    if (onPianoKeyAuditionChanged)
+      onPianoKeyAuditionChanged(pianoKeyAuditionEnabled);
+  };
+  addAndMakeVisible(pianoKeyAuditionToggle);
+
+  selectionAuditionLabel.setText(TR("settings.selection_audition"), juce::dontSendNotification);
   configureRowLabel(selectionAuditionLabel);
   addAndMakeVisible(selectionAuditionLabel);
-
   selectionAuditionToggle.setButtonText("");
   selectionAuditionToggle.setClickingTogglesState(true);
-  selectionAuditionToggle.onClick = [this]()
+  selectionAuditionToggle.onClick = [this]
   {
     selectionAuditionEnabled = selectionAuditionToggle.getToggleState();
     if (settingsManager)
@@ -165,14 +126,96 @@ SettingsComponent::SettingsComponent(
   };
   addAndMakeVisible(selectionAuditionToggle);
 
-  gameChunksDebugLabel.setText(TR("settings.debug_game_chunks"),
-                               juce::dontSendNotification);
+  // Engine / Motor.
+  deviceLabel.setText(TR("settings.device"), juce::dontSendNotification);
+  configureRowLabel(deviceLabel);
+  addAndMakeVisible(deviceLabel);
+  deviceComboBox.addListener(this);
+  deviceComboBox.applyStyle();
+  addAndMakeVisible(deviceComboBox);
+
+  gpuDeviceLabel.setText(TR("settings.gpu_device"), juce::dontSendNotification);
+  configureRowLabel(gpuDeviceLabel);
+  addAndMakeVisible(gpuDeviceLabel);
+  gpuDeviceComboBox.addListener(this);
+  gpuDeviceComboBox.applyStyle();
+  addAndMakeVisible(gpuDeviceComboBox);
+
+  pitchDetectorLabel.setText(TR("settings.pitch_detector"), juce::dontSendNotification);
+  configureRowLabel(pitchDetectorLabel);
+  addAndMakeVisible(pitchDetectorLabel);
+  pitchDetectorComboBox.addItem("RMVPE", 1);
+  pitchDetectorComboBox.addItem("FCPE", 2);
+  pitchDetectorComboBox.setSelectedId(2, juce::dontSendNotification);
+  pitchDetectorComboBox.addListener(this);
+  pitchDetectorComboBox.applyStyle();
+  addAndMakeVisible(pitchDetectorComboBox);
+
+  referencePitchLabel.setText(localisedOr("settings.reference_pitch", "Afinacion de referencia (La4)"),
+                              juce::dontSendNotification);
+  configureRowLabel(referencePitchLabel);
+  addAndMakeVisible(referencePitchLabel);
+  for (int hz = 420; hz <= 450; ++hz)
+    referencePitchComboBox.addItem(juce::String(hz) + " Hz", hz);
+  referencePitchComboBox.setSelectedId(440, juce::dontSendNotification);
+  referencePitchComboBox.addListener(this);
+  referencePitchComboBox.applyStyle();
+  addAndMakeVisible(referencePitchComboBox);
+
+  defaultGridLabel.setText(localisedOr("settings.default_grid", "Grilla por defecto"),
+                           juce::dontSendNotification);
+  configureRowLabel(defaultGridLabel);
+  addAndMakeVisible(defaultGridLabel);
+  static const std::pair<const char *, int> grids[] = {
+      {"1/1", 1}, {"1/2", 2}, {"1/4", 4}, {"1/8", 8}, {"1/16", 16}, {"1/32", 32}};
+  for (const auto &grid : grids)
+    defaultGridComboBox.addItem(grid.first, grid.second);
+  defaultGridComboBox.setSelectedId(4, juce::dontSendNotification);
+  defaultGridComboBox.addListener(this);
+  defaultGridComboBox.applyStyle();
+  addAndMakeVisible(defaultGridComboBox);
+
+  infoLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
+  infoLabel.setFont(AppFont::getFont(14.0f));
+  infoLabel.setJustificationType(juce::Justification::topLeft);
+  addAndMakeVisible(infoLabel);
+
+  // Themes.
+  themeModeLabel.setText(localisedOr("settings.theme_mode", "Tema"), juce::dontSendNotification);
+  configureRowLabel(themeModeLabel);
+  addAndMakeVisible(themeModeLabel);
+  themeModeComboBox.addItem(localisedOr("settings.theme_dark", "Oscuro"), 1);
+  themeModeComboBox.addItem(localisedOr("settings.theme_light", "Claro"), 2);
+  themeModeComboBox.addListener(this);
+  themeModeComboBox.applyStyle();
+  addAndMakeVisible(themeModeComboBox);
+
+  accentHueLabel.setText(localisedOr("settings.accent_hue", "Color de acento"), juce::dontSendNotification);
+  configureRowLabel(accentHueLabel);
+  addAndMakeVisible(accentHueLabel);
+  for (int i = 0; i < 8; ++i)
+  {
+    static const char *hueKeys[] = {
+        "hue.azul", "hue.naranja", "hue.violeta", "hue.rosa",
+        "hue.verde", "hue.rojo", "hue.gris", "hue.amarillo"};
+    static const char *hueFallbacks[] = {
+        "Azul", "Naranja", "Violeta", "Rosa", "Verde", "Rojo", "Gris", "Amarillo"};
+    accentHueComboBox.addItem(localisedOr(hueKeys[i], hueFallbacks[i]), i + 1);
+  }
+  accentHueComboBox.addListener(this);
+  accentHueComboBox.applyStyle();
+  addAndMakeVisible(accentHueComboBox);
+
+  // Shortcuts.
+  shortcutsComponent = std::make_unique<SettingsShortcuts>(settingsManager);
+  addChildComponent(*shortcutsComponent);
+
+  // Debug.
   configureRowLabel(gameChunksDebugLabel);
   addAndMakeVisible(gameChunksDebugLabel);
-
   segmentsDebugToggle.setButtonText("");
   segmentsDebugToggle.setClickingTogglesState(true);
-  segmentsDebugToggle.onClick = [this]()
+  segmentsDebugToggle.onClick = [this]
   {
     showSegmentsDebug = segmentsDebugToggle.getToggleState();
     if (settingsManager)
@@ -185,14 +228,11 @@ SettingsComponent::SettingsComponent(
   };
   addAndMakeVisible(segmentsDebugToggle);
 
-  gameValuesDebugLabel.setText(TR("settings.debug_game_values"),
-                               juce::dontSendNotification);
   configureRowLabel(gameValuesDebugLabel);
   addAndMakeVisible(gameValuesDebugLabel);
-
   gameValuesDebugToggle.setButtonText("");
   gameValuesDebugToggle.setClickingTogglesState(true);
-  gameValuesDebugToggle.onClick = [this]()
+  gameValuesDebugToggle.onClick = [this]
   {
     showGameValuesDebug = gameValuesDebugToggle.getToggleState();
     if (settingsManager)
@@ -205,14 +245,11 @@ SettingsComponent::SettingsComponent(
   };
   addAndMakeVisible(gameValuesDebugToggle);
 
-  noteFramesDebugLabel.setText(TR("settings.debug_note_frames"),
-                               juce::dontSendNotification);
   configureRowLabel(noteFramesDebugLabel);
   addAndMakeVisible(noteFramesDebugLabel);
-
   noteFramesDebugToggle.setButtonText("");
   noteFramesDebugToggle.setClickingTogglesState(true);
-  noteFramesDebugToggle.onClick = [this]()
+  noteFramesDebugToggle.onClick = [this]
   {
     showNoteFramesDebug = noteFramesDebugToggle.getToggleState();
     if (settingsManager)
@@ -225,14 +262,11 @@ SettingsComponent::SettingsComponent(
   };
   addAndMakeVisible(noteFramesDebugToggle);
 
-  uvInterpolationDebugLabel.setText(TR("settings.debug_uv_f0"),
-                                    juce::dontSendNotification);
   configureRowLabel(uvInterpolationDebugLabel);
   addAndMakeVisible(uvInterpolationDebugLabel);
-
   uvInterpolationDebugToggle.setButtonText("");
   uvInterpolationDebugToggle.setClickingTogglesState(true);
-  uvInterpolationDebugToggle.onClick = [this]()
+  uvInterpolationDebugToggle.onClick = [this]
   {
     showUvInterpolationDebug = uvInterpolationDebugToggle.getToggleState();
     if (settingsManager)
@@ -245,14 +279,11 @@ SettingsComponent::SettingsComponent(
   };
   addAndMakeVisible(uvInterpolationDebugToggle);
 
-  actualF0DebugLabel.setText(TR("settings.debug_raw_f0"),
-                             juce::dontSendNotification);
   configureRowLabel(actualF0DebugLabel);
   addAndMakeVisible(actualF0DebugLabel);
-
   actualF0DebugToggle.setButtonText("");
   actualF0DebugToggle.setClickingTogglesState(true);
-  actualF0DebugToggle.onClick = [this]()
+  actualF0DebugToggle.onClick = [this]
   {
     showActualF0Debug = actualF0DebugToggle.getToggleState();
     if (settingsManager)
@@ -265,14 +296,11 @@ SettingsComponent::SettingsComponent(
   };
   addAndMakeVisible(actualF0DebugToggle);
 
-  cleanedF0DebugLabel.setText(TR("settings.debug_cleaned_f0"),
-                              juce::dontSendNotification);
   configureRowLabel(cleanedF0DebugLabel);
   addAndMakeVisible(cleanedF0DebugLabel);
-
   cleanedF0DebugToggle.setButtonText("");
   cleanedF0DebugToggle.setClickingTogglesState(true);
-  cleanedF0DebugToggle.onClick = [this]()
+  cleanedF0DebugToggle.onClick = [this]
   {
     showCleanedF0Debug = cleanedF0DebugToggle.getToggleState();
     if (settingsManager)
@@ -285,14 +313,11 @@ SettingsComponent::SettingsComponent(
   };
   addAndMakeVisible(cleanedF0DebugToggle);
 
-  vocoderF0DebugLabel.setText(TR("settings.debug_vocoder_f0"),
-                              juce::dontSendNotification);
   configureRowLabel(vocoderF0DebugLabel);
   addAndMakeVisible(vocoderF0DebugLabel);
-
   vocoderF0DebugToggle.setButtonText("");
   vocoderF0DebugToggle.setClickingTogglesState(true);
-  vocoderF0DebugToggle.onClick = [this]()
+  vocoderF0DebugToggle.onClick = [this]
   {
     showVocoderF0Debug = vocoderF0DebugToggle.getToggleState();
     if (settingsManager)
@@ -305,57 +330,45 @@ SettingsComponent::SettingsComponent(
   };
   addAndMakeVisible(vocoderF0DebugToggle);
 
-  // Info label
-  infoLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
-  infoLabel.setFont(AppFont::getFont(15.0f));
-  infoLabel.setJustificationType(juce::Justification::topLeft);
-  addAndMakeVisible(infoLabel);
+  // About.
+  aboutTitleLabel.setFont(AppFont::getBoldFont(18.0f));
+  aboutTitleLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
+  addChildComponent(aboutTitleLabel);
+  aboutTextLabel.setFont(AppFont::getFont(14.5f));
+  aboutTextLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
+  aboutTextLabel.setJustificationType(juce::Justification::topLeft);
+  addChildComponent(aboutTextLabel);
 
-  // Audio device settings (standalone mode only)
+  // Standalone audio hardware, shown inside Motor.
   if (!pluginMode && deviceManager != nullptr)
   {
     deviceManager->addChangeListener(this);
     startTimerHz(1);
 
-    // Audio device type (driver)
-    audioDeviceTypeLabel.setText(TR("settings.audio_driver"),
-                                 juce::dontSendNotification);
     configureRowLabel(audioDeviceTypeLabel);
     addAndMakeVisible(audioDeviceTypeLabel);
     audioDeviceTypeComboBox.addListener(this);
     audioDeviceTypeComboBox.applyStyle();
     addAndMakeVisible(audioDeviceTypeComboBox);
 
-    // Output device
-    audioOutputLabel.setText(TR("settings.audio_output"),
-                             juce::dontSendNotification);
     configureRowLabel(audioOutputLabel);
     addAndMakeVisible(audioOutputLabel);
     audioOutputComboBox.addListener(this);
     audioOutputComboBox.applyStyle();
     addAndMakeVisible(audioOutputComboBox);
 
-    // Sample rate
-    sampleRateLabel.setText(TR("settings.sample_rate"),
-                            juce::dontSendNotification);
     configureRowLabel(sampleRateLabel);
     addAndMakeVisible(sampleRateLabel);
     sampleRateComboBox.addListener(this);
     sampleRateComboBox.applyStyle();
     addAndMakeVisible(sampleRateComboBox);
 
-    // Buffer size
-    bufferSizeLabel.setText(TR("settings.buffer_size"),
-                            juce::dontSendNotification);
     configureRowLabel(bufferSizeLabel);
     addAndMakeVisible(bufferSizeLabel);
     bufferSizeComboBox.addListener(this);
     bufferSizeComboBox.applyStyle();
     addAndMakeVisible(bufferSizeComboBox);
 
-    // Output channels
-    outputChannelsLabel.setText(TR("settings.output_channels"),
-                                juce::dontSendNotification);
     configureRowLabel(outputChannelsLabel);
     addAndMakeVisible(outputChannelsLabel);
     outputChannelsComboBox.addItem(TR("settings.mono"), 1);
@@ -364,25 +377,16 @@ SettingsComponent::SettingsComponent(
     outputChannelsComboBox.addListener(this);
     outputChannelsComboBox.applyStyle();
     addAndMakeVisible(outputChannelsComboBox);
-
     updateAudioDeviceTypes();
   }
 
-  activeTab = pluginMode ? SettingsTab::General : SettingsTab::Audio;
-
-  // Load saved settings
+  activeTab = SettingsTab::General;
   loadSettings();
   updateDeviceList();
-
   updateTabButtonStyles();
   updateTabVisibility();
-
-  // Set size based on mode. V2 (D-420): the preferred sizes are also the
-  // overlay's cap; the minimum sizes are what the viewport guarantees.
-  if (pluginMode)
-    setSize(720, 560);
-  else
-    setSize(820, 740);
+  refreshLocalisedText();
+  setSize(760, 620);
 }
 
 SettingsComponent::~SettingsComponent()
@@ -390,27 +394,26 @@ SettingsComponent::~SettingsComponent()
   stopTimer();
   if (!pluginMode && deviceManager != nullptr)
     deviceManager->removeChangeListener(this);
-  generalTabButton.setLookAndFeel(nullptr);
-  audioTabButton.setLookAndFeel(nullptr);
-  deviceComboBox.setLookAndFeel(nullptr);
-  gpuDeviceComboBox.setLookAndFeel(nullptr);
-  pitchDetectorComboBox.setLookAndFeel(nullptr);
-  audioDeviceTypeComboBox.setLookAndFeel(nullptr);
-  audioOutputComboBox.setLookAndFeel(nullptr);
-  sampleRateComboBox.setLookAndFeel(nullptr);
-  bufferSizeComboBox.setLookAndFeel(nullptr);
-  outputChannelsComboBox.setLookAndFeel(nullptr);
-  segmentsDebugToggle.setLookAndFeel(nullptr);
-  gameValuesDebugToggle.setLookAndFeel(nullptr);
-  noteFramesDebugToggle.setLookAndFeel(nullptr);
-  uvInterpolationDebugToggle.setLookAndFeel(nullptr);
-  actualF0DebugToggle.setLookAndFeel(nullptr);
-  cleanedF0DebugToggle.setLookAndFeel(nullptr);
-  vocoderF0DebugToggle.setLookAndFeel(nullptr);
+  for (auto &button : tabButtons)
+    button.setLookAndFeel(nullptr);
+  for (auto *combo : {&deviceComboBox, &gpuDeviceComboBox, &pitchDetectorComboBox,
+                      &referencePitchComboBox, &defaultGridComboBox,
+                      &themeModeComboBox, &accentHueComboBox,
+                      &languageComboBox, &notationComboBox,
+                      &audioDeviceTypeComboBox, &audioOutputComboBox,
+                      &sampleRateComboBox, &bufferSizeComboBox,
+                      &outputChannelsComboBox})
+    combo->setLookAndFeel(nullptr);
 }
 
-void SettingsComponent::changeListenerCallback(
-    juce::ChangeBroadcaster *source)
+void SettingsComponent::configureRowLabel(juce::Label &label)
+{
+  label.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
+  label.setFont(AppFont::getFont(15.0f));
+  label.setJustificationType(juce::Justification::centredLeft);
+}
+
+void SettingsComponent::changeListenerCallback(juce::ChangeBroadcaster *source)
 {
   if (source == deviceManager)
   {
@@ -433,22 +436,13 @@ void SettingsComponent::paint(juce::Graphics &g)
   rounded.addRoundedRectangle(getLocalBounds().toFloat(), cornerRadius);
   g.reduceClipRegion(rounded);
 
-  // Flat background fill
-  g.setColour(juce::Colour(0xFF232323u));
+  g.setColour(APP_COLOR_BACKGROUND);
   g.fillRoundedRectangle(getLocalBounds().toFloat(), cornerRadius);
-
-  if (!sidebarBounds.isEmpty())
-  {
-    g.setColour(APP_COLOR_BORDER_SUBTLE);
-    g.drawLine((float)sidebarBounds.getRight(), (float)sidebarBounds.getY(),
-               (float)sidebarBounds.getRight(),
-               (float)sidebarBounds.getBottom(), 1.0f);
-  }
 
   if (!tabListBounds.isEmpty())
   {
     auto tabCard = tabListBounds.toFloat();
-    g.setColour(juce::Colour(0xFF151515u));
+    g.setColour(APP_COLOR_SURFACE_ALT);
     g.fillRoundedRectangle(tabCard, 10.0f);
     g.setColour(APP_COLOR_BORDER.withAlpha(0.55f));
     g.drawRoundedRectangle(tabCard.reduced(0.5f), 10.0f, 0.75f);
@@ -457,159 +451,173 @@ void SettingsComponent::paint(juce::Graphics &g)
   if (!cardBounds.isEmpty())
   {
     auto card = cardBounds.toFloat();
-    g.setColour(juce::Colour(0xFF151515u));
+    g.setColour(APP_COLOR_SURFACE);
     g.fillRoundedRectangle(card, 8.0f);
-
-    g.setColour(APP_COLOR_BORDER.withAlpha(0.55f));
+    g.setColour(APP_COLOR_BORDER.withAlpha(0.65f));
     g.drawRoundedRectangle(card.reduced(0.5f), 8.0f, 0.75f);
+  }
 
+  // Theme tab: eight accent samples so the hue names read at a glance.
+  if (activeTab == SettingsTab::Themes)
+  {
+    static const juce::uint32 swatches[8] = {
+        0xFF2E8FD6u, 0xFFD97324u, 0xFF8A68DCu, 0xFFD95694u,
+        0xFF35A363u, 0xFFD14E4Eu, 0xFF858F9Du, 0xFFD2A21Fu};
+    const int y = static_cast<int>(accentHueComboBox.getBounds().getBottom()) + 40;
+    const int size = 28;
+    const int gap = 14;
+    const int total = 8 * size + 7 * gap;
+    int x = cardBounds.getCentreX() - total / 2;
+    for (int i = 0; i < 8; ++i)
+    {
+      const juce::Rectangle<float> circle(
+          static_cast<float>(x), static_cast<float>(y), static_cast<float>(size),
+          static_cast<float>(size));
+      g.setColour(juce::Colour(swatches[i]));
+      g.fillEllipse(circle);
+      if (i == accentHue)
+      {
+        g.setColour(APP_COLOR_TEXT_PRIMARY);
+        g.drawEllipse(circle.expanded(3.0f), 2.0f);
+      }
+      x += size + gap;
+    }
   }
 }
 
 void SettingsComponent::resized()
 {
   auto bounds = getLocalBounds().reduced(16);
-  tabListBounds = {};
 
-  auto place = [](juce::Component &component, juce::Rectangle<int> area)
+  // Six tabs across the top.
+  tabListBounds = bounds.removeFromTop(36);
+  auto tabArea = tabListBounds.reduced(4, 3);
+  const int tabGap = 5;
+  const int tabWidth = (tabArea.getWidth() - tabGap * (kTabCount - 1)) / kTabCount;
+  for (int i = 0; i < kTabCount; ++i)
   {
-    if (component.getBounds() != area)
-      component.setBounds(area);
-  };
-
-  const int sidebarWidth = 140;
-  if (kShowSettingsTabSelector)
-  {
-    sidebarBounds = bounds.removeFromLeft(sidebarWidth);
-
-    auto tabAreaBounds = sidebarBounds.reduced(8, 10);
-    const int tabHeight = 32;
-    const int tabGap = 6;
-    const int tabCount = audioTabButton.isVisible() ? 2 : 1;
-    const int tabContainerHeight =
-        16 + tabCount * tabHeight + (tabCount - 1) * tabGap;
-    tabListBounds =
-        tabAreaBounds.withHeight(juce::jmin(tabAreaBounds.getHeight(), tabContainerHeight));
-
-    auto tabArea = tabListBounds.reduced(8, 8);
-    place(generalTabButton, tabArea.removeFromTop(tabHeight));
-    if (audioTabButton.isVisible())
-    {
-      tabArea.removeFromTop(tabGap);
-      place(audioTabButton, tabArea.removeFromTop(tabHeight));
-    }
-
-    bounds.removeFromLeft(10);
+    auto area = tabArea.removeFromLeft(i == kTabCount - 1 ? tabArea.getWidth()
+                                                         : tabWidth);
+    tabButtons[static_cast<size_t>(i)].setBounds(area);
+    if (i < kTabCount - 1)
+      tabArea.removeFromLeft(tabGap);
   }
-  else
-  {
-    sidebarBounds = {};
-    tabListBounds = {};
-    place(generalTabButton, {});
-    place(audioTabButton, {});
-  }
+  bounds.removeFromTop(8);
 
-  if (kShowSettingsTabSelector)
-    place(versionLabel,
-          juce::Rectangle<int>(sidebarBounds.getX() + 8,
-                               sidebarBounds.getBottom() - 26,
-                               sidebarBounds.getWidth() - 16, 20));
-  else
-    place(versionLabel,
-          juce::Rectangle<int>(getLocalBounds().getX() + 16,
-                               getLocalBounds().getBottom() - 24, 200, 20));
-
-  auto titleArea = bounds.removeFromTop(34);
-  place(titleLabel, titleArea);
+  auto titleArea = bounds.removeFromTop(30);
+  versionLabel.setBounds(titleArea.removeFromRight(140));
+  titleLabel.setBounds(titleArea);
   bounds.removeFromTop(6);
 
   cardBounds = bounds;
   auto content = cardBounds.reduced(16, 12);
+  infoLabel.setBounds({});
+  shortcutsComponent->setBounds({});
+  aboutTitleLabel.setBounds({});
+  aboutTextLabel.setBounds({});
 
-  // V2 0.2.x (D-420): 10 rows fit the 540 px minimum with room for the info
-  // card; the old 32 px rows + fixed 56 px info did not fit even at 720x520.
-  // 0.5.9 (D-500): la fila Idioma entra en el mismo mínimo sin bajar 540:
-  // las once filas usan 28 px + 4 de hueco (antes 30 + 6).
-  const int rowHeight = 28;
-  const int rowGap = 4;
-  // V2 (D-420): both widths come from the available card. The old lower bounds
-  // (label 180 + control 190) were wider than the card at the minimum size, so
-  // the control overlapped the label.
-  const int controlWidth =
-      juce::jlimit(150, 300, content.getWidth() / 3);
-  const int labelWidth =
-      juce::jmax(0, content.getWidth() - controlWidth - 24);
-
-  auto layoutRow = [&](juce::Label &label, juce::Component &control)
+  if (activeTab == SettingsTab::Shortcuts)
   {
-    auto row = content.removeFromTop(rowHeight);
-    auto labelArea = row.removeFromLeft(labelWidth);
-    auto controlArea = row.removeFromRight(controlWidth);
-    place(label, labelArea);
-    place(control, controlArea.reduced(0, 2));
-    content.removeFromTop(rowGap);
-  };
-
-  if (activeTab == SettingsTab::General)
+    shortcutsComponent->setBounds(cardBounds.reduced(8));
+    return;
+  }
+  if (activeTab == SettingsTab::About)
   {
-    layoutRow(deviceLabel, deviceComboBox);
-
-    if (gpuDeviceLabel.isVisible())
-    {
-      layoutRow(gpuDeviceLabel, gpuDeviceComboBox);
-    }
-
-    layoutRow(pitchDetectorLabel, pitchDetectorComboBox);
-    layoutRow(languageLabel, languageComboBox);
-    layoutRow(selectionAuditionLabel, selectionAuditionToggle);
-    layoutRow(gameChunksDebugLabel, segmentsDebugToggle);
-    layoutRow(gameValuesDebugLabel, gameValuesDebugToggle);
-    layoutRow(noteFramesDebugLabel, noteFramesDebugToggle);
-    layoutRow(actualF0DebugLabel, actualF0DebugToggle);
-    layoutRow(cleanedF0DebugLabel, cleanedF0DebugToggle);
-    layoutRow(uvInterpolationDebugLabel, uvInterpolationDebugToggle);
-    layoutRow(vocoderF0DebugLabel, vocoderF0DebugToggle);
-
-    // The height follows the text instead of a fixed 56 px, so the DirectML
-    // help cannot be cut off at the minimum size or in another language. If the
-    // card is somehow shorter than the text, keep the last available pixels
-    // rather than drawing outside the component.
-    const int wantedHeight = getInfoTextRequiredHeight();
-    const int availableHeight = juce::jmax(0, content.getHeight() - 12);
-    place(infoLabel,
-          content.removeFromTop(juce::jmin(wantedHeight, availableHeight)));
-    content.removeFromTop(12);
+    aboutTitleLabel.setBounds(content.removeFromTop(28));
+    content.removeFromTop(8);
+    aboutTextLabel.setBounds(content);
+    return;
   }
 
-  if (!pluginMode && deviceManager != nullptr &&
-      activeTab == SettingsTab::Audio)
+  layoutRowsForActiveTab(content);
+}
+
+void SettingsComponent::layoutRow(juce::Label &label, juce::Component &control,
+                                  juce::Rectangle<int> &area)
+{
+  const int rowHeight = 28;
+  const int rowGap = 5;
+  const int controlWidth = juce::jlimit(150, 300, area.getWidth() / 3);
+  const int labelWidth = juce::jmax(0, area.getWidth() - controlWidth - 24);
+  auto row = area.removeFromTop(rowHeight);
+  label.setBounds(row.removeFromLeft(labelWidth));
+  control.setBounds(row.removeFromRight(controlWidth).reduced(0, 2));
+  area.removeFromTop(rowGap);
+}
+
+void SettingsComponent::layoutRowsForActiveTab(juce::Rectangle<int> content)
+{
+  switch (activeTab)
   {
-    layoutRow(audioDeviceTypeLabel, audioDeviceTypeComboBox);
-    layoutRow(audioOutputLabel, audioOutputComboBox);
-    layoutRow(sampleRateLabel, sampleRateComboBox);
-    layoutRow(bufferSizeLabel, bufferSizeComboBox);
-    layoutRow(outputChannelsLabel, outputChannelsComboBox);
+  case SettingsTab::General:
+    layoutRow(languageLabel, languageComboBox, content);
+    layoutRow(notationLabel, notationComboBox, content);
+    layoutRow(pianoKeyAuditionLabel, pianoKeyAuditionToggle, content);
+    layoutRow(selectionAuditionLabel, selectionAuditionToggle, content);
+    break;
+  case SettingsTab::Engine:
+    layoutRow(deviceLabel, deviceComboBox, content);
+    if (gpuDeviceLabel.isVisible())
+      layoutRow(gpuDeviceLabel, gpuDeviceComboBox, content);
+    layoutRow(pitchDetectorLabel, pitchDetectorComboBox, content);
+    layoutRow(referencePitchLabel, referencePitchComboBox, content);
+    layoutRow(defaultGridLabel, defaultGridComboBox, content);
+    if (!pluginMode && deviceManager != nullptr)
+    {
+      layoutRow(audioDeviceTypeLabel, audioDeviceTypeComboBox, content);
+      layoutRow(audioOutputLabel, audioOutputComboBox, content);
+      layoutRow(sampleRateLabel, sampleRateComboBox, content);
+      layoutRow(bufferSizeLabel, bufferSizeComboBox, content);
+      layoutRow(outputChannelsLabel, outputChannelsComboBox, content);
+    }
+    content.removeFromTop(4);
+    infoLabel.setBounds(content.removeFromTop(
+        juce::jmin(content.getHeight(), getInfoTextRequiredHeight())));
+    break;
+  case SettingsTab::Themes:
+    layoutRow(themeModeLabel, themeModeComboBox, content);
+    layoutRow(accentHueLabel, accentHueComboBox, content);
+    break;
+  case SettingsTab::Debug:
+    layoutRow(gameChunksDebugLabel, segmentsDebugToggle, content);
+    layoutRow(gameValuesDebugLabel, gameValuesDebugToggle, content);
+    layoutRow(noteFramesDebugLabel, noteFramesDebugToggle, content);
+    layoutRow(uvInterpolationDebugLabel, uvInterpolationDebugToggle, content);
+    layoutRow(actualF0DebugLabel, actualF0DebugToggle, content);
+    layoutRow(cleanedF0DebugLabel, cleanedF0DebugToggle, content);
+    layoutRow(vocoderF0DebugLabel, vocoderF0DebugToggle, content);
+    break;
+  default:
+    break;
   }
 }
 
 SettingsComponent::ContentSize SettingsComponent::getMinimumContentSize() const
 {
-  const bool audioTab = !pluginMode && deviceManager != nullptr &&
-                        activeTab == SettingsTab::Audio;
-  return audioTab ? ContentSize{kAudioMinimumWidth, kAudioMinimumHeight}
-                  : ContentSize{kGeneralMinimumWidth, kGeneralMinimumHeight};
+  const bool standalone = !pluginMode && deviceManager != nullptr;
+  return standalone ? ContentSize{kAudioMinimumWidth, kAudioMinimumHeight}
+                    : ContentSize{kGeneralMinimumWidth, kGeneralMinimumHeight};
 }
 
 SettingsComponent::ContentSize SettingsComponent::getPreferredContentSize() const
 {
-  const bool audioTab = !pluginMode && deviceManager != nullptr &&
-                        activeTab == SettingsTab::Audio;
-  // 0.4.0 (V2): one extra General row (selection audition).
-  return audioTab ? ContentSize{820, 740} : ContentSize{720, 596};
+  switch (activeTab)
+  {
+  case SettingsTab::Engine:
+    return !pluginMode && deviceManager != nullptr ? ContentSize{820, 620}
+                                                   : ContentSize{740, 520};
+  case SettingsTab::Shortcuts:
+    return {800, 640};
+  case SettingsTab::About:
+    return {760, 520};
+  case SettingsTab::Themes:
+    return {720, 440};
+  case SettingsTab::Debug:
+    return {720, 440};
+  default:
+    return {720, 500};
+  }
 }
-
-
-
 
 void SettingsComponent::comboBoxChanged(juce::ComboBox *comboBox)
 {
@@ -624,63 +632,36 @@ void SettingsComponent::comboBoxChanged(juce::ComboBox *comboBox)
     if (canChangeDevice && !canChangeDevice())
     {
       for (int i = 0; i < deviceComboBox.getNumItems(); ++i)
-      {
         if (deviceComboBox.getItemText(i) == lastConfirmedDevice)
         {
-          deviceComboBox.setSelectedItemIndex(i,
-                                              juce::dontSendNotification);
+          deviceComboBox.setSelectedItemIndex(i, juce::dontSendNotification);
           break;
         }
-      }
       currentDevice = lastConfirmedDevice;
       updateGPUDeviceList(currentDevice);
       gpuDeviceComboBox.setSelectedId(lastConfirmedGpuDeviceId + 1,
                                       juce::dontSendNotification);
-      infoLabel.setText(TR("settings.device_locked"),
-                        juce::dontSendNotification);
+      infoLabel.setText(TR("settings.device_locked"), juce::dontSendNotification);
       updateTabVisibility();
       updateInfoTextLayout();
       return;
     }
-
     currentDevice = deviceComboBox.getText();
-
-    // Show/hide GPU device selector based on device type
-    bool showGpuDeviceList = shouldShowGpuDeviceList();
-    if (showGpuDeviceList)
-    {
-      // Update GPU device list for the selected device type
+    if (shouldShowGpuDeviceList())
       updateGPUDeviceList(currentDevice);
-    }
     updateTabVisibility();
     saveSettings();
-
-    // Update info label
     if (currentDevice == "CPU")
-    {
       infoLabel.setText(TR("settings.cpu_desc"), juce::dontSendNotification);
-    }
     else if (currentDevice == "CUDA")
-    {
       infoLabel.setText(TR("settings.cuda_desc"), juce::dontSendNotification);
-    }
     else if (currentDevice == "DirectML")
-    {
-      infoLabel.setText(TR("settings.directml_desc"),
-                        juce::dontSendNotification);
-    }
+      infoLabel.setText(TR("settings.directml_desc"), juce::dontSendNotification);
     else if (currentDevice == "CoreML")
-    {
       infoLabel.setText(TR("settings.coreml_desc"), juce::dontSendNotification);
-    }
-
-    // The geometry follows the description: recompute after setting it, not
-    // before (the old order resized with the previous device's text).
     updateInfoTextLayout();
-
     if (onSettingsChanged)
       onSettingsChanged();
-
     lastConfirmedDevice = currentDevice;
     lastConfirmedGpuDeviceId = gpuDeviceId;
   }
@@ -690,8 +671,7 @@ void SettingsComponent::comboBoxChanged(juce::ComboBox *comboBox)
     {
       gpuDeviceComboBox.setSelectedId(lastConfirmedGpuDeviceId + 1,
                                       juce::dontSendNotification);
-      infoLabel.setText(TR("settings.device_locked"),
-                        juce::dontSendNotification);
+      infoLabel.setText(TR("settings.device_locked"), juce::dontSendNotification);
       return;
     }
     gpuDeviceId = gpuDeviceComboBox.getSelectedId() - 1;
@@ -701,21 +681,64 @@ void SettingsComponent::comboBoxChanged(juce::ComboBox *comboBox)
     lastConfirmedGpuDeviceId = gpuDeviceId;
   }
   else if (comboBox == &languageComboBox)
-  {
     handleLanguageComboChanged();
-  }
   else if (comboBox == &pitchDetectorComboBox)
   {
-    int selectedId = pitchDetectorComboBox.getSelectedId();
-    if (selectedId == 1)
-      pitchDetectorType = PitchDetectorType::RMVPE;
-    else if (selectedId == 2)
-      pitchDetectorType = PitchDetectorType::FCPE;
-
+    pitchDetectorType = pitchDetectorComboBox.getSelectedId() == 1
+                            ? PitchDetectorType::RMVPE
+                            : PitchDetectorType::FCPE;
     saveSettings();
-
     if (onPitchDetectorChanged)
       onPitchDetectorChanged(pitchDetectorType);
+  }
+  else if (comboBox == &notationComboBox)
+  {
+    notationSolfege = notationComboBox.getSelectedId() == 2;
+    NoteNaming::setSolfege(notationSolfege);
+    if (settingsManager)
+    {
+      settingsManager->setSolfegeNaming(notationSolfege);
+      settingsManager->saveConfig();
+    }
+    if (onNotationChanged)
+      onNotationChanged(notationSolfege);
+  }
+  else if (comboBox == &referencePitchComboBox)
+  {
+    referencePitchHz = juce::jlimit(420, 450, referencePitchComboBox.getSelectedId());
+    if (settingsManager)
+    {
+      settingsManager->setPitchReferenceHz(referencePitchHz);
+      settingsManager->saveConfig();
+    }
+    if (onReferencePitchChanged)
+      onReferencePitchChanged(referencePitchHz);
+  }
+  else if (comboBox == &defaultGridComboBox)
+  {
+    defaultGridDivision = defaultGridComboBox.getSelectedId();
+    if (settingsManager)
+    {
+      settingsManager->setDefaultGridDivision(defaultGridDivision);
+      settingsManager->saveConfig();
+    }
+    if (onDefaultGridChanged)
+      onDefaultGridChanged(defaultGridDivision);
+  }
+  else if (comboBox == &themeModeComboBox || comboBox == &accentHueComboBox)
+  {
+    themeMode = themeModeComboBox.getSelectedId() == 2 ? 1 : 0;
+    accentHue = juce::jlimit(0, 7, accentHueComboBox.getSelectedId() - 1);
+    if (settingsManager)
+    {
+      settingsManager->setThemeMode(themeMode);
+      settingsManager->setAccentHue(accentHue);
+      settingsManager->saveConfig();
+    }
+    applyUiTheme(themeMode, accentHue);
+    repaint();
+    if (onThemeChanged)
+      onThemeChanged(themeMode, accentHue);
   }
   else if (comboBox == &audioDeviceTypeComboBox)
   {
@@ -734,16 +757,15 @@ void SettingsComponent::comboBoxChanged(juce::ComboBox *comboBox)
   {
     followSystemAudioOutput =
         (audioOutputComboBox.getSelectedId() == kFollowSystemOutputId);
-    if (!followSystemAudioOutput && audioOutputComboBox.getSelectedId() > kFollowSystemOutputId)
+    if (!followSystemAudioOutput &&
+        audioOutputComboBox.getSelectedId() > kFollowSystemOutputId)
       preferredAudioOutputDevice = audioOutputComboBox.getText();
     applyAudioSettings();
   }
   else if (comboBox == &sampleRateComboBox ||
            comboBox == &bufferSizeComboBox ||
            comboBox == &outputChannelsComboBox)
-  {
     applyAudioSettings();
-  }
 }
 
 bool SettingsComponent::shouldShowGpuDeviceList() const
@@ -755,16 +777,18 @@ void SettingsComponent::setActiveTab(SettingsTab tab)
 {
   if (activeTab == tab)
     return;
-
   activeTab = tab;
-
-  if (activeTab == SettingsTab::Audio && !pluginMode && deviceManager != nullptr)
-    updateAudioOutputDevices(true);
-
   updateTabButtonStyles();
   updateTabVisibility();
   resized();
   repaint();
+  if (onPreferredSizeChanged)
+    onPreferredSizeChanged();
+}
+
+void SettingsComponent::selectTab(int index)
+{
+  setActiveTab(static_cast<SettingsTab>(juce::jlimit(0, kTabCount - 1, index)));
 }
 
 void SettingsComponent::updateTabButtonStyles()
@@ -772,257 +796,291 @@ void SettingsComponent::updateTabButtonStyles()
   auto applyStyle = [&](juce::TextButton &button, bool isActive)
   {
     const auto activeBg = APP_COLOR_PRIMARY.withAlpha(0.22f);
-    const auto inactiveBg = APP_COLOR_SURFACE_ALT.withAlpha(0.75f);
+    const auto inactiveBg = APP_COLOR_SURFACE_ALT.withAlpha(0.65f);
     const auto activeText = APP_COLOR_TEXT_PRIMARY;
     const auto inactiveText = APP_COLOR_TEXT_MUTED;
-
-    if (isActive)
-    {
-      button.setColour(juce::TextButton::buttonColourId, activeBg);
-      button.setColour(juce::TextButton::buttonOnColourId, activeBg);
-      button.setColour(juce::TextButton::textColourOffId, activeText);
-      button.setColour(juce::TextButton::textColourOnId, activeText);
-    }
-    else
-    {
-      button.setColour(juce::TextButton::buttonColourId, inactiveBg);
-      button.setColour(juce::TextButton::buttonOnColourId, inactiveBg);
-      button.setColour(juce::TextButton::textColourOffId, inactiveText);
-      button.setColour(juce::TextButton::textColourOnId, inactiveText);
-    }
-
+    button.setColour(juce::TextButton::buttonColourId, isActive ? activeBg : inactiveBg);
+    button.setColour(juce::TextButton::buttonOnColourId, isActive ? activeBg : inactiveBg);
+    button.setColour(juce::TextButton::textColourOffId, isActive ? activeText : inactiveText);
+    button.setColour(juce::TextButton::textColourOnId, isActive ? activeText : inactiveText);
     button.getProperties().set("isActiveTab", isActive);
   };
-
-  applyStyle(generalTabButton, activeTab == SettingsTab::General);
-  applyStyle(audioTabButton, activeTab == SettingsTab::Audio);
+  for (int i = 0; i < kTabCount; ++i)
+    applyStyle(tabButtons[static_cast<size_t>(i)],
+               static_cast<int>(activeTab) == i);
 }
 
 void SettingsComponent::updateTabVisibility()
 {
-  const bool showGeneral = (activeTab == SettingsTab::General);
-  const bool showAudio =
-      (!pluginMode && deviceManager != nullptr &&
-       activeTab == SettingsTab::Audio);
-  const bool showGpuDeviceList = shouldShowGpuDeviceList();
+  const bool general = activeTab == SettingsTab::General;
+  const bool engine = activeTab == SettingsTab::Engine;
+  const bool themes = activeTab == SettingsTab::Themes;
+  const bool debug = activeTab == SettingsTab::Debug;
+  const bool shortcuts = activeTab == SettingsTab::Shortcuts;
+  const bool about = activeTab == SettingsTab::About;
+  const bool showGpu = engine && shouldShowGpuDeviceList();
+  const bool standalone = !pluginMode && deviceManager != nullptr;
 
-  deviceLabel.setVisible(showGeneral);
-  deviceComboBox.setVisible(showGeneral);
-  gpuDeviceLabel.setVisible(showGeneral && showGpuDeviceList);
-  gpuDeviceComboBox.setVisible(showGeneral && showGpuDeviceList);
-  pitchDetectorLabel.setVisible(showGeneral);
-  pitchDetectorComboBox.setVisible(showGeneral);
-  gameChunksDebugLabel.setVisible(showGeneral);
-  segmentsDebugToggle.setVisible(showGeneral);
-  gameValuesDebugLabel.setVisible(showGeneral);
-  gameValuesDebugToggle.setVisible(showGeneral);
-  noteFramesDebugLabel.setVisible(showGeneral);
-  noteFramesDebugToggle.setVisible(showGeneral);
-  uvInterpolationDebugLabel.setVisible(showGeneral);
-  uvInterpolationDebugToggle.setVisible(showGeneral);
-  actualF0DebugLabel.setVisible(showGeneral);
-  actualF0DebugToggle.setVisible(showGeneral);
-  cleanedF0DebugLabel.setVisible(showGeneral);
-  cleanedF0DebugToggle.setVisible(showGeneral);
-  vocoderF0DebugLabel.setVisible(showGeneral);
-  vocoderF0DebugToggle.setVisible(showGeneral);
-  infoLabel.setVisible(showGeneral);
-
-  audioDeviceTypeLabel.setVisible(showAudio);
-  audioDeviceTypeComboBox.setVisible(showAudio);
-  audioOutputLabel.setVisible(showAudio);
-  audioOutputComboBox.setVisible(showAudio);
-  sampleRateLabel.setVisible(showAudio);
-  sampleRateComboBox.setVisible(showAudio);
-  bufferSizeLabel.setVisible(showAudio);
-  bufferSizeComboBox.setVisible(showAudio);
-  outputChannelsLabel.setVisible(showAudio);
-  outputChannelsComboBox.setVisible(showAudio);
-
-  generalTabButton.setVisible(kShowSettingsTabSelector);
-  audioTabButton.setVisible(kShowSettingsTabSelector &&
-                            !pluginMode && deviceManager != nullptr);
-
-  if (pluginMode || deviceManager == nullptr)
-    setActiveTab(SettingsTab::General);
+  const auto setVisible = [](std::initializer_list<juce::Component *> items,
+                             bool visible)
+  {
+    for (auto *component : items)
+      component->setVisible(visible);
+  };
+  setVisible({&languageLabel, &languageComboBox, &notationLabel,
+              &notationComboBox, &pianoKeyAuditionLabel,
+              &pianoKeyAuditionToggle, &selectionAuditionLabel,
+              &selectionAuditionToggle}, general);
+  setVisible({&deviceLabel, &deviceComboBox, &pitchDetectorLabel,
+              &pitchDetectorComboBox, &referencePitchLabel,
+              &referencePitchComboBox, &defaultGridLabel,
+              &defaultGridComboBox, &infoLabel}, engine);
+  gpuDeviceLabel.setVisible(showGpu);
+  gpuDeviceComboBox.setVisible(showGpu);
+  setVisible({&themeModeLabel, &themeModeComboBox, &accentHueLabel,
+              &accentHueComboBox}, themes);
+  shortcutsComponent->setVisible(shortcuts);
+  setVisible({&gameChunksDebugLabel, &segmentsDebugToggle,
+              &gameValuesDebugLabel, &gameValuesDebugToggle,
+              &noteFramesDebugLabel, &noteFramesDebugToggle,
+              &uvInterpolationDebugLabel, &uvInterpolationDebugToggle,
+              &actualF0DebugLabel, &actualF0DebugToggle,
+              &cleanedF0DebugLabel, &cleanedF0DebugToggle,
+              &vocoderF0DebugLabel, &vocoderF0DebugToggle}, debug);
+  aboutTitleLabel.setVisible(about);
+  aboutTextLabel.setVisible(about);
+  setVisible({&audioDeviceTypeLabel, &audioDeviceTypeComboBox,
+              &audioOutputLabel, &audioOutputComboBox, &sampleRateLabel,
+              &sampleRateComboBox, &bufferSizeLabel, &bufferSizeComboBox,
+              &outputChannelsLabel, &outputChannelsComboBox},
+             engine && standalone);
 }
 
 void SettingsComponent::updateDeviceList()
 {
-  deviceComboBox.clear();
-
-  auto devices = getAvailableDevices();
-  int selectedIndex = 0;
-
-  // A DirectML runtime can be installed even when Windows exposes no usable
-  // hardware adapter. Do not retain a stale GPU choice in that case.
-  if (!devices.contains(currentDevice))
-  {
-    currentDevice = "CPU";
-    gpuDeviceId = 0;
-  }
-
-  const bool shouldUseDefaultDevice =
-      settingsManager == nullptr || !settingsManager->hasStoredDevice();
-
-  // Auto-select based on compile-time flags until the user saves a preference.
-  if (shouldUseDefaultDevice && currentDevice == "CPU")
-  {
-#if defined(_WIN32) && defined(USE_DIRECTML)
-    // On Windows, prefer DirectML when the runtime exposes the provider.
-    for (int i = 0; i < devices.size(); ++i)
-    {
-      if (devices[i] == "DirectML")
-      {
-        selectedIndex = i;
-        currentDevice = devices[i];
-        gpuDeviceId = GpuDeviceList::getDefaultDeviceIndex(currentDevice);
-        break;
-      }
-    }
-#elif defined(USE_CUDA)
-    // If CUDA is compiled in, default to CUDA
-    for (int i = 0; i < devices.size(); ++i)
-    {
-      if (devices[i] == "CUDA")
-      {
-        selectedIndex = i;
-        currentDevice = devices[i];
-        break;
-      }
-    }
-#else
-    // No GPU compiled in, stay on CPU
-#endif
-  }
-
+  deviceComboBox.clear(juce::dontSendNotification);
+  const auto devices = getAvailableDevices();
+  int selectedId = 0;
   for (int i = 0; i < devices.size(); ++i)
   {
     deviceComboBox.addItem(devices[i], i + 1);
     if (devices[i] == currentDevice)
-      selectedIndex = i;
+      selectedId = i + 1;
   }
-
-  deviceComboBox.setSelectedItemIndex(selectedIndex,
-                                      juce::dontSendNotification);
-
-  // Update info for initially selected device
-  comboBoxChanged(&deviceComboBox);
+  if (selectedId == 0 && devices.size() > 0)
+  {
+    selectedId = 1;
+    currentDevice = devices[0];
+  }
+  deviceComboBox.setSelectedId(selectedId, juce::dontSendNotification);
+  if (shouldShowGpuDeviceList())
+    updateGPUDeviceList(currentDevice);
+  updateTabVisibility();
+  resized();
 }
 
 void SettingsComponent::updateGPUDeviceList(const juce::String &deviceType)
 {
-  gpuDeviceComboBox.clear();
-
-  const auto deviceNames = GpuDeviceList::getDeviceNames(deviceType);
-  for (int i = 0; i < deviceNames.size(); ++i)
-    gpuDeviceComboBox.addItem(deviceNames[i], i + 1);
-
-  if (gpuDeviceComboBox.getNumItems() == 0)
+  gpuDeviceComboBox.clear(juce::dontSendNotification);
+  const auto names = GpuDeviceList::getDeviceNames(deviceType);
+  for (int i = 0; i < names.size(); ++i)
+    gpuDeviceComboBox.addItem(names[i], i + 1);
+  if (gpuDeviceComboBox.getNumItems() > 0)
   {
-    if (deviceType == "CPU")
-      return;
+    const int wanted = juce::jlimit(0, gpuDeviceComboBox.getNumItems() - 1, gpuDeviceId);
+    gpuDeviceComboBox.setSelectedId(wanted + 1, juce::dontSendNotification);
+  }
+  gpuDeviceLabel.setVisible(activeTab == SettingsTab::Engine);
+  gpuDeviceComboBox.setVisible(activeTab == SettingsTab::Engine);
+}
 
-    // A provider that picks its own device still gets a row, so the control
-    // does not vanish and leave the user wondering what it is running on.
-    gpuDeviceComboBox.addItem(TR("settings.default_gpu"), 1);
+void SettingsComponent::setCommandManager(juce::ApplicationCommandManager *manager)
+{
+  if (shortcutsComponent != nullptr)
+    shortcutsComponent->setCommandManager(manager);
+}
+
+bool SettingsComponent::isCapturingShortcut() const
+{
+  return shortcutsComponent != nullptr && shortcutsComponent->isCapturing();
+}
+
+bool SettingsComponent::keyPressed(const juce::KeyPress &key)
+{
+  if (shortcutsComponent != nullptr && shortcutsComponent->keyPressed(key))
+    return true;
+  return false;
+}
+
+void SettingsComponent::updateAboutText()
+{
+#ifdef TUNEX_VERSION_STRING
+  const juce::String version = TUNEX_VERSION_STRING;
+#else
+  const juce::String version = "0.6.4";
+#endif
+  aboutTitleLabel.setText("TuneX v" + version, juce::dontSendNotification);
+  aboutTextLabel.setText(
+      localisedOr("settings.about_lineage",
+                  "Origen: HachiTune (KCKT0112 y colaboradores) -> PitchNet 0.7.2 "
+                  "(Session Loops) -> Kinu Tune (Keinoaza) -> TuneX (German Aguirre / GerX).\n\n"
+                  "Editor monofonico de afinacion gratuito y de codigo abierto, "
+                  "licencia AGPL-3.0. Motor pitchcore (PSOLA clasico, espectral y neuronal); "
+                  "detector FCPE (MIT); vocoder PC-NSF-HiFiGAN (CC BY-NC-SA 4.0, pesos aparte). "
+                  "ARA2 (Apache-2.0) y JUCE (AGPL).\n\n"
+                  "Copyright (C) 2026 Keinoaza, German Aguirre (GerX), Session Loops y "
+                  "colaboradores de HachiTune.\n\n"
+                  "TuneX no esta afiliado a Session Loops, HachiTune, OpenVPI, Steinberg, "
+                  "Celemony ni Apple. Sin garantia."),
+      juce::dontSendNotification);
+}
+
+void SettingsComponent::refreshLocalisedText()
+{
+  titleLabel.setText(TR("settings.title"), juce::dontSendNotification);
+  const std::array<const char *, kTabCount> tabKeys = {
+      "settings.general", "settings.engine", "settings.themes",
+      "settings.shortcuts", "settings.debug", "settings.about"};
+  const std::array<const char *, kTabCount> tabFallbacks = {
+      "General", "Motor", "Temas", "Atajos", "Depuracion", "Acerca de"};
+  for (int i = 0; i < kTabCount; ++i)
+    tabButtons[static_cast<size_t>(i)].setButtonText(
+        localisedOr(tabKeys[static_cast<size_t>(i)],
+                    tabFallbacks[static_cast<size_t>(i)]));
+
+  refreshLanguageRow();
+  notationLabel.setText(localisedOr("settings.notation", "Cifrado"), juce::dontSendNotification);
+  notationComboBox.clear(juce::dontSendNotification);
+  notationComboBox.addItem(localisedOr("settings.notation_anglo", "C-D-E (anglosajon)"), 1);
+  notationComboBox.addItem(localisedOr("settings.notation_solfege", "Do-Re-Mi (latino)"), 2);
+  notationComboBox.setSelectedId(notationSolfege ? 2 : 1, juce::dontSendNotification);
+  pianoKeyAuditionLabel.setText(
+      localisedOr("settings.piano_key_audition", "Escuchar notas del piano"),
+      juce::dontSendNotification);
+  selectionAuditionLabel.setText(TR("settings.selection_audition"),
+                                 juce::dontSendNotification);
+
+  deviceLabel.setText(TR("settings.device"), juce::dontSendNotification);
+  gpuDeviceLabel.setText(TR("settings.gpu_device"), juce::dontSendNotification);
+  pitchDetectorLabel.setText(TR("settings.pitch_detector"), juce::dontSendNotification);
+  referencePitchLabel.setText(
+      localisedOr("settings.reference_pitch", "Afinacion de referencia (La4)"),
+      juce::dontSendNotification);
+  defaultGridLabel.setText(localisedOr("settings.default_grid", "Grilla por defecto"),
+                           juce::dontSendNotification);
+  infoLabel.setText(infoLabel.getText(), juce::dontSendNotification);
+
+  themeModeLabel.setText(localisedOr("settings.theme_mode", "Tema"), juce::dontSendNotification);
+  themeModeComboBox.clear(juce::dontSendNotification);
+  themeModeComboBox.addItem(localisedOr("settings.theme_dark", "Oscuro"), 1);
+  themeModeComboBox.addItem(localisedOr("settings.theme_light", "Claro"), 2);
+  themeModeComboBox.setSelectedId(themeMode == 1 ? 2 : 1, juce::dontSendNotification);
+  accentHueLabel.setText(localisedOr("settings.accent_hue", "Color de acento"),
+                         juce::dontSendNotification);
+  accentHueComboBox.clear(juce::dontSendNotification);
+  static const char *hueKeys[] = {
+      "hue.azul", "hue.naranja", "hue.violeta", "hue.rosa",
+      "hue.verde", "hue.rojo", "hue.gris", "hue.amarillo"};
+  static const char *hueFallbacks[] = {
+      "Azul", "Naranja", "Violeta", "Rosa", "Verde", "Rojo", "Gris", "Amarillo"};
+  for (int i = 0; i < 8; ++i)
+    accentHueComboBox.addItem(localisedOr(hueKeys[i], hueFallbacks[i]), i + 1);
+  accentHueComboBox.setSelectedId(accentHue + 1, juce::dontSendNotification);
+
+  segmentsDebugToggle.setButtonText("");
+  gameChunksDebugLabel.setText(TR("settings.debug_game_chunks"),
+                               juce::dontSendNotification);
+  gameValuesDebugToggle.setButtonText("");
+  gameValuesDebugLabel.setText(TR("settings.debug_game_values"),
+                               juce::dontSendNotification);
+  noteFramesDebugToggle.setButtonText("");
+  noteFramesDebugLabel.setText(TR("settings.debug_note_frames"),
+                               juce::dontSendNotification);
+  uvInterpolationDebugToggle.setButtonText("");
+  uvInterpolationDebugLabel.setText(TR("settings.debug_uv_f0"),
+                                    juce::dontSendNotification);
+  actualF0DebugToggle.setButtonText("");
+  actualF0DebugLabel.setText(TR("settings.debug_raw_f0"),
+                             juce::dontSendNotification);
+  cleanedF0DebugToggle.setButtonText("");
+  cleanedF0DebugLabel.setText(TR("settings.debug_cleaned_f0"),
+                              juce::dontSendNotification);
+  vocoderF0DebugToggle.setButtonText("");
+  vocoderF0DebugLabel.setText(TR("settings.debug_vocoder_f0"),
+                              juce::dontSendNotification);
+
+  if (!pluginMode && deviceManager != nullptr)
+  {
+    audioDeviceTypeLabel.setText(TR("settings.audio_driver"),
+                                 juce::dontSendNotification);
+    audioOutputLabel.setText(TR("settings.audio_output"),
+                             juce::dontSendNotification);
+    sampleRateLabel.setText(TR("settings.sample_rate"),
+                            juce::dontSendNotification);
+    bufferSizeLabel.setText(TR("settings.buffer_size"),
+                            juce::dontSendNotification);
+    outputChannelsLabel.setText(TR("settings.output_channels"),
+                                juce::dontSendNotification);
   }
 
-  const int defaultIndex = GpuDeviceList::getDefaultDeviceIndex(deviceType);
-  const bool hasStoredId =
-      settingsManager != nullptr && settingsManager->hasStoredGpuDeviceId();
-
-  // An id the user chose wins, as long as this provider still has that device.
-  // Anything else - never chosen, or carried over from a provider that
-  // enumerated more devices - falls back to the provider's own default.
-  int index = hasStoredId ? gpuDeviceId : defaultIndex;
-  if (!juce::isPositiveAndBelow(index, gpuDeviceComboBox.getNumItems()))
-    index = defaultIndex;
-  if (!juce::isPositiveAndBelow(index, gpuDeviceComboBox.getNumItems()))
-    index = 0;
-
-  gpuDeviceId = index;
-  gpuDeviceComboBox.setSelectedId(index + 1, juce::dontSendNotification);
+  updateAboutText();
+  if (shortcutsComponent)
+    shortcutsComponent->refreshLabels();
+  updateTabButtonStyles();
+  updateTabVisibility();
+  resized();
+  repaint();
 }
 
 juce::StringArray SettingsComponent::getAvailableDevices()
 {
   juce::StringArray devices;
-
-  // CPU is always available
   devices.add("CPU");
-
 #ifdef HAVE_ONNXRUNTIME
-  if (OnnxRuntime::isAvailable()) try
-  {
-    // Get providers that are compiled into the ONNX Runtime library
-    auto availableProviders = Ort::GetAvailableProviders();
-
-    // Check which providers are available
-    bool hasCuda = false, hasDml = false, hasCoreML = false,
-         hasTensorRT = false;
-
-    for (const auto &provider : availableProviders)
+  if (OnnxRuntime::isAvailable())
+    try
     {
-      juce::String providerStr(provider);
-
-      if (providerStr == "CUDAExecutionProvider")
-        hasCuda = true;
-      else if (providerStr == "DmlExecutionProvider")
-        hasDml = true;
-      else if (providerStr == "CoreMLExecutionProvider")
-        hasCoreML = true;
-      else if (providerStr == "TensorrtExecutionProvider")
-        hasTensorRT = true;
-    }
-
-    // Add available GPU providers based on compile-time flags
-    // DML and CUDA are mutually exclusive
+      auto availableProviders = Ort::GetAvailableProviders();
+      bool hasCuda = false, hasDml = false, hasCoreML = false,
+           hasTensorRT = false;
+      for (const auto &provider : availableProviders)
+      {
+        const juce::String providerStr(provider);
+        if (providerStr == "CUDAExecutionProvider")
+          hasCuda = true;
+        else if (providerStr == "DmlExecutionProvider")
+          hasDml = true;
+        else if (providerStr == "CoreMLExecutionProvider")
+          hasCoreML = true;
+        else if (providerStr == "TensorrtExecutionProvider")
+          hasTensorRT = true;
+      }
 #ifdef USE_DIRECTML
-    if (hasDml
+      if (hasDml
 #ifdef _WIN32
-        && !GpuDeviceList::getDisplayAdapterNames().isEmpty()
+          && !GpuDeviceList::getDisplayAdapterNames().isEmpty()
 #endif
-    )
-    {
-      devices.add("DirectML");
-    }
+      )
+        devices.add("DirectML");
 #elif defined(USE_CUDA)
-    if (hasCuda)
-    {
-      devices.add("CUDA");
-    }
+      if (hasCuda)
+        devices.add("CUDA");
 #else
-    // No GPU compiled in, but show available providers for information
-    if (hasCuda)
-    {
-      devices.add("CUDA");
+      if (hasCuda)
+        devices.add("CUDA");
+      if (hasDml)
+        devices.add("DirectML");
+#endif
+      if (hasCoreML)
+        devices.add("CoreML");
+      if (hasTensorRT)
+        devices.add("TensorRT");
+      juce::ignoreUnused(hasCuda, hasDml, hasCoreML, hasTensorRT);
     }
-    if (hasDml)
+    catch (const std::exception &)
     {
-      devices.add("DirectML");
     }
 #endif
-    if (hasCoreML)
-    {
-      devices.add("CoreML");
-    }
-    if (hasTensorRT)
-    {
-      devices.add("TensorRT");
-    }
-
-    // If no GPU providers found, show info about how to enable them
-    if (!hasCuda && !hasDml && !hasCoreML && !hasTensorRT)
-    {
-    }
-  }
-  catch (const std::exception &e)
-  {
-  }
-#else
-#endif
-
   return devices;
 }
 
@@ -1037,6 +1095,12 @@ void SettingsComponent::loadSettings()
     gpuDeviceId = settingsManager->getGPUDeviceId();
     pitchDetectorType = settingsManager->getPitchDetectorType();
     selectionAuditionEnabled = settingsManager->getSelectionAuditionEnabled();
+    notationSolfege = settingsManager->getSolfegeNaming();
+    pianoKeyAuditionEnabled = settingsManager->getPianoKeyAuditionEnabled();
+    referencePitchHz = settingsManager->getPitchReferenceHz();
+    defaultGridDivision = settingsManager->getDefaultGridDivision();
+    themeMode = settingsManager->getThemeMode();
+    accentHue = settingsManager->getAccentHue();
     followSystemAudioOutput = settingsManager->getFollowSystemAudioOutput();
     preferredAudioOutputDevice = settingsManager->getPreferredAudioOutputDevice();
     showSegmentsDebug = settingsManager->getShowSegmentsDebug();
@@ -1046,53 +1110,47 @@ void SettingsComponent::loadSettings()
     showActualF0Debug = settingsManager->getShowActualF0Debug();
     showCleanedF0Debug = settingsManager->getShowCleanedF0Debug();
     showVocoderF0Debug = settingsManager->getShowVocoderF0Debug();
-
   }
 
-  // Update the ComboBox selection to match loaded settings
   for (int i = 0; i < deviceComboBox.getNumItems(); ++i)
-  {
     if (deviceComboBox.getItemText(i) == currentDevice)
     {
       deviceComboBox.setSelectedItemIndex(i, juce::dontSendNotification);
       break;
     }
-  }
 
-  // Update GPU device ID and visibility
-  bool showGpuDeviceList =
-      (currentDevice == "CUDA" || currentDevice == "DirectML");
-  if (showGpuDeviceList)
-  {
-    // Update GPU device list for the loaded device type
+  const bool showGpu = shouldShowGpuDeviceList();
+  if (showGpu)
     updateGPUDeviceList(currentDevice);
-  }
   gpuDeviceComboBox.setSelectedId(gpuDeviceId + 1, juce::dontSendNotification);
-  gpuDeviceLabel.setVisible(showGpuDeviceList);
-  gpuDeviceComboBox.setVisible(showGpuDeviceList);
+  gpuDeviceLabel.setVisible(showGpu);
+  gpuDeviceComboBox.setVisible(showGpu);
 
-  // Update pitch detector combo box
-  if (pitchDetectorType == PitchDetectorType::RMVPE)
-    pitchDetectorComboBox.setSelectedId(1, juce::dontSendNotification);
-  else if (pitchDetectorType == PitchDetectorType::FCPE)
-    pitchDetectorComboBox.setSelectedId(2, juce::dontSendNotification);
-
+  pitchDetectorComboBox.setSelectedId(
+      pitchDetectorType == PitchDetectorType::RMVPE ? 1 : 2,
+      juce::dontSendNotification);
   selectionAuditionToggle.setToggleState(selectionAuditionEnabled,
                                          juce::dontSendNotification);
-  segmentsDebugToggle.setToggleState(showSegmentsDebug,
-                                     juce::dontSendNotification);
-  gameValuesDebugToggle.setToggleState(showGameValuesDebug,
+  pianoKeyAuditionToggle.setToggleState(pianoKeyAuditionEnabled,
+                                        juce::dontSendNotification);
+  notationComboBox.setSelectedId(notationSolfege ? 2 : 1,
+                                 juce::dontSendNotification);
+  referencePitchComboBox.setSelectedId(juce::jlimit(420, 450, referencePitchHz),
                                        juce::dontSendNotification);
-  noteFramesDebugToggle.setToggleState(showNoteFramesDebug,
-                                       juce::dontSendNotification);
-  uvInterpolationDebugToggle.setToggleState(showUvInterpolationDebug,
-                                            juce::dontSendNotification);
-  actualF0DebugToggle.setToggleState(showActualF0Debug,
-                                     juce::dontSendNotification);
-  cleanedF0DebugToggle.setToggleState(showCleanedF0Debug,
-                                      juce::dontSendNotification);
-  vocoderF0DebugToggle.setToggleState(showVocoderF0Debug,
-                                      juce::dontSendNotification);
+  defaultGridComboBox.setSelectedId(defaultGridDivision, juce::dontSendNotification);
+  themeModeComboBox.setSelectedId(themeMode == 1 ? 2 : 1, juce::dontSendNotification);
+  accentHueComboBox.setSelectedId(accentHue + 1, juce::dontSendNotification);
+
+  segmentsDebugToggle.setToggleState(showSegmentsDebug, juce::dontSendNotification);
+  gameValuesDebugToggle.setToggleState(showGameValuesDebug, juce::dontSendNotification);
+  noteFramesDebugToggle.setToggleState(showNoteFramesDebug, juce::dontSendNotification);
+  uvInterpolationDebugToggle.setToggleState(showUvInterpolationDebug, juce::dontSendNotification);
+  actualF0DebugToggle.setToggleState(showActualF0Debug, juce::dontSendNotification);
+  cleanedF0DebugToggle.setToggleState(showCleanedF0Debug, juce::dontSendNotification);
+  vocoderF0DebugToggle.setToggleState(showVocoderF0Debug, juce::dontSendNotification);
+
+  NoteNaming::setSolfege(notationSolfege);
+  applyUiTheme(themeMode, accentHue);
 
   hasLoadedSettings = true;
   lastConfirmedDevice = currentDevice;
@@ -1104,22 +1162,23 @@ void SettingsComponent::loadSettings()
 
 void SettingsComponent::saveSettings()
 {
-  // Nothing is worth writing before the stored values have been read back.
   if (!hasLoadedSettings)
     return;
 
-  // The language itself is chosen in the parameter panel; this dialog only
-  // writes back whatever is currently in effect, so saving here never
-  // overwrites that choice.
   const juce::String langCode =
       Localization::getInstance().getPersistedLanguageCode();
-
   if (settingsManager)
   {
     settingsManager->setDevice(currentDevice);
     settingsManager->setGPUDeviceId(gpuDeviceId);
     settingsManager->setPitchDetectorType(pitchDetectorType);
     settingsManager->setSelectionAuditionEnabled(selectionAuditionEnabled);
+    settingsManager->setSolfegeNaming(notationSolfege);
+    settingsManager->setPianoKeyAuditionEnabled(pianoKeyAuditionEnabled);
+    settingsManager->setPitchReferenceHz(referencePitchHz);
+    settingsManager->setDefaultGridDivision(defaultGridDivision);
+    settingsManager->setThemeMode(themeMode);
+    settingsManager->setAccentHue(accentHue);
     settingsManager->setLanguage(langCode);
     settingsManager->setShowSegmentsDebug(showSegmentsDebug);
     settingsManager->setShowGameValuesDebug(showGameValuesDebug);
@@ -1490,72 +1549,4 @@ void SettingsComponent::syncToSystemOutputIfNeeded()
 
 
 
-void SettingsComponent::refreshLocalisedText()
-{
-  titleLabel.setText(TR("settings.title"), juce::dontSendNotification);
-  generalTabButton.setButtonText(TR("settings.general"));
-  audioTabButton.setButtonText(TR("settings.audio"));
 
-  deviceLabel.setText(TR("settings.device"), juce::dontSendNotification);
-  gpuDeviceLabel.setText(TR("settings.gpu_device"), juce::dontSendNotification);
-  pitchDetectorLabel.setText(TR("settings.pitch_detector"),
-                             juce::dontSendNotification);
-  refreshLanguageRow();
-  selectionAuditionLabel.setText(TR("settings.selection_audition"),
-                                 juce::dontSendNotification);
-
-  gameChunksDebugLabel.setText(TR("settings.debug_game_chunks"),
-                               juce::dontSendNotification);
-  gameValuesDebugLabel.setText(TR("settings.debug_game_values"),
-                               juce::dontSendNotification);
-  noteFramesDebugLabel.setText(TR("settings.debug_note_frames"),
-                               juce::dontSendNotification);
-  uvInterpolationDebugLabel.setText(TR("settings.debug_uv_f0"),
-                                    juce::dontSendNotification);
-  actualF0DebugLabel.setText(TR("settings.debug_raw_f0"),
-                             juce::dontSendNotification);
-  cleanedF0DebugLabel.setText(TR("settings.debug_cleaned_f0"),
-                              juce::dontSendNotification);
-  vocoderF0DebugLabel.setText(TR("settings.debug_vocoder_f0"),
-                              juce::dontSendNotification);
-
-  if (currentDevice == "CPU")
-    infoLabel.setText(TR("settings.cpu_desc"), juce::dontSendNotification);
-  else if (currentDevice == "CUDA")
-    infoLabel.setText(TR("settings.cuda_desc"), juce::dontSendNotification);
-  else if (currentDevice == "DirectML")
-    infoLabel.setText(TR("settings.directml_desc"), juce::dontSendNotification);
-  else if (currentDevice == "CoreML")
-    infoLabel.setText(TR("settings.coreml_desc"), juce::dontSendNotification);
-
-  updateInfoTextLayout();
-
-  if (!pluginMode && deviceManager != nullptr)
-  {
-    audioDeviceTypeLabel.setText(TR("settings.audio_driver"),
-                                 juce::dontSendNotification);
-    audioOutputLabel.setText(TR("settings.audio_output"),
-                             juce::dontSendNotification);
-    sampleRateLabel.setText(TR("settings.sample_rate"),
-                            juce::dontSendNotification);
-    bufferSizeLabel.setText(TR("settings.buffer_size"),
-                            juce::dontSendNotification);
-    outputChannelsLabel.setText(TR("settings.output_channels"),
-                                juce::dontSendNotification);
-
-    const int selectedChannels = outputChannelsComboBox.getSelectedId();
-    outputChannelsComboBox.clear(juce::dontSendNotification);
-    outputChannelsComboBox.addItem(TR("settings.mono"), 1);
-    outputChannelsComboBox.addItem(TR("settings.stereo"), 2);
-    outputChannelsComboBox.setSelectedId(selectedChannels > 0 ? selectedChannels
-                                                              : 2,
-                                         juce::dontSendNotification);
-
-    updateAudioOutputDevices(true);
-  }
-
-  resized();
-  repaint();
-}
-
-// SettingsOverlay and SettingsDialog implementations are in SettingsOverlay.cpp

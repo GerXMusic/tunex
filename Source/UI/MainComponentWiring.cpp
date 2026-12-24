@@ -396,7 +396,12 @@ void MainComponent::constructWireCallbacks() {
   pianoRoll.onSelectionAuditionDragStarted = [this]()
   { auditionDragStartedFromSelection(); };
   pianoRoll.onPianoKeyAudition = [this](int midiNote)
-  { auditionPianoKey(midiNote); };
+  {
+    if (settingsManager != nullptr &&
+        !settingsManager->getPianoKeyAuditionEnabled())
+      return;
+    auditionPianoKey(midiNote);
+  };
   pianoRoll.onPianoKeyAuditionFinished = [this]()
   { finishPianoKeyAudition(); };
   pianoRoll.onZoomChanged = [this](float pps)
@@ -544,7 +549,27 @@ void MainComponent::updateTrackList(
     const std::vector<MainViewTrackEntry> &tracks,
     const juce::String &activeKey) {
   viewTracks = tracks;
+  activeTrackKey = activeKey;
+  // Drop aliases of tracks that disappeared (their key is session-local).
+  for (auto it = trackAliases.begin(); it != trackAliases.end();)
+  {
+    const bool exists = std::any_of(
+        tracks.begin(), tracks.end(),
+        [&it](const MainViewTrackEntry &track) { return track.key == it->first; });
+    it = exists ? std::next(it) : trackAliases.erase(it);
+  }
   trackListPanel.setTracks(tracks, activeKey);
+  // The effective names feed the "Aplicar" link; republish the guides so the
+  // button answers immediately after a rename or a track switch.
+  refreshMidiGuideUi();
+}
+
+juce::String MainComponent::effectiveTrackName(
+    const MainViewTrackEntry &track) const {
+  const auto it = trackAliases.find(track.key);
+  if (it != trackAliases.end() && it->second.trim().isNotEmpty())
+    return it->second.trim();
+  return track.name.trim();
 }
 
 juce::String MainComponent::midiGuideSourceColour(

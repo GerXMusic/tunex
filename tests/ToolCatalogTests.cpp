@@ -753,12 +753,59 @@ void everyToolHasItsOwnCursorImage() {
 
 } // namespace
 
+void contextMenuTrimmedAndResetHover() {
+  canvasPopupMenu::Content::State state;
+  state.hasNote = true;
+  state.showAdvancedTools = true;
+  state.canRestore = true;
+  state.canRestorePitch = true;
+  state.canRestoreTiming = true;
+  auto choice = std::make_shared<int>(0);
+  canvasPopupMenu::Content content(choice, state);
+  int width = 0;
+  int height = 0;
+  content.getIdealSize(width, height);
+  content.setSize(width, height);
+  content.resized();
+
+  // 0.6.4: no macros in the context menu; 7 remaining actions.
+  CHECK(content.getMainActionCount() == 7);
+  const auto restore = content.getMainActionLabel(6);
+  CHECK(restore.containsIgnoreCase("Restablecer"));
+  for (int i = 0; i < content.getMainActionCount(); ++i) {
+    const auto label = content.getMainActionLabel(i);
+    CHECK(!label.containsIgnoreCase("Corregir"));
+    CHECK(!label.containsIgnoreCase("Cuantizar"));
+    CHECK(!label.containsIgnoreCase("Nivelar"));
+  }
+  // Hover (not click) opens the second card beside the main one.
+  CHECK(!content.isResetOpen());
+  content.hoverRestoreForTest();
+  CHECK(content.isResetOpen());
+  CHECK(content.getMainCardBoundsForTest().getRight() <=
+        content.getResetCardBoundsForTest().getX());
+  CHECK(!content.getResetCardBoundsForTest().intersects(
+      content.getMainCardBoundsForTest()));
+  for (int i = 0; i < 5; ++i) {
+    CHECK(content.isResetButtonVisibleForTest(i));
+    CHECK(!content.getResetButtonBoundsForTest(i).isEmpty());
+  }
+  CHECK(content.getResetLabel(0) == TR("restore.pitch"));
+  CHECK(content.getResetLabel(4) == TR("restore.all"));
+  CHECK(content.isResetLabelEnabled(0));
+  CHECK(!content.isResetLabelEnabled(1));
+  CHECK(content.isResetLabelEnabled(3));
+  std::printf("contextual: sin macros, Restablecer abre al lado por hover\n");
+}
+
 int main() {
   juce::ScopedJuceInitialiser_GUI gui;
+  Localization::getInstance().setLanguage("es");
   catalogOrderAndVariants();
   topBarSubmenuAndExactDispatch();
   narrowWindowAndEdge();
   floatingCardDispatch();
+  contextMenuTrimmedAndResetHover();
   floatingPillMatchesTopBar();
   viewToolsDoNotEdit();
   saveToolIconStrip();

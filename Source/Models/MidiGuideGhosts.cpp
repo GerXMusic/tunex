@@ -2,6 +2,7 @@
 // Part of TuneX, a modified version of PitchNet. Licensed under the GNU
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 #include "MidiGuideGhosts.h"
+#include "../Domain/NoteNaming.h"
 
 #include "../JuceHeader.h"
 
@@ -33,12 +34,10 @@ midiGuideGhostsFor(const GuideSource& guide, const HostTempoMap& tempoMap)
         ghost.startHostSeconds = tempoMap.timeForQuarter(note.startQuarter);
         ghost.endHostSeconds = tempoMap.timeForQuarter(note.endQuarter);
         ghost.pitch = note.pitch;
-        ghost.label =
-            juce::MidiMessage::getMidiNoteName(
-                juce::jlimit(0, 127,
-                             static_cast<int>(std::lround(note.pitch))),
-                true, true, 3)
-                .toStdString();
+        ghost.label = NoteNaming::nameForMidi(
+                          juce::jlimit(0, 127,
+                                       static_cast<int>(std::lround(note.pitch))))
+                          .toStdString();
         if (ghost.endHostSeconds <= ghost.startHostSeconds)
             continue;
         ghosts.push_back(ghost);

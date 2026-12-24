@@ -14,7 +14,9 @@
 
 #include "../Source/UI/SettingsComponent.h"
 #include "../Source/UI/SettingsOverlay.h"
+#include "../Source/UI/SettingsShortcuts.h"
 #include "../Source/Utils/Core/Localization.h"
+#include "../Source/Domain/NoteNaming.h"
 #include "../Source/Utils/Core/OnnxRuntime.h"
 #include "../Source/Utils/Settings/SettingsManager.h"
 #include "../Source/Utils/UI/Theme.h"
@@ -78,18 +80,20 @@ void checkLayoutAt(SettingsComponent &component, const char *where) {  const aut
       }
 
   const auto info = component.getInfoLabelBounds();
-  CHECK(!info.isEmpty());
-  CHECK(info.getHeight() >= component.getInfoTextRequiredHeight());
-  CHECK(info.getBottom() <= bounds.getBottom());
+  if (!info.isEmpty()) {
+    CHECK(!info.isEmpty());
+    CHECK(info.getHeight() >= component.getInfoTextRequiredHeight());
+    CHECK(info.getBottom() <= bounds.getBottom());
 
-  // The DirectML help must fit whole at the label's real width, even when
-  // another device is selected.
-  const int required = SettingsComponent::measureWrappedTextHeight(
-      TR("settings.directml_desc"), AppFont::getFont(15.0f), info.getWidth());
-  if (required > info.getHeight()) {
-    std::printf("  FAIL %s: DirectML necesita %d px, hay %d\n", where, required,
-                info.getHeight());
-    CHECK(false);
+    // The DirectML help must fit whole at the label's real width, even when
+    // another device is selected.
+    const int required = SettingsComponent::measureWrappedTextHeight(
+        TR("settings.directml_desc"), AppFont::getFont(15.0f), info.getWidth());
+    if (required > info.getHeight()) {
+      std::printf("  FAIL %s: DirectML necesita %d px, hay %d\n", where,
+                  required, info.getHeight());
+      CHECK(false);
+    }
   }
 }
 
@@ -103,13 +107,24 @@ int main(int argc, char **argv) {
   SettingsManager manager;
   SettingsComponent component(&manager, nullptr);
   CHECK(component.isPluginMode());
+  // Preserve the machine's persisted preferences: this test writes through the
+  // real config file, so every value it changes is restored before returning.
+  const int initialPitch = component.getReferencePitchHz();
+  const int initialGrid = component.getDefaultGridDivision();
+  const int initialTheme = component.getThemeMode();
+  const int initialHue = component.getAccentHue();
+  const bool initialNotation = component.getNotationSolfege();
 
   const auto minimum = component.getMinimumContentSize();
   const auto preferred = component.getPreferredContentSize();
   CHECK(minimum.width >= 600);
-  CHECK(minimum.height >= 540);
+  CHECK(minimum.height >= 480);
   CHECK(preferred.width >= minimum.width);
   CHECK(preferred.height >= minimum.height);
+  CHECK(component.hasTabs());
+  CHECK(component.getActiveTabIndex() == 0);
+  // General has no debug toggles and no device rows anymore.
+  CHECK(!component.getInfoLabelBounds().isEmpty() == false);
 
   // 0.5.9 (D-500): la fila Idioma existe en General y aplica en caliente.
   CHECK(component.hasLanguageControl());
@@ -120,22 +135,109 @@ int main(int argc, char **argv) {
   component.applyLanguageSelection("es");
   CHECK(Localization::getInstance().getLanguage() == "es");
 
+  // General: C-D-E / Do-Re-Mi is the same scale with another spelling.
+  component.getNotationComboBox().setSelectedId(2, juce::sendNotificationSync);
+  CHECK(component.getNotationSolfege());
+  CHECK(NoteNaming::useSolfege());
+  CHECK(NoteNaming::pitchClassName(1) == "Do#");
+  CHECK(NoteNaming::pitchClassName(0) == "Do");
+  component.getNotationComboBox().setSelectedId(initialNotation ? 2 : 1,
+                                                juce::sendNotificationSync);
+  CHECK(component.getNotationSolfege() == initialNotation);
+  CHECK(NoteNaming::pitchClassName(1) == (initialNotation ? "Do#" : "C#"));
+
   const auto deviceBefore = component.getSelectedDevice();
   const auto gpuBefore = component.getGPUDeviceId();
   const auto detectorBefore = component.getPitchDetectorType();
 
   component.setSize(minimum.width, minimum.height);
-  checkLayoutAt(component, "minimo");
+  checkLayoutAt(component, "general minimo");
   component.setSize(preferred.width, preferred.height);
-  checkLayoutAt(component, "preferido");
+  checkLayoutAt(component, "general preferido");
+
+  // Motor: reference pitch and default grid are persisted values; changing them
+  // notifies the editor. 440 Hz remains the default.
+  component.selectTab(1);
+  CHECK(component.getActiveTabIndex() == 1);
+  const auto engineMin = component.getMinimumContentSize();
+  const auto enginePref = component.getPreferredContentSize();
+  component.setSize(engineMin.width, engineMin.height);
+  checkLayoutAt(component, "motor minimo");
+  component.setSize(enginePref.width, enginePref.height);
+  checkLayoutAt(component, "motor preferido");
+  CHECK(!component.getInfoLabelBounds().isEmpty());
+  CHECK(component.getInfoLabelBounds().getBottom() <= enginePref.height);
+  CHECK(component.getReferencePitchHz() >= 420 &&
+        component.getReferencePitchHz() <= 450);
+  CHECK(component.getDefaultGridDivision() == 1 ||
+        component.getDefaultGridDivision() == 2 ||
+        component.getDefaultGridDivision() == 4 ||
+        component.getDefaultGridDivision() == 8 ||
+        component.getDefaultGridDivision() == 16 ||
+        component.getDefaultGridDivision() == 32);
+  int seenPitch = 0;
+  int seenGrid = 0;
+  component.onReferencePitchChanged = [&](int hz) { seenPitch = hz; };
+  component.onDefaultGridChanged = [&](int grid) { seenGrid = grid; };
+  component.getReferencePitchComboBox().setSelectedId(442, juce::sendNotificationSync);
+  component.getDefaultGridComboBox().setSelectedId(8, juce::sendNotificationSync);
+  CHECK(seenPitch == 442);
+  CHECK(seenGrid == 8);
+  CHECK(component.getReferencePitchHz() == 442);
+  CHECK(manager.getPitchReferenceHz() == 442);
+  CHECK(manager.getDefaultGridDivision() == 8);
+  // Restore the machine's persisted defaults.
+  component.getReferencePitchComboBox().setSelectedId(initialPitch, juce::sendNotificationSync);
+  component.getDefaultGridComboBox().setSelectedId(initialGrid, juce::sendNotificationSync);
+
+  // Temas: six tabs, theme and accent hue applied to the global palette.
+  component.selectTab(2);
+  component.setSize(720, 440);
+  checkLayoutAt(component, "temas");
+  component.getAccentHueComboBox().setSelectedId(2, juce::sendNotificationSync);
+  CHECK(component.getAccentHue() == 1);
+  CHECK(currentAccentHue() == 1);
+  component.getThemeModeComboBox().setSelectedId(2, juce::sendNotificationSync);
+  CHECK(component.getThemeMode() == 1);
+  CHECK(currentThemeMode() == 1);
+  // Restore the initial theme/accent for the rest of the checks.
+  component.getThemeModeComboBox().setSelectedId(initialTheme + 1, juce::sendNotificationSync);
+  component.getAccentHueComboBox().setSelectedId(initialHue + 1, juce::sendNotificationSync);
+
+  // Debug: toggles live only here, not in General or Motor.
+  component.selectTab(4);
+  component.setSize(720, 440);
+  checkLayoutAt(component, "depuracion");
+  CHECK(!component.getInfoLabelBounds().isEmpty() == false);
+
+  // About: version and lineage are shown.
+  component.selectTab(5);
+  component.setSize(760, 520);
+  checkLayoutAt(component, "acerca de");
+  CHECK(component.getAboutText().containsIgnoreCase("HachiTune"));
+  CHECK(component.getAboutText().containsIgnoreCase("PitchNet"));
+  CHECK(component.getAboutText().containsIgnoreCase("Keinoaza"));
+  CHECK(component.getAboutText().containsIgnoreCase("TuneX"));
+
+  // Shortcuts: editable catalog with assign/clear/restore (no command manager
+  // in this test -> rows still listed and buttons disabled).
+  component.selectTab(3);
+  component.setSize(800, 640);
+  checkLayoutAt(component, "atajos");
+  CHECK(component.getShortcutsComponent() != nullptr);
+  CHECK(component.getShortcutsComponent()->getRowCount() >= 30);
+  CHECK(component.getShortcutsComponent()->getShortcutTextForRow(0) == "...");
 
   // A size below the minimum is not a valid dialog size, but the layout must
   // still not throw or place the info card outside; the overlay is what clamps.
+  component.selectTab(1);
   component.setSize(320, 240);
   const auto infoAtTiny = component.getInfoLabelBounds();
   CHECK(infoAtTiny.getBottom() <= component.getLocalBounds().getBottom());
 
-  component.setSize(minimum.width, minimum.height);
+  // Back to General and its preferred size for the overlay checks.
+  component.selectTab(0);
+  component.setSize(preferred.width, preferred.height);
   CHECK(component.getSelectedDevice() == deviceBefore);
   CHECK(component.getGPUDeviceId() == gpuBefore);
   CHECK(component.getPitchDetectorType() == detectorBefore);

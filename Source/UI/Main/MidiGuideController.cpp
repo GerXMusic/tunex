@@ -43,20 +43,41 @@ void MidiGuideController::importMidiGuideFromFile()
         if (!file.existsAsFile())
           return;
 
-        const auto imported = MidiGuideImporter::importMidiFile(file);
+        const auto imported =
+            MidiGuideImporter::importMidiFile(file);
         if (!imported.ok)
         {
           owner.midiGuidePanel.setStatusText(imported.error);
           return;
         }
 
-        // R5b/D-356: the guide is the document's; storing it needs no active
-        // Project. The compatibility cache is written when one is open.
-        owner.selectedMidiGuide = owner.midiGuideStore->upsert(imported.source, "file");
+        // 0.6.4: a multi-track MIDI file imports ONE GUIDE PER TRACK with
+        // notes. Each id is stable (file hash + track index), so re-importing
+        // replaces the guides instead of piling up copies.
+        const auto &sources = imported.sources.empty()
+                                  ? std::vector<GuideSource>{imported.source}
+                                  : imported.sources;
+        int selected = owner.selectedMidiGuide;
+        int importedCount = 0;
+        int noteCount = 0;
+        for (const auto &source : sources)
+        {
+          const auto index = owner.midiGuideStore->upsert(source, "file");
+          if (index >= 0)
+          {
+            if (importedCount == 0)
+              selected = index;
+            ++importedCount;
+            noteCount += static_cast<int>(source.notes.size());
+          }
+        }
+        owner.selectedMidiGuide = selected;
         owner.writeMidiGuideCompatCache();
 
         juce::String status;
-        status << imported.source.notes.size() << " notes";
+        status << noteCount << " notes";
+        if (importedCount > 1)
+          status << " - " << importedCount << " guides";
         if (imported.droppedNotes > 0)
           status << " (" << imported.droppedNotes << " dropped)";
         owner.midiGuidePanel.setStatusText(status);
@@ -319,14 +340,21 @@ void MidiGuideController::refreshMidiGuideUi()
   if (owner.documentMidiGuides != nullptr)
   {
     rows.reserve(owner.documentMidiGuides->guides.size());
+    const auto linkName = [](const juce::String &name)
+    { return name.trim().toLowerCase(); };
     for (const auto &ref : owner.documentMidiGuides->guides)
     {
       MidiGuidePanel::Row row;
-      // V6/D-407: the row is the TRACK (name and nothing else). The old label
-      // appended the take name, a mis-encoded separator and the note count;
-      // the user asked for the track name only.
+      // 0.6.4: effective guide name = inline alias, else the source track
+      // name (companion keeps its label), else MIDI. The alias is additive in
+      // the guide and never changes the stored source identity.
       const auto trackName = ref.trackName.trim();
-      juce::String label = ref.sourceOrigin == "companion" ? ref.label : trackName;
+      const auto alias = juce::String(ref.guide->displayAlias).trim();
+      juce::String label;
+      if (alias.isNotEmpty())
+        label = alias;
+      else
+        label = ref.sourceOrigin == "companion" ? ref.label : trackName;
       if (label.isEmpty())
         label = ref.label.isNotEmpty() ? juce::String(ref.label)
                                        : juce::String("MIDI");
@@ -336,6 +364,28 @@ void MidiGuideController::refreshMidiGuideUi()
       row.colour = midiGuideColour(colourOf(ref));
       row.visible = ref.visible;
       row.host = ref.host;
+
+      // Name link with the voice rows in Layers (case-insensitive, trimmed).
+      int matches = 0;
+      juce::String matchedKey, matchedName;
+      const auto wanted = linkName(label);
+      for (const auto &track : owner.viewTracks)
+      {
+        const auto effective = owner.effectiveTrackName(track);
+        if (linkName(effective) == wanted && wanted.isNotEmpty())
+        {
+          ++matches;
+          matchedKey = track.key;
+          matchedName = effective;
+        }
+      }
+      row.linked = !row.host && matches == 1;
+      row.ambiguousLink = !row.host && matches > 1;
+      if (matches == 1)
+      {
+        row.linkedVoiceName = matchedName;
+        row.linkedTrackKey = matchedKey;
+      }
       rows.push_back(std::move(row));
     }
     if (!owner.documentMidiGuides->empty() && owner.selectedMidiGuide < 0)
@@ -454,12 +504,102 @@ MidiGuideController::applyMidiGuideWithScope(const juce::String &requestedScope)
   if (guide->notes.empty())
     return report;
   // V2/D-401 §7: only the guide of the HOST track may be applied. Another
-  // track's guide is a read-only ghost; this is the only writer, so the guard
-  // lives here and not in the button (V3 disables it too).
+  // track's guide is a read-only ghost... unless its effective name links it to
+  // a voice track (0.6.4). The link activates that voice first and retries once
+  // the host has published it; ambiguous names stay read-only.
+  const auto panelRows = owner.midiGuidePanel.getRows();
+  const bool hasRow = owner.selectedMidiGuide >= 0 &&
+                      owner.selectedMidiGuide < static_cast<int>(panelRows.size());
   if (!owner.midiGuideStore->canApplyAt(owner.selectedMidiGuide))
   {
+    if (!hasRow)
+    {
+      reportObject->setProperty("read_only", true);
+      owner.midiGuidePanel.setStatusText("guide of another track (read-only)");
+      return report;
+    }
+    const auto &row = panelRows[static_cast<size_t>(owner.selectedMidiGuide)];
+    if (!row.linked || row.linkedTrackKey.isEmpty())
+    {
+      reportObject->setProperty("read_only", true);
+      owner.midiGuidePanel.setStatusText(
+          row.ambiguousLink ? "nombre compartido por varias voces"
+                            : "guide of another track (read-only)");
+      return report;
+    }
+    if (owner.activeTrackKey != row.linkedTrackKey)
+    {
+      if (owner.linkedMidiApplyPending)
+        return report;
+      owner.linkedMidiApplyPending = true;
+      const auto targetKey = row.linkedTrackKey;
+      if (owner.trackListPanel.onTrackSelected)
+        owner.trackListPanel.onTrackSelected(targetKey);
+      juce::Component::SafePointer<MainComponent> safe(&owner);
+      auto attempts = std::make_shared<int>(0);
+      juce::Timer::callAfterDelay(
+          180,
+          [safe, targetKey, attempts]()
+          {
+            if (safe == nullptr)
+              return;
+            if (safe->activeTrackKey == targetKey ||
+                (safe->selectedMidiGuide >= 0 &&
+                 safe->midiGuideStore->canApplyAt(safe->selectedMidiGuide)))
+            {
+              safe->linkedMidiApplyPending = false;
+              MidiGuideController(*safe).applyMidiGuideWithScope("track");
+              return;
+            }
+            if (++(*attempts) < 20)
+            {
+              juce::Component::SafePointer<MainComponent> again = safe;
+              juce::Timer::callAfterDelay(
+                  150,
+                  [again, targetKey, attempts]()
+                  {
+                    if (again == nullptr)
+                      return;
+                    if (again->activeTrackKey == targetKey ||
+                        (again->selectedMidiGuide >= 0 &&
+                         again->midiGuideStore->canApplyAt(again->selectedMidiGuide)))
+                    {
+                      again->linkedMidiApplyPending = false;
+                      MidiGuideController(*again).applyMidiGuideWithScope("track");
+                    }
+                    else if (++(*attempts) >= 20)
+                      again->linkedMidiApplyPending = false;
+                    else
+                    {
+                      juce::Component::SafePointer<MainComponent> retry = again;
+                      juce::Timer::callAfterDelay(
+                          150,
+                          [retry, targetKey, attempts]()
+                          {
+                            if (retry == nullptr)
+                              return;
+                            if (retry->activeTrackKey == targetKey ||
+                                (retry->selectedMidiGuide >= 0 &&
+                                 retry->midiGuideStore->canApplyAt(retry->selectedMidiGuide)))
+                            {
+                              retry->linkedMidiApplyPending = false;
+                              MidiGuideController(*retry).applyMidiGuideWithScope("track");
+                            }
+                            else
+                              retry->linkedMidiApplyPending = false;
+                          });
+                    }
+                  });
+            }
+            else
+              safe->linkedMidiApplyPending = false;
+          });
+      owner.midiGuidePanel.setStatusText("Activando la voz vinculada...");
+      return report;
+    }
+    // Active track is already the linked voice but the store has not rebound
+    // yet: refuse this pass; the host publish will make it the host guide.
     reportObject->setProperty("read_only", true);
-    owner.midiGuidePanel.setStatusText("guide of another track (read-only)");
     return report;
   }
 

@@ -37,6 +37,9 @@ struct GuideSource
 {
     std::string id;         // stable: track GUID + item position, file hash…
     std::string label;
+    // User-visible alias edited inline in the Layers drawer. Empty = derive the
+    // name from the source track / label. Additive in JSON and archive.
+    std::string displayAlias;
     std::string kind;       // "file" | "reascript" | "companion"
     std::string importedAt; // free-form UTC string, informational
 

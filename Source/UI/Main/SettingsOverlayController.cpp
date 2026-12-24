@@ -9,6 +9,8 @@
 #include "../MainComponent.h"
 #include "../SettingsOverlay.h"
 #include "../GpuDeviceList.h"
+#include "../../Domain/NoteNaming.h"
+#include "../../Utils/UI/Theme.h"
 
 void SettingsOverlayController::reloadInferenceModels(bool async)
 {
@@ -46,6 +48,64 @@ void SettingsOverlayController::showSettings()
 
     owner.settingsOverlay =
         std::make_unique<SettingsOverlay>(owner.settingsManager.get(), deviceMgr);
+    // 0.6.4: editable shortcuts and live General/Engine/Theme callbacks.
+    auto *settings = owner.settingsOverlay->getSettingsComponent();
+    settings->setCommandManager(owner.commandManager.get());
+    settings->onNotationChanged = [&owner = owner](bool solfege)
+    {
+      NoteNaming::setSolfege(solfege);
+      // Ghost labels are cached in the published guide layers: rebuild them.
+      owner.refreshMidiGuideUi();
+      owner.pianoRoll.repaint();
+      owner.pianoRollView.repaint();
+      owner.toolbar.repaint();
+      owner.variAudioInspector.repaint();
+      owner.refreshEditorChrome();
+    };
+    settings->onPianoKeyAuditionChanged = [&owner = owner](bool enabled)
+    {
+      if (!enabled)
+        owner.finishPianoKeyAudition();
+    };
+    settings->onReferencePitchChanged = [&owner = owner](int hz)
+    {
+      if (auto *project = owner.getProject())
+      {
+        project->setPitchReferenceHz(hz);
+        owner.pianoRoll.setPitchReferenceHz(hz);
+        owner.parameterPanel.updateGlobalSliders();
+        owner.notifyProjectDataChanged();
+      }
+    };
+    settings->onDefaultGridChanged = [&owner = owner](int division)
+    {
+      if (auto *project = owner.getProject())
+      {
+        project->setTimelineGridDivision(static_cast<TimelineGridDivision>(division));
+        owner.pianoRoll.setTimelineGridDivision(
+            static_cast<TimelineGridDivision>(division));
+        owner.parameterPanel.updateGlobalSliders();
+        owner.refreshEditorChrome();
+        owner.notifyProjectDataChanged();
+      }
+    };
+    settings->onPreferredSizeChanged = [&owner = owner]()
+    {
+      if (owner.settingsOverlay)
+        owner.settingsOverlay->resized();
+    };
+    settings->onThemeChanged = [&owner = owner](int mode, int hue)
+    {
+      applyUiTheme(mode, hue);
+      owner.refreshEditorChrome();
+      owner.toolbar.repaint();
+      owner.parameterPanel.repaint();
+      owner.layersPanel.repaint();
+      owner.variAudioInspector.repaint();
+      owner.pianoRollView.repaint();
+      owner.pianoRoll.repaint();
+      owner.repaint();
+    };
     owner.addAndMakeVisible(owner.settingsOverlay.get());
     owner.settingsOverlay->setVisible(false);
     owner.settingsOverlay->onClose = [&owner = owner]()
@@ -164,6 +224,10 @@ void SettingsOverlayController::showSettings()
     };
   }
 
+  // Re-read persisted preferences when reopening; this also keeps the tab's
+  // language/theme controls in sync if another panel changed them.
+  if (auto *component = owner.settingsOverlay->getSettingsComponent())
+    component->loadSettings();
   owner.settingsOverlay->setBounds(owner.getLocalBounds());
   owner.settingsOverlay->setVisible(true);
   owner.settingsOverlay->toFront(true);

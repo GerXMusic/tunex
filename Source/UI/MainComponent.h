@@ -1,8 +1,6 @@
 #include "Main/DeferredRenderQueue.h"
 #pragma once
-
 #include <unordered_map>
-
 #include "../Audio/EditorController.h"
 #include "../Audio/ResampledLoopAudition.h"
 #include "../App/Interfaces/IMainView.h"
@@ -34,35 +32,29 @@
 #include "SettingsOverlay.h"
 #include "ToolbarComponent.h"
 #include "Workspace/WorkspaceComponent.h"
-
 #include <atomic>
 #include <array>
 #include <cstdint>
 #include <cmath>
 #include <thread>
 #include <vector>
-
 class UiBrightnessEffect;
 class FileDropController;
-
 class AnalysisBackdrop : public juce::Component {
 public:
   AnalysisBackdrop() {
     setInterceptsMouseClicks(true, true);
   }
-
   void paint(juce::Graphics &g) override {
     g.fillAll(juce::Colours::black.withAlpha(0.40f));
   }
 };
-
 class AnalysisProgressPopup : public juce::Component {
 public:
   void setProgress(double newProgress) {
     progress = juce::jlimit(0.0, 1.0, newProgress);
     repaint();
   }
-
   void paint(juce::Graphics &g) override {
     auto bounds = getLocalBounds().toFloat();
     g.setColour(juce::Colour(0xFF333333u));
@@ -706,7 +698,7 @@ private:
   // V6/D-407: the one layers drawer that hosts both sections above and the
   // single colour switch. Declared after them so it is destroyed first.
   LayersPanel layersPanel;
-  HarmonyPanel railHarmonyPanel; // rail drawer: harmony macro
+  HarmonyPanel railHarmonyPanel; // Layers drawer: harmony macros box
   EditorUiMode editorUiMode = EditorUiMode::Basic;
   void setEditorUiMode(EditorUiMode mode);
   void refreshEditorChrome();
@@ -927,6 +919,7 @@ private:
   void importLegacyMidiGuides();
   void writeMidiGuideCompatCache();
   int selectedMidiGuide = -1;
+  bool linkedMidiApplyPending = false;
   bool showMidiGuideGhosts = true;
   // V3/D-403: the generation of the document store the canvas layers were last
   // built from, published by guide_debug so "not drawn yet" != "not loaded".
@@ -934,6 +927,11 @@ private:
   // V3/D-403: last track list (name + host colour). A guide whose ORIGIN track
   // is one of these is drawn in the host colour (D-401 §5).
   std::vector<MainViewTrackEntry> viewTracks;
+  juce::String activeTrackKey;
+  // 0.6.4: display aliases for voice rows, keyed by track key. Used for the
+  // name link with guides; never written back to the DAW.
+  std::map<juce::String, juce::String> trackAliases;
+  juce::String effectiveTrackName(const MainViewTrackEntry &track) const;
   juce::String midiGuideSourceColour(const juce::String &trackName,
                                      const juce::String &fallback) const;
   // V4c-b: span of the SELECTED guide, filled from the guide model on every

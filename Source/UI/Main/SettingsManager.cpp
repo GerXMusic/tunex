@@ -2,6 +2,7 @@
 #include "ExportHelper.h"
 #include "../../Utils/Core/AppLogger.h"
 #include "../GpuDeviceList.h"
+#include "../../Models/ProjectDefaults.h"
 
 SettingsManager::SettingsManager()
 {
@@ -247,6 +248,34 @@ void SettingsManager::loadConfig()
         if (configObj->hasProperty("advancedEditorMode"))
           advancedEditorMode =
               static_cast<bool>(configObj->getProperty("advancedEditorMode"));
+        if (configObj->hasProperty("solfegeNaming"))
+          solfegeNaming =
+              static_cast<bool>(configObj->getProperty("solfegeNaming"));
+        if (configObj->hasProperty("pianoKeyAuditionEnabled"))
+          pianoKeyAuditionEnabled =
+              static_cast<bool>(configObj->getProperty("pianoKeyAuditionEnabled"));
+        if (configObj->hasProperty("pitchReferenceHz"))
+          pitchReferenceHz = juce::jlimit(
+              420, 450,
+              static_cast<int>(configObj->getProperty("pitchReferenceHz")));
+        if (configObj->hasProperty("defaultGridDivision"))
+        {
+          const int grid = static_cast<int>(
+              configObj->getProperty("defaultGridDivision"));
+          defaultGridDivision = ProjectDefaults::isValidGridDivision(grid)
+                                    ? grid
+                                    : 4;
+        }
+        ProjectDefaults::pitchReferenceHz() = pitchReferenceHz;
+        ProjectDefaults::gridDivision() = defaultGridDivision;
+        if (configObj->hasProperty("themeMode"))
+          themeMode =
+              static_cast<int>(configObj->getProperty("themeMode")) == 1 ? 1 : 0;
+        if (configObj->hasProperty("accentHue"))
+          accentHue = juce::jlimit(
+              0, 7, static_cast<int>(configObj->getProperty("accentHue")));
+        if (configObj->hasProperty("shortcutMap"))
+          shortcutMapJson = configObj->getProperty("shortcutMap").toString();
       }
     }
   }
@@ -301,6 +330,14 @@ void SettingsManager::saveConfig()
   config->setProperty("liveAuditionEnabled", liveAuditionEnabled);
   config->setProperty("selectionAuditionEnabled", selectionAuditionEnabled);
   config->setProperty("advancedEditorMode", advancedEditorMode);
+  config->setProperty("solfegeNaming", solfegeNaming);
+  config->setProperty("pianoKeyAuditionEnabled", pianoKeyAuditionEnabled);
+  config->setProperty("pitchReferenceHz", pitchReferenceHz);
+  config->setProperty("defaultGridDivision", defaultGridDivision);
+  config->setProperty("themeMode", themeMode);
+  config->setProperty("accentHue", accentHue);
+  if (shortcutMapJson.isNotEmpty())
+    config->setProperty("shortcutMap", shortcutMapJson);
 
   if (exportSettings)
   {

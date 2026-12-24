@@ -1,22 +1,10 @@
-// V6/D-407: un SOLO panel de capas con las dos secciones y un solo switch de
-// color que manda en las dos.
-//
-// Se mide:
-//  - estructura: instancias y guias cuelgan del mismo panel, con el switch al
-//    pie; no hay dos paneles;
-//  - filas: solo el nombre de la PISTA (sin nombre de toma, sin conteo de notas,
-//    sin separador mal codificado) y el ojo, en las dos secciones;
-//  - ojo en instancias: en la pista activa esta encendido y no responde (el
-//    lienzo no se oculta); en otra pista alterna el pin y avisa;
-//  - el switch manda en las dos: apagado usa cada color local (neutro en las
-//    instancias, paleta por orden en las guias); encendido usa el color de la
-//    pista del DAW, tambien en la fila de la guia (por nombre de pista);
-//  - solo lectura: la guia de otra pista sigue deshabilitada y con motivo.
+// 0.6.4: unified Layers drawer (guides, voices, harmony macros), fixed five-row
+// boxes with a scroll bar only beyond five, independent eye/pin, inline rename
+// and name-linked Apply.
 #include "TestAssert.h"
 
-#include "../Source/Models/Project.h" // pulls JuceHeader first
+#include "../Source/Models/Project.h"
 #include "../Source/Models/MidiGuide.h"
-#include "../Source/Models/MidiGuideLayers.h"
 #include "../Source/Models/MidiGuideSourceStyle.h"
 #include "../Source/UI/LayersPanel.h"
 #include "../Source/UI/MainComponent.h"
@@ -29,21 +17,20 @@
 #include <string>
 #include <vector>
 
-// Friend of MainComponent (see there): the editor without a host around it.
 struct MainComponentTestAccess
 {
     MainComponent &mc;
-
-    void setSetting(bool use) { mc.settingsManager->setUseDawTrackColour(use); }
     void publishGuide(const GuideSource &guide)
     {
         mc.midiGuideStore->upsert(guide);
         mc.refreshMidiGuideUi();
     }
     void refresh() { mc.refreshMidiGuideUi(); }
+    void bindTrack(const juce::String &key) { mc.midiGuideStore->bindTrack(key); }
+    bool renameTrack(int row, const juce::String &name)
+    { return mc.trackListPanel.renameRowForTest(row, name); }
     std::vector<MidiGuidePanel::Row> guideRows() { return mc.midiGuidePanel.getRows(); }
     const std::vector<LayerRow> &instanceRows() { return mc.trackListPanel.getRows(); }
-    LayersPanel &layers() { return mc.layersPanel; }
 };
 
 namespace
@@ -66,7 +53,7 @@ GuideSource makeGuide(const char *id, const char *trackName)
     GuideSource guide;
     guide.id = id;
     guide.label = trackName;
-    guide.kind = "reascript";
+    guide.kind = "file";
     guide.trackName = trackName;
     for (int i = 0; i < 3; ++i)
     {
@@ -80,275 +67,249 @@ GuideSource makeGuide(const char *id, const char *trackName)
     return guide;
 }
 
-std::vector<MidiGuidePanel::Row> makeGuideRows()
-{
-    const auto palette = midiGuideSource::palette();
-    std::vector<MidiGuidePanel::Row> rows(2);
-    rows[0].label = "Lead";
-    rows[0].id = "reaper:{LEAD}";
-    rows[0].role = "lead";
-    rows[0].colour = midiGuideColour(palette[0]);
-    rows[0].host = true;
-    rows[1].label = "Harm 1";
-    rows[1].id = "reaper:{HARM}";
-    rows[1].role = "harmony";
-    rows[1].colour = midiGuideColour(palette[1]);
-    rows[1].host = false;
-    return rows;
-}
-
-void testSinglePanelRowsEyesAndSwitch()
+void unifiedOrderAndFixedBoxes()
 {
     LayersPanel panel;
-    TrackListPanel instances;
     MidiGuidePanel guides;
-    // 0.3.0 (V1): el bloque de guias ya no cuelga de Capas; se prueba aparte
-    // (LayersV3Tests lo ancla a Armonia). Capas conserva instancias, ojos,
-    // scroll y el switch de color comun.
-    panel.setSections(&instances);
-    panel.setSize(300, 720);
-    guides.setSize(280, 400);
+    TrackListPanel voices;
+    HarmonyPanel harmony;
+    panel.setSections(&voices, &guides, &harmony);
+    panel.setSize(300, 1200);
+    guides.setSize(276, 400);
 
-    CHECK(instances.getParentComponent() == &panel);
-    CHECK(guides.getParentComponent() == nullptr);
+    CHECK(guides.getParentComponent() == &panel);
+    CHECK(voices.getParentComponent() == &panel);
+    CHECK(harmony.getParentComponent() == &panel);
+    CHECK(harmony.isEmbedded());
+    CHECK(!harmony.getIntervalsCardBounds().isEmpty());
+    CHECK(!panel.getGuidesSectionBounds().isEmpty());
     CHECK(!panel.getInstancesSectionBounds().isEmpty());
-    CHECK(panel.getSwitchRowBounds().getY() >
-          panel.getInstancesSectionBounds().getBottom());
-
-    auto lead = makeTrack("track:Lead", "Lead", kLeadColour);
-    auto harm = makeTrack("track:Harm", "Harm", kHarmColour);
-    harm.pinned = true;
-    instances.setTracks({lead, harm}, lead.key);
-    panel.resized(); // the section follows the row count
-
-    CHECK(instances.getRowCount() == 2);
-    // La fila es la pista: el nombre exacto, sin toma ni conteo detras.
-    CHECK(instances.getRows()[0].label == "Lead");
-    CHECK(instances.getRows()[1].label == "Harm");
-    CHECK(!instances.getEyeBounds(0).isEmpty());
-    CHECK(!instances.getEyeBounds(1).isEmpty());
-
-    // Ojo en instancias: el de la pista activa esta encendido y no responde.
-    std::string pinnedKey;
-    bool pinnedValue = true;
-    int pinCalls = 0;
-    instances.onTrackPinChanged = [&](const juce::String &key, bool pinned)
-    {
-        pinnedKey = key.toStdString();
-        pinnedValue = pinned;
-        ++pinCalls;
-    };
-    CHECK(instances.getRows()[0].visible);
-    CHECK(!instances.getRows()[0].eyeEnabled);
-    instances.handleRowClickAt(instances.getEyeBounds(0).getCentre());
-    CHECK(pinCalls == 0);
-    CHECK(instances.getRows()[0].visible);
-
-    // En otra pista el ojo es el pin de siempre: alterna y avisa.
-    CHECK(instances.getRows()[1].visible);
-    CHECK(instances.handleRowClickAt(instances.getEyeBounds(1).getCentre()));
-    CHECK(pinCalls == 1);
-    CHECK(pinnedKey == "track:Harm");
-    CHECK(!pinnedValue);
-    CHECK(!instances.getRows()[1].visible);
-
-    // El cuerpo de una fila inactiva selecciona la pista, no oculta nada.
-    std::string selectedKey;
-    instances.onTrackSelected = [&](const juce::String &key)
-    { selectedKey = key.toStdString(); };
-    CHECK(instances.handleRowClickAt(instances.getRowBounds(1).getCentre()));
-    CHECK(selectedKey == "track:Harm");
-
-    // Switch apagado: cada seccion usa su color local, ninguno del DAW.
-    panel.setUseDawTrackColour(false);
-    CHECK(instances.getRows()[0].colour == juce::Colour(kDefaultTrackColour));
-    CHECK(instances.getRows()[1].colour == juce::Colour(kDefaultTrackColour));
-    CHECK(instances.getRows()[0].colour != lead.colour);
-
-    // Switch encendido: color de la pista del DAW en las instancias.
-    panel.setUseDawTrackColour(true);
-    CHECK(instances.getRows()[0].colour == lead.colour);
-    CHECK(instances.getRows()[1].colour == harm.colour);
-
-    // Guias: mismas filas (nombre de pista) y ojo propio. El panel ya no las
-    // aloja (0.3.0/V1), asi que se comprueban sobre su propio tamano.
-    guides.setRows(makeGuideRows(), 0);
-    guides.resized();
-    CHECK(guides.getRowCount() == 2);
-    CHECK(guides.getRows()[0].label == "Lead");
-    CHECK(guides.getRows()[1].label == "Harm 1");
-    CHECK(!guides.getEyeBounds(1).isEmpty());
-
-    bool guideEyeVisible = true;
-    int guideEyeIndex = -1;
-    guides.onGuideVisibilityToggled = [&](int index, bool visible)
-    {
-        guideEyeIndex = index;
-        guideEyeVisible = visible;
-    };
-    CHECK(guides.isRowVisible(1));
-    CHECK(guides.handleRowClickAt(guides.getEyeBounds(1).getCentre()));
-    CHECK(guideEyeIndex == 1);
-    CHECK(!guideEyeVisible);
-    CHECK(!guides.isRowVisible(1));
-
-    // Solo lectura: la guia de otra pista no se aplica y dice por que.
-    guides.handleRowClickAt(guides.getRowBounds(1).getCentre());
-    CHECK(guides.getSelectedIndex() == 1);
-    CHECK(!guides.isApplyEnabled());
-    CHECK(guides.getApplyDisabledReason().isNotEmpty());
-    guides.handleRowClickAt(guides.getRowBounds(0).getCentre());
-    CHECK(guides.isApplyEnabled());
-
-    // El switch es uno solo y avisa con su estado nuevo.
-    bool switchedTo = true;
-    int switchCalls = 0;
-    panel.onUseDawTrackColourChanged = [&](bool use)
-    {
-        switchedTo = use;
-        ++switchCalls;
-    };
-    CHECK(panel.getUseDawTrackColour());
-    // Mismo camino que el usuario: el toggle notifica a sus listeners (el
-    // triggerClick de JUCE es asincrono y este test no corre el bucle).
-    panel.getColourSwitch().setToggleState(false, juce::sendNotification);
-    CHECK(switchCalls == 1);
-    CHECK(!switchedTo);
-    CHECK(!panel.getUseDawTrackColour());
-    CHECK(instances.getRows()[0].colour == juce::Colour(kDefaultTrackColour));
-
-    std::printf("single panel: 2 secciones, filas de pista, ojo y un switch\n");
-}
-
-// 0.3.0 (V1): las guias salieron de Capas. La seccion de instancias se mide
-// por sus filas y la lista hace scroll cuando el cajon no las muestra todas;
-// el bloque de guias y su scroll viven ahora en Armonia (LayersV3Tests).
-void testInstancesMeasureTheirRows()
-{
-    LayersPanel panel;
-    TrackListPanel instances;
-    panel.setSections(&instances);
-    panel.setSize(320, 780);
+    CHECK(!panel.getHarmonySectionBounds().isEmpty());
+    // Order: guides, voices, harmony macros.
+    CHECK(panel.getGuidesSectionBounds().getBottom() <=
+          panel.getInstancesSectionBounds().getY());
+    CHECK(panel.getInstancesSectionBounds().getY() <
+          panel.getHarmonySectionBounds().getY());
+    CHECK(panel.getInstancesSectionBounds().getHeight() ==
+          LayerRowList::getFixedHeight());
+    CHECK(guides.getListBounds().getHeight() == LayerRowList::getFixedHeight());
 
     std::vector<MainViewTrackEntry> tracks;
+    for (int i = 0; i < 2; ++i)
+        tracks.push_back(makeTrack(("k" + juce::String(i)).toRawUTF8(),
+                                   ("Voice " + juce::String(i + 1)).toRawUTF8(),
+                                   kLeadColour));
+    voices.setTracks(tracks, tracks[0].key);
+    CHECK(voices.getRowCount() == 2);
+    CHECK(voices.getRowBounds(0).getHeight() > 0);
+    // Empty/fewer rows do not resize the boxes: still exactly five rows high.
+    CHECK(panel.getInstancesSectionBounds().getHeight() ==
+          5 * LayerRowList::rowHeight + 2 * LayerRowList::listInset);
+
+    std::printf("layers: guias, voces y macros en un solo panel, cajas fijas\n");
+}
+
+void eyeAndPinAreIndependent()
+{
+    TrackListPanel voices;
+    voices.setSize(280, LayerRowList::getFixedHeight());
+    auto a = makeTrack("A", "A", kLeadColour);
+    auto b = makeTrack("B", "B", kLeadColour);
+    auto c = makeTrack("C", "C", kLeadColour);
+    voices.setTracks({a, b, c}, a.key);
+
+    // Eye on an inactive track toggles visibility, not order. Inactive rows
+    // start hidden (the active track is the canvas itself).
+    bool lastVisible = false;
+    int eyeCalls = 0;
+    voices.onTrackPinChanged = [&](const juce::String &, bool visible)
+    { lastVisible = visible; ++eyeCalls; };
+    CHECK(!voices.getRows()[2].visible);
+    CHECK(voices.handleRowClickAt(voices.getEyeBounds(2).getCentre()));
+    CHECK(eyeCalls == 1);
+    CHECK(lastVisible);
+    CHECK(voices.getRows()[2].id == "C"); // still last
+    CHECK(!voices.isOrderPinned("C"));
+
+    // Order pin moves C to the top; the eye state is kept.
+    CHECK(voices.handleRowClickAt(voices.getPinBounds(2).getCentre()));
+    CHECK(voices.getRows()[0].id == "C");
+    CHECK(voices.getRows()[0].pinned);
+    CHECK(voices.getRows()[1].id == "A");
+    CHECK(voices.getRows()[2].id == "B");
+    CHECK(voices.isOrderPinned("C"));
+
+    // A second pin goes after the first pinned block but before unpinned;
+    // pinned rows keep their original DAW relative order (B before C).
+    CHECK(voices.handleRowClickAt(voices.getPinBounds(2).getCentre())); // B
+    CHECK(voices.getRows()[0].id == "B");
+    CHECK(voices.getRows()[1].id == "C");
+    CHECK(voices.getRows()[2].id == "A");
+
+    // Unpin C (second pinned row): B is still pinned, so the header stays B
+    // and C returns to the unpinned block in DAW order (A, C).
+    CHECK(voices.handleRowClickAt(voices.getPinBounds(1).getCentre()));
+    CHECK(!voices.isOrderPinned("C"));
+    CHECK(voices.getRows()[0].id == "B");
+    CHECK(voices.getRows()[1].id == "A");
+    CHECK(voices.getRows()[2].id == "C");
+    // Unpin B too: original DAW order A, B, C is restored.
+    CHECK(voices.handleRowClickAt(voices.getPinBounds(0).getCentre()));
+    CHECK(voices.getRows()[0].id == "A");
+    CHECK(voices.getRows()[1].id == "B");
+    CHECK(voices.getRows()[2].id == "C");
+    CHECK(voices.getRows()[2].visible == true); // eye state survived the moves
+
+    std::printf("layers: ojo y pin independientes, pin fija arriba y vuelve al orden\n");
+}
+
+void renameAndScrollBeyondFive()
+{
+    TrackListPanel voices;
+    voices.setSize(280, LayerRowList::getFixedHeight());
+    std::vector<MainViewTrackEntry> tracks;
+    for (int i = 0; i < 7; ++i)
+        tracks.push_back(makeTrack(("k" + juce::String(i)).toRawUTF8(),
+                                   ("Track " + juce::String(i + 1)).toRawUTF8(),
+                                   kLeadColour));
+    voices.setTracks(tracks, tracks[0].key);
+    CHECK(voices.getRowCount() == 7);
+    CHECK(voices.getRowBounds(0).getHeight() > 0);
+    // The list keeps its five-row box and grows a scroll bar, not height.
+    CHECK(voices.getPreferredHeight() == LayerRowList::getFixedHeight());
+    CHECK(voices.getRows()[0].id == "k0");
+
+    bool renamed = false;
+    juce::String renamedKey, renamedTo;
+    voices.onTrackRenamed = [&](const juce::String &key, const juce::String &name)
+    { renamed = true; renamedKey = key; renamedTo = name; };
+    CHECK(voices.renameRowForTest(3, "Lead"));
+    CHECK(renamed);
+    CHECK(renamedKey == "k3");
+    CHECK(renamedTo == "Lead");
+    CHECK(voices.getEffectiveName("k3") == "Lead");
+    CHECK(voices.getOriginalName("k3") == "Track 4");
+    CHECK(voices.getRows()[3].label == "Lead");
+
+    // LayerRowList alone: >5 rows shows its bar and scrolls to the end.
+    LayerRowList list;
+    list.setRows(voices.getRows());
+    list.setSize(240, LayerRowList::getFixedHeight());
+    CHECK(list.isScrollBarVisible());
+    list.scrollBy(10000);
+    CHECK(list.getScrollOffset() == list.getContentHeight() - list.getHeight());
+    std::printf("layers: renombrar y scroll solo con mas de cinco\n");
+}
+
+void guidePinsApplyLinkAndAlias()
+{
+    MidiGuidePanel guides;
+    guides.setSize(280, guides.getPreferredHeight());
+    std::vector<MidiGuidePanel::Row> rows(2);
+    rows[0].label = "Lead";
+    rows[0].id = "g1";
+    rows[0].host = false;
+    rows[0].linked = false;
+    rows[1].label = "Harmony";
+    rows[1].id = "g2";
+    rows[1].host = false;
+    rows[1].linked = true;
+    rows[1].linkedVoiceName = "Harmony";
+    guides.setRows(rows, 0);
+
+    // Not host and not linked: read-only.
+    CHECK(!guides.isApplyEnabled());
+    CHECK(guides.getApplyDisabledReason().isNotEmpty());
+    // Linked by name: Apply enabled for a guide from another track.
+    CHECK(guides.handleRowClickAt(guides.getRowBounds(1).getCentre()));
+    CHECK(guides.getSelectedIndex() == 1);
+    CHECK(guides.isApplyEnabled());
+    CHECK(guides.getApplyButtonText().contains("Harmony"));
+
+    // Ambiguous duplicate voice names: read-only with a reason.
+    rows[1].linked = false;
+    rows[1].ambiguousLink = true;
+    guides.setRows(rows, 1);
+    CHECK(!guides.isApplyEnabled());
+    CHECK(guides.getApplyDisabledReason().isNotEmpty());
+
+    // Pinning reorders and returns to the original order; eye is separate.
+    rows[1].ambiguousLink = false;
+    rows[1].linked = true;
+    guides.setRows(rows, 0);
+    CHECK(guides.handleRowClickAt(guides.getPinBounds(1).getCentre()));
+    CHECK(guides.getDisplayedRowIdsForTest() == std::vector<juce::String>({"g2", "g1"}));
+    CHECK(guides.handleRowClickAt(guides.getPinBounds(0).getCentre()));
+    CHECK(guides.getDisplayedRowIdsForTest() == std::vector<juce::String>({"g1", "g2"}));
+
+    // Inline rename calls the store callback with the canonical guide index.
+    int renamedIndex = -1;
+    juce::String newName;
+    guides.onGuideRenamed = [&](int index, const juce::String &name)
+    { renamedIndex = index; newName = name; };
+    CHECK(guides.renameRowForTest(0, "Principal"));
+    CHECK(renamedIndex == 0);
+    CHECK(newName == "Principal");
+
+    // Six rows -> fixed list height and visible scroll bar.
+    std::vector<MidiGuidePanel::Row> many;
     for (int i = 0; i < 6; ++i)
     {
-        const auto key = "track:" + juce::String(i);
-        const auto name = "Track " + juce::String(i + 1);
-        tracks.push_back(makeTrack(key.toRawUTF8(), name.toRawUTF8(),
-                                   kLeadColour));
+        MidiGuidePanel::Row row;
+        row.label = "Guide " + juce::String(i + 1);
+        row.id = "g" + juce::String(i);
+        row.host = true;
+        many.push_back(row);
     }
-    instances.setTracks(tracks, tracks.front().key);
-    panel.resized();
-
-    // La seccion mide sus filas (mismo contrato de siempre).
-    CHECK(instances.getPreferredHeight() ==
-          6 * LayerRowList::rowHeight + 2 * LayerRowList::listInset);
-
-    const auto box = panel.getInstancesSectionBounds();
-    CHECK(box.getHeight() >= 6 * LayerRowList::rowHeight);
-    CHECK(box.getBottom() <= panel.getSwitchRowBounds().getY());
-
-    // Con el cajon corto la seccion se recorta y la lista hace scroll.
-    panel.setSize(320, 200);
-    panel.resized();
-    const auto shortBox = panel.getInstancesSectionBounds();
-    CHECK(shortBox.getHeight() > 0);
-    CHECK(shortBox.getHeight() < instances.getPreferredHeight());
-    CHECK(shortBox.getBottom() <= panel.getSwitchRowBounds().getY());
-
-    std::printf("capas: seccion de instancias por filas, corto = scroll\n");
+    guides.setRows(many, 0);
+    CHECK(guides.getListBounds().getHeight() == LayerRowList::getFixedHeight());
+    CHECK(guides.isListScrollBarVisible());
+    std::printf("layers: pin, alias y Aplicar ligado por nombre\n");
 }
 
-// V8/D-410 (B.3): las filas de guias salen en orden de pista del DAW, arriba
-// la primera, aunque se publiquen al reves.
-void testGuideRowsFollowDawTrackOrder()
+void editorLinksVoiceAndGuideNames()
 {
     MainComponent mc(false);
     mc.setSize(1000, 400);
     MainComponentTestAccess access{mc};
-
-    auto lead = makeTrack("track:Lead", "Lead", kLeadColour);   // arriba
-    auto harm = makeTrack("track:Harm", "Harm", kHarmColour);   // abajo
-    mc.updateTrackList({lead, harm}, lead.key);
-
-    auto harmGuide = makeGuide("reaper:{HARM}", "Harm");
-    harmGuide.trackOrdinal = 2;
-    auto leadGuide = makeGuide("reaper:{LEAD}", "Lead");
-    leadGuide.trackOrdinal = 1;
-    // Publicadas en el orden contrario al del DAW.
-    access.publishGuide(harmGuide);
-    access.publishGuide(leadGuide);
-
-    const auto rows = access.guideRows();
-    CHECK(rows.size() == 2);
-    CHECK(rows[0].label == "Lead");
-    CHECK(rows[1].label == "Harm");
-
-    // Las instancias ya van en el orden que el DAW publica (getOrderIndex) y la
-    // seccion lo conserva: las dos listas coinciden.
-    const auto& instanceRows = access.instanceRows();
-    CHECK(instanceRows.size() == 2);
-    CHECK(instanceRows[0].label == "Lead");
-    CHECK(instanceRows[1].label == "Harm");
-
-    std::printf("order: filas de guias en orden de pista del DAW\n");
-}
-
-void testSwitchReachesBothSectionsInTheEditor()
-{
-    MainComponent mc(false);
-    mc.setSize(1000, 400);
-    MainComponentTestAccess access{mc};
-
     auto lead = makeTrack("track:Lead", "Lead", kLeadColour);
-    auto harm = makeTrack("track:Harm", "Harm", kHarmColour);
-    mc.updateTrackList({lead, harm}, lead.key);
+    auto harmony = makeTrack("track:Harm", "Harmony", kHarmColour);
+    mc.updateTrackList({lead, harmony}, lead.key);
 
-    // Encendido: la guia hereda el color de la pista a afinar (por nombre) y la
-    // instancia muestra el color de su propia pista.
-    access.setSetting(true);
-    access.layers().setUseDawTrackColour(true);
-    access.publishGuide(makeGuide("reaper:{LEAD}", "Lead"));
+    // A guide owned by the Harmony track, then host track switches to Lead:
+    // it is from another track (host=false), but its name matches the Harmony
+    // voice, so Layers marks it linked and allows Apply.
+    access.bindTrack("name:Harmony");
+    GuideSource guide = makeGuide("file:linked-harmony", "Harmony");
+    access.publishGuide(guide);
+    access.bindTrack("name:Lead");
+    access.refresh();
     auto rows = access.guideRows();
     CHECK(rows.size() == 1);
-    CHECK(rows[0].label == "Lead");
-    CHECK(rows[0].colour == juce::Colour(kLeadColour));
-    CHECK(access.instanceRows()[0].colour == juce::Colour(kLeadColour));
+    CHECK(rows[0].host == false);
+    CHECK(rows[0].linked == true);
+    CHECK(rows[0].linkedTrackKey == harmony.key);
 
-    // Apagado: la guia vuelve a la paleta por orden (sin hash) y la instancia
-    // al neutro que usa el lienzo. Ni una de las dos usa el color del DAW.
-    access.setSetting(false);
-    access.layers().setUseDawTrackColour(false);
-    access.refresh();
+    // Renaming the voice breaks the link; renaming it back restores it.
+    CHECK(access.renameTrack(1, "Coro"));
     rows = access.guideRows();
-    CHECK(rows.size() == 1);
-    const auto paletteColour =
-        midiGuideColour(midiGuideSource::colourForRank(0));
-    CHECK(rows[0].colour == paletteColour);
-    CHECK(rows[0].colour != juce::Colour(kLeadColour));
-    CHECK(access.instanceRows()[0].colour == juce::Colour(kDefaultTrackColour));
-
-    // Y vuelve a encenderse sin reimportar la guia: el switch manda solo.
-    access.setSetting(true);
-    access.layers().setUseDawTrackColour(true);
-    access.refresh();
-    CHECK(access.guideRows()[0].colour == juce::Colour(kLeadColour));
-
-    std::printf("switch: guia e instancia siguen el mismo control\n");
+    CHECK(rows[0].linked == false);
+    CHECK(access.renameTrack(1, "Harmony"));
+    rows = access.guideRows();
+    CHECK(rows[0].linked == true);
+    std::printf("layers: renombrar voz enlaza/desenlaza la guia para Aplicar\n");
 }
 } // namespace
 
 int main()
 {
     juce::ScopedJuceInitialiser_GUI gui;
-    Localization::getInstance().setLanguage("en");
-    testSinglePanelRowsEyesAndSwitch();
-    testInstancesMeasureTheirRows();
-    testGuideRowsFollowDawTrackOrder();
-    testSwitchReachesBothSectionsInTheEditor();
-
-    std::printf("LayersPanelTests passed (V8: guias arriba, orden del DAW, "
-                "secciones por filas)\n");
+    Localization::getInstance().setLanguage("es");
+    unifiedOrderAndFixedBoxes();
+    eyeAndPinAreIndependent();
+    renameAndScrollBeyondFive();
+    guidePinsApplyLinkAndAlias();
+    editorLinksVoiceAndGuideNames();
+    std::printf("LayersPanelTests passed\n");
     return 0;
 }

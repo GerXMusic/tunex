@@ -9,44 +9,45 @@
 #include <vector>
 
 /**
- * One row of the layers panel (V6/D-407): swatch + track name + eye.
+ * One row of the Layers panel: colour swatch, editable track name, pin and eye.
+ * The row is shared by the MIDI-guide list and the voice (instance) list.
  *
- * The panel has two sections - the TuneX instances and the MIDI guides - and
- * both draw their rows with THIS class, so a row cannot look different
- * depending on which section it belongs to. The row carries no take name, no
- * note count and no role label: the only text is the track name (user rule,
- * 2026-11-29).
+ * The list itself always shows five rows; the vertical scroll bar appears only
+ * when there are more. Pinning is ordering state (the owning panel republishes
+ * the pinned rows first); the eye is visibility state.
  */
 struct LayerRow
 {
     juce::String id;    // caller's identity (track key / guide id)
-    juce::String label; // the track name: the only text drawn
+    juce::String label; // effective display name
     juce::Colour colour = juce::Colour(0xFFE6E6E6u);
     bool visible = true;
     // The active track is the canvas itself and cannot be hidden: its eye is
     // drawn lit and does not answer clicks (D-407).
     bool eyeEnabled = true;
+    bool pinned = false;
+    bool pinEnabled = true;
 };
 
-/**
- * The shared row list: rounded surface, one row per entry, a 4 px colour
- * swatch on the left and the eye on the right. Selection and the eye are view
- * state; the owner of the list decides what they mean (select a track, select
- * a guide, show the track on the canvas, show the guide's ghosts).
- */
-class LayerRowList : public juce::Component
+class LayerRowList : public juce::Component,
+                     private juce::ScrollBar::Listener,
+                     private juce::TextEditor::Listener
 {
 public:
     static constexpr int rowHeight = 30;
     static constexpr int listInset = 4;
+    static constexpr int maxVisibleRows = 5;
     static constexpr int eyeAreaWidth = 26;
+    static constexpr int pinAreaWidth = 24;
     static constexpr int swatchAreaWidth = 14;
+    static constexpr int scrollBarWidth = 10;
 
     LayerRowList();
-    ~LayerRowList() override = default;
+    ~LayerRowList() override;
 
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;
+    void mouseDoubleClick(const juce::MouseEvent& e) override;
     void mouseWheelMove(const juce::MouseEvent& e,
                         const juce::MouseWheelDetails& wheel) override;
     void resized() override;
@@ -63,32 +64,62 @@ public:
 
     void setEmptyText(const juce::String& text) { emptyText = text; repaint(); }
 
-    // Geometry shared with mouseDown, exposed so the row/eye hit-test can be
-    // checked without a real mouse.
+    // Geometry shared with mouseDown and tests.
     juce::Rectangle<int> getRowBounds(int index) const;
     juce::Rectangle<int> getEyeBounds(int index) const;
+    juce::Rectangle<int> getPinBounds(int index) const;
     bool handleClickAt(juce::Point<int> position);
+    bool handleDoubleClickAt(juce::Point<int> position);
+    bool renameRowForTest(int index, const juce::String& text)
+    {
+        beginRename(index);
+        if (!renameEditor.isVisible())
+            return false;
+        renameEditor.setText(text, false);
+        commitRename();
+        return true;
+    }
 
-    // V8/D-410: a section as tall as its rows needs no scroll; one that got
-    // less (the layers panel gives each section a share) scrolls its content
-    // with the wheel instead of hiding the rows below the cut.
+    // Fixed-height list (five rows); rows beyond five are reached with the
+    // wheel or the bar.
+    static constexpr int getFixedHeight()
+    {
+        return maxVisibleRows * rowHeight + 2 * listInset;
+    }
     int getContentHeight() const;
     int getScrollOffset() const { return scrollOffset; }
     void scrollBy(int pixels);
+    bool isScrollBarVisible() const { return verticalScrollBar.isVisible(); }
+    juce::ScrollBar& getVerticalScrollBar() { return verticalScrollBar; }
 
-    // Fired after the list itself has flipped its own state, so the caller
-    // only has to persist the change and republish.
+    /** Fired after the list changed its own state. Indices are row indices. */
     std::function<void(int)> onRowSelected;
     std::function<void(int, bool)> onEyeToggled;
+    std::function<void(int, bool)> onPinToggled;
+    std::function<void(int, const juce::String&)> onRenameCommitted;
 
 private:
     void paintRow(juce::Graphics& g, int index, juce::Rectangle<int> row);
     void clampScroll();
+    void updateScrollBar();
+    int rowIndexAt(juce::Point<int> position) const;
+    void beginRename(int index);
+    void commitRename();
+    void cancelRename();
+
+    void scrollBarMoved(juce::ScrollBar* scrollBar, double newRangeStart) override;
+    void textEditorReturnKeyPressed(juce::TextEditor& editor) override;
+    void textEditorEscapeKeyPressed(juce::TextEditor& editor) override;
+    void textEditorFocusLost(juce::TextEditor& editor) override;
 
     std::vector<LayerRow> rows;
     int selected = -1;
     int scrollOffset = 0;
     juce::String emptyText;
+    juce::ScrollBar verticalScrollBar{true};
+    juce::TextEditor renameEditor;
+    int renamingRow = -1;
+    bool finishingRename = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LayerRowList)
 };

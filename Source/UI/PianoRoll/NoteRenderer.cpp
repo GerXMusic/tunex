@@ -14,6 +14,7 @@
 #include "../../Domain/NoteWaveformSpan.h"
 #include "../../Domain/PencilCoverage.h"
 #include "../../Domain/ScaleUtils.h"
+#include "../../Domain/NoteNaming.h"
 #include "../../Utils/UI/Theme.h"
 
 #include <algorithm>
@@ -910,14 +911,10 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
         !isDraggingNote)
     {
       // VariAudio shows the segment's pitch on the segment under the mouse.
-      static const char *pitchNames[] = {"C", "C#", "D", "D#", "E", "F",
-                                         "F#", "G", "G#", "A", "A#", "B"};
       const int midi = static_cast<int>(std::round(
           note.getAdjustedMidiNote() -
           ScaleUtils::getReferenceOffsetSemitones(pitchReferenceHz)));
-      const juce::String pitchName =
-          juce::String(pitchNames[((midi % 12) + 12) % 12]) +
-          juce::String(midi / 12 - 1);
+      const juce::String pitchName = NoteNaming::nameForMidi(midi);
       const auto labelFont = AppFont::getBoldFont(13.0f);
       const float labelWidth =
           static_cast<float>(juce::GlyphArrangement::getStringWidthInt(

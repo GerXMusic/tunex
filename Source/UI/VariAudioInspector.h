@@ -154,6 +154,8 @@ private:
     void paintContent(juce::Graphics& g);
     void layoutContent(int width);
     int getContentHeight() const;
+    int macrosCardHeight() const;
+    void updateMacroVisibility();
     bool projectKeyScope() const { return isProjectKeyScope && isProjectKeyScope(); }
     static void showMenuValue(juce::ComboBox& box, int id, int& shownId);
     void setSnapModeInternal(SnapMode mode, bool notify);
@@ -187,6 +189,7 @@ private:
     bool editingRow = false;
     EditorUiMode editorMode = EditorUiMode::Basic;
     bool absoluteSelected = true; // Absolute unless the user picks Relative
+    bool rootLabelsSolfege = false;
     juce::Rectangle<int> variAudioCardBounds;
     juce::Rectangle<int> rowsBoxBounds;
     juce::Rectangle<int> placeholdersBox;

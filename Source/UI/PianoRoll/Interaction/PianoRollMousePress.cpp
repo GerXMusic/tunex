@@ -395,6 +395,10 @@ void PianoRollComponent::showCanvasMenuAt(juce::Point<int> screenPoint, Note* no
     state.canRestore = targets.size() > 1 || anyTarget(hasPitchEdits) ||
                        anyTarget(hasFormantEdits) || anyTarget(hasAmplitudeEdits) ||
                        anyTarget(hasTimingEdits);
+    state.canRestorePitch = anyTarget(hasPitchEdits);
+    state.canRestoreFormant = anyTarget(hasFormantEdits);
+    state.canRestoreAmplitude = anyTarget(hasAmplitudeEdits);
+    state.canRestoreTiming = anyTarget(hasTimingEdits);
   }
 
   juce::PopupMenu menu;
@@ -440,61 +444,68 @@ void PianoRollComponent::showCanvasMenuAt(juce::Point<int> screenPoint, Note* no
           safeThis->updatePitchToolHandlesFromSelection();
           safeThis->repaint();
         };
-        // Macros act on the selection (or on every note when nothing is
-        // selected), exactly like the inspector buttons.
-        if (action == 1)
+        // 0.6.4: macros were removed from this menu. Actions are mute,
+        // unmute, delete, select all, undo, redo; restore is a hover-only
+        // second card opened to the right of the main one.
+        if (action >= 1 && action <= 3)
         {
-          ensureClickedNoteSelected();
-          if (safeThis->onCorrectPitchMacroRequested)
-            safeThis->onCorrectPitchMacroRequested();
+          if (clickedNote == nullptr)
+            return;
+          if (action == 1 || action == 2)
+          {
+            // D-245: si la nota forma parte de la seleccion, se silencia la
+            // seleccion; si no, solo esta nota.
+            auto selected = safeThis->getSelectedNotes();
+            const bool inSelection =
+                std::find(selected.begin(), selected.end(), clickedNote) !=
+                selected.end();
+            if (!inSelection)
+              selected.assign(1, clickedNote);
+            safeThis->setMutedForNotes(selected, action == 1);
+          }
+          else
+          {
+            // D-299: igual que silenciar, la accion recae sobre la seleccion;
+            // si la nota pulsada no estaba en ella, pasa a ser la seleccion.
+            ensureClickedNoteSelected();
+            safeThis->deleteSelection();
+          }
           return;
         }
-        if (action == 2)
+        if (action >= 4 && action <= 6)
         {
-          ensureClickedNoteSelected();
-          if (safeThis->onQuantizeTimeMenuRequested)
-            safeThis->onQuantizeTimeMenuRequested(screenPoint);
+          safeThis->applyCanvasMenuChoice(action + 3);
           return;
         }
-        if (action == 3)
-        {
-          ensureClickedNoteSelected();
-          if (safeThis->onLevelingMenuRequested)
-            safeThis->onLevelingMenuRequested(screenPoint);
-          return;
-        }
-        // Tools, select all, undo and redo do not need the note. The tool
-        // range is the whole EditorTool enum: the old 20..25 filter dropped
-        // Mano/Lupa (20+6/7) and every later variant, so those icons closed
-        // the card without selecting anything.
-        if (isEditorToolChoice(action) || action == 7 || action == 8 ||
-            action == 9)
+        if (isEditorToolChoice(action))
         {
           safeThis->applyCanvasMenuChoice(action);
           return;
         }
-        if (clickedNote == nullptr)
+        if (action >= canvasPopupMenu::Content::kResetActionBase &&
+            action < canvasPopupMenu::Content::kResetActionBase + 5)
+        {
+          if (clickedNote == nullptr)
+            return;
+          switch (action - canvasPopupMenu::Content::kResetActionBase)
+          {
+          case 0: safeThis->resetNoteEdits(*clickedNote); break;
+          case 1:
+            safeThis->resetNoteEdits(*clickedNote,
+                                     NoteRestoreMode::Formant);
+            break;
+          case 2:
+            safeThis->resetNoteEdits(*clickedNote,
+                                     NoteRestoreMode::Amplitude);
+            break;
+          case 3: safeThis->resetNoteTiming(*clickedNote); break;
+          case 4:
+            safeThis->resetNoteEdits(*clickedNote, NoteRestoreMode::All);
+            break;
+          default: break;
+          }
           return;
-        if (action == 4 || action == 5)
-        {
-          // D-245: si la nota forma parte de la seleccion, se silencia la
-          // seleccion; si no, solo esta nota.
-          auto selected = safeThis->getSelectedNotes();
-          const bool inSelection =
-              std::find(selected.begin(), selected.end(), clickedNote) != selected.end();
-          if (!inSelection)
-            selected.assign(1, clickedNote);
-          safeThis->setMutedForNotes(selected, action == 4);
         }
-        else if (action == 6)
-        {
-          // D-299: igual que silenciar, la accion recae sobre la seleccion; si
-          // la nota pulsada no estaba en ella, pasa a ser la seleccion.
-          ensureClickedNoteSelected();
-          safeThis->deleteSelection();
-        }
-        else if (action == 10)
-          safeThis->showResetMenu(*clickedNote, screenPoint);
       });
 }
 

@@ -1,6 +1,7 @@
 #include "EngineBlocks.h"
 #include "../Utils/Core/Constants.h"
 #include "Project.h"
+#include "ProjectDefaults.h"
 #include "DocumentNoteSelection.h"
 #include "../Utils/Core/Constants.h"
 #include "../Domain/PitchCurveProcessor.h"
@@ -78,6 +79,12 @@ namespace
 Project::Project()
     : macroParameters(std::make_shared<MacroParameters>())
 {
+    macroParameters->pitchReferenceHz =
+        juce::jlimit(420, 450, ProjectDefaults::pitchReferenceHz());
+    const int grid = ProjectDefaults::gridDivision();
+    if (ProjectDefaults::isValidGridDivision(grid))
+        macroParameters->timelineGridDivision =
+            static_cast<TimelineGridDivision>(grid);
 }
 
 Note* Project::addNote(Note note)

@@ -98,6 +98,18 @@ HarmonyPanel::~HarmonyPanel()
     stopTimer();
 }
 
+void HarmonyPanel::setEmbedded(bool value)
+{
+    if (embedded == value)
+        return;
+    embedded = value;
+    sectionLabel.setVisible(!embedded);
+    if (auto* drawer = findParentComponentOfClass<DraggablePanel>())
+        drawer->refreshContentPreferredHeight();
+    resized();
+    repaint();
+}
+
 void HarmonyPanel::refreshProject()
 {
     shownRoot = -2;
@@ -271,9 +283,16 @@ void HarmonyPanel::resized()
     cardBounds = card;
 
     auto bounds = card.reduced(kInnerPadX, kInnerPadY);
-    auto sectionRow = bounds.removeFromTop(kSectionLabelHeight);
-    sectionLabel.setBounds(sectionRow);
-    bounds.removeFromTop(kRowGap);
+    if (!embedded)
+    {
+        auto sectionRow = bounds.removeFromTop(kSectionLabelHeight);
+        sectionLabel.setBounds(sectionRow);
+        bounds.removeFromTop(kRowGap);
+    }
+    else
+    {
+        sectionLabel.setBounds({});
+    }
 
     for (size_t i = 0; i < rows.size(); ++i)
     {
@@ -295,8 +314,15 @@ void HarmonyPanel::resized()
 
 int HarmonyPanel::getPreferredHeight() const
 {
-    // The guides block plus the interval card below it, so the drawer can
-    // scroll to every guide row without squeezing the card.
+    if (embedded)
+    {
+        const int embeddedHeight =
+            kCardPadY * 2 + kInnerPadY * 2 + kNumRows * kButtonRowHeight +
+            (kNumRows - 1) * kRowGap + kRowGap + kHintRowHeight +
+            kStatusRowHeight;
+        return embeddedHeight;
+    }
+    // Standalone compatibility: guides block plus the interval card below it.
     const int guidesHeight =
         guides != nullptr ? guides->getPreferredHeight() : 0;
     return kPreferredHeight +

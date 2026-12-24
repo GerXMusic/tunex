@@ -720,11 +720,12 @@ std::pair<int, bool> DocumentMidiGuideStore::addOrReplace(
 {
     if (guide.id.empty())
         guide.id = "guide:" + std::to_string(anonymousIds++);
-
     for (std::size_t i = 0; i < bucket.entries.size(); ++i)
     {
         if (bucket.entries[i].guide->id == guide.id)
         {
+            // Preserve the user's inline alias across re-imports/live updates.
+            if (guide.displayAlias.empty() && !bucket.entries[i].guide->displayAlias.empty()) guide.displayAlias = bucket.entries[i].guide->displayAlias;
             auto stored = std::make_shared<GuideSource>(std::move(guide));
             bucket.entries[i].guide = std::move(stored);
             bucket.entries[i].origin = origin;

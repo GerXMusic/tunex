@@ -163,36 +163,31 @@ void twentyRowsScrollToTheEndWithoutJumping() {
   CHECK(list.getRowBounds(0).getY() >= 0);
 }
 
-void harmonyHostsTheGuidesAboveTheIntervals() {
-  HarmonyPanel harmony;
+void layersHostsGuidesVoicesAndHarmonyMacros() {
+  LayersPanel panel;
+  TrackListPanel voices;
   MidiGuidePanel guides;
-  harmony.setGuidesSection(&guides);
-  harmony.setSize(280, 760);
+  HarmonyPanel harmony;
+  panel.setSections(&voices, &guides, &harmony);
+  panel.setSize(300, 1100);
 
-  // 0.3.0 (V1): el bloque entero de guias cuelga de Armonia, por encima de la
-  // tarjeta de intervalos.
-  CHECK(guides.getParentComponent() == &harmony);
-  CHECK(harmony.getGuidesSection() == &guides);
-  CHECK(!harmony.getGuidesBounds().isEmpty());
-  CHECK(!harmony.getIntervalsCardBounds().isEmpty());
-  CHECK(harmony.getGuidesBounds().getBottom() <=
-        harmony.getIntervalsCardBounds().getY());
+  // 0.6.4: un solo panel lateral con las tres cajas en orden.
+  CHECK(guides.getParentComponent() == &panel);
+  CHECK(voices.getParentComponent() == &panel);
+  CHECK(harmony.getParentComponent() == &panel);
+  CHECK(harmony.isEmbedded());
+  CHECK(harmony.getGuidesSection() == nullptr);
+  CHECK(!panel.getGuidesSectionBounds().isEmpty());
+  CHECK(!panel.getInstancesSectionBounds().isEmpty());
+  CHECK(!panel.getHarmonySectionBounds().isEmpty());
+  CHECK(panel.getGuidesSectionBounds().getBottom() <=
+        panel.getInstancesSectionBounds().getY());
+  CHECK(panel.getInstancesSectionBounds().getY() <
+        panel.getHarmonySectionBounds().getY());
+  CHECK(guides.getListBounds().getHeight() == LayerRowList::getFixedHeight());
+  CHECK(voices.getPreferredHeight() == LayerRowList::getFixedHeight());
 
-  // Sin boton "Capas": el acceso lateral sigue en el rail.
-  bool layersButtonFound = false;
-  for (auto *child : harmony.getChildren()) {
-    if (auto *button = dynamic_cast<juce::Button *>(child)) {
-      if (button->getButtonText() == TR("harmony.open_layers"))
-        layersButtonFound = true;
-    }
-  }
-  CHECK(!layersButtonFound);
-
-  // Las guias conservan Importar, Quitar, Aplicar y Mostrar/Ocultar: el bloque
-  // es el mismo MidiGuidePanel de 0.2.4, solo cambia de padre.
-
-  // Con seis filas y poca altura se llega a todas: la lista hace scroll y el
-  // cajon puede mostrar el bloque completo.
+  // Con seis filas la lista sigue midiendo cinco filas y aparece su barra.
   std::vector<MidiGuidePanel::Row> many;
   for (int i = 0; i < 6; ++i) {
     MidiGuidePanel::Row row;
@@ -202,23 +197,12 @@ void harmonyHostsTheGuidesAboveTheIntervals() {
     many.push_back(row);
   }
   guides.setRows(many, 0);
-  // El cajon da al contenido su altura natural (mayor que la ventana si hace
-  // falta) y el viewport hace scroll: con la altura preferida se ven las seis.
-  harmony.setSize(280, harmony.getPreferredHeight());
-  harmony.resized();
-  CHECK(guides.getPreferredHeight() > 6 * LayerRowList::rowHeight);
-  CHECK(guides.getListBounds().getHeight() >= 6 * LayerRowList::rowHeight);
+  guides.setSize(guides.getWidth(), guides.getPreferredHeight());
+  CHECK(guides.getListBounds().getHeight() == LayerRowList::getFixedHeight());
+  CHECK(guides.isListScrollBarVisible());
+  CHECK(guides.getPreferredHeight() > LayerRowList::getFixedHeight());
 
-  // Con menos altura que el contenido natural el bloque se recorta y la lista
-  // conserva su scroll; la tarjeta de intervalos sigue por debajo.
-  harmony.setSize(280, 520);
-  harmony.resized();
-  CHECK(!harmony.getGuidesBounds().isEmpty());
-  CHECK(harmony.getGuidesBounds().getHeight() < guides.getPreferredHeight());
-  CHECK(harmony.getGuidesBounds().getBottom() <=
-        harmony.getIntervalsCardBounds().getY());
-
-  std::printf("armonia: guias encima de intervalos, scroll y sin boton Capas\n");
+  std::printf("layers: guias, voces y macros de armonia en un solo panel\n");
 }
 
 void pinnedLayerStateIsExplicit() {
@@ -269,7 +253,7 @@ int main() {
   panelShowsPinsAndKeepsTheActiveEyeInert();
   guideEyesSurviveRepublish();
   twentyRowsScrollToTheEndWithoutJumping();
-  harmonyHostsTheGuidesAboveTheIntervals();
+  layersHostsGuidesVoicesAndHarmonyMacros();
   pinnedLayerStateIsExplicit();
   pitchViewIsSharedAcrossLayers();
 

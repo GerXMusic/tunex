@@ -72,6 +72,63 @@ void testMidiFileThroughDisk()
     file.deleteFile();
 }
 
+void testMultiTrackFileSplitsIntoGuides()
+{
+    juce::MidiFile midi;
+    midi.setTicksPerQuarterNote(480);
+
+    // Track 0: conductor only (tempo, no notes) -> no empty guide row.
+    juce::MidiMessageSequence conductor;
+    conductor.addEvent(juce::MidiMessage::tempoMetaEvent(500000), 0.0);
+    midi.addTrack(conductor);
+
+    juce::MidiMessageSequence lead;
+    lead.addEvent(juce::MidiMessage::textMetaEvent(3, "Lead"), 0.0);
+    lead.addEvent(juce::MidiMessage::noteOn(1, 60, (juce::uint8)100), 0.0);
+    lead.addEvent(juce::MidiMessage::noteOff(1, 60), 480.0);
+    midi.addTrack(lead);
+
+    juce::MidiMessageSequence harmony;
+    harmony.addEvent(juce::MidiMessage::textMetaEvent(3, "Armonia 1"), 0.0);
+    harmony.addEvent(juce::MidiMessage::noteOn(1, 64, (juce::uint8)90), 480.0);
+    harmony.addEvent(juce::MidiMessage::noteOff(1, 64), 960.0);
+    harmony.addEvent(juce::MidiMessage::noteOn(1, 67, (juce::uint8)90), 960.0);
+    harmony.addEvent(juce::MidiMessage::noteOff(1, 67), 1440.0);
+    midi.addTrack(harmony);
+
+    const auto result =
+        MidiGuideImporter::fromMidiFile(midi, "song", "file:multi");
+    CHECK(result.ok);
+    CHECK(result.sources.size() == 2);
+    CHECK(result.source.notes.size() == 1); // compatibility view = first
+    CHECK(result.sources[0].trackName == "Lead");
+    CHECK(result.sources[0].notes.size() == 1);
+    CHECK(result.sources[0].id == "file:multi#track:1");
+    CHECK(result.sources[1].trackName == "Armonia 1");
+    CHECK(result.sources[1].notes.size() == 2);
+    CHECK(near(result.sources[1].notes[0].startQuarter, 1.0));
+    CHECK(near(result.sources[1].notes[1].startQuarter, 2.0));
+    CHECK(result.sources[0].id != result.sources[1].id);
+
+    // Unnamed tracks get a deterministic fallback name and stable ids.
+    juce::MidiFile unnamed;
+    unnamed.setTicksPerQuarterNote(480);
+    for (int t = 0; t < 2; ++t)
+    {
+        juce::MidiMessageSequence track;
+        track.addEvent(juce::MidiMessage::noteOn(1, 60 + t, (juce::uint8)90), 0.0);
+        track.addEvent(juce::MidiMessage::noteOff(1, 60 + t), 480.0);
+        unnamed.addTrack(track);
+    }
+    const auto fallback =
+        MidiGuideImporter::fromMidiFile(unnamed, "tune", "file:unnamed");
+    CHECK(fallback.ok);
+    CHECK(fallback.sources.size() == 2);
+    CHECK(fallback.sources[0].trackName == "tune - 1");
+    CHECK(fallback.sources[1].trackName == "tune - 2");
+    std::printf("multitrack: una guia por pista con notas, sin fila vacia\n");
+}
+
 void testSmpteFileIsRejected()
 {
     juce::MidiFile midi;
@@ -204,6 +261,7 @@ void testProjectRoundTrip()
 int main()
 {
     testMidiFileToQuarters();
+    testMultiTrackFileSplitsIntoGuides();
     testMidiFileThroughDisk();
     testSmpteFileIsRejected();
     testJsonSchema();

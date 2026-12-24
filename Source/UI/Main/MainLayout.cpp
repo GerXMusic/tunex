@@ -11,6 +11,7 @@
 #include "../AraViewFocusPolicy.h"
 #include "../CursorFollowPolicy.h"
 #include "../../Models/SynthesisEngineType.h"
+#include "../../Domain/NoteNaming.h"
 #include "../../Utils/Core/Localization.h"
 #include "../../Utils/UI/Theme.h"
 
@@ -158,8 +159,6 @@ void MainLayout::resized()
 
 void MainLayout::refreshEditorChrome()
 {
-  static const char *roots[] = {"C", "C#", "D", "D#", "E", "F",
-                                "F#", "G", "G#", "A", "A#", "B"};
   static const char *modeKeys[] = {
       "scale.major", "scale.minor", "scale.blues", "scale.dorian",
       "scale.harmonic_minor", "scale.locrian", "scale.lydian",
@@ -180,7 +179,7 @@ void MainLayout::refreshEditorChrome()
     if (modeIndex >= 0 && modeIndex < 14)
       mode = TR(modeKeys[modeIndex]);
   }
-  owner.toolbar.setScaleSummary(roots[root], mode);
+  owner.toolbar.setScaleSummary(NoteNaming::pitchClassName(root), mode);
   if (project != nullptr)
     owner.toolbar.setTempoSummary(
         juce::String(project->getTimelineTempoBpm(), 2));

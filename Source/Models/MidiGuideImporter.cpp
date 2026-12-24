@@ -51,19 +51,27 @@ MidiGuideImporter::fromMidiFile(const juce::MidiFile &midi,
     }
 
     const double ticksPerQuarter = static_cast<double>(timeFormat);
-
-    GuideSource source;
-    source.id = sourceId.toStdString();
-    source.label = label.toStdString();
-    source.kind = "file";
-    source.importedAt =
+    const auto importedAt =
         juce::Time::getCurrentTime().toISO8601(true).toStdString();
 
+    // 0.6.4: one guide per MIDI track with notes. A conductor/tempo track with
+    // no notes does not create an empty row; a single-track file keeps the old
+    // content-hash id and label, while multi-track files get a stable per-track
+    // id suffix so re-importing replaces each guide instead of duplicating it.
+    int tracksWithNotes = 0;
+    std::vector<GuideSource> built;
     for (int trackIndex = 0; trackIndex < midi.getNumTracks(); ++trackIndex)
     {
         const auto *track = midi.getTrack(trackIndex);
         if (track == nullptr)
             continue;
+
+        juce::String trackName;
+        GuideSource source;
+        source.id = sourceId.toStdString();
+        source.label = label.toStdString();
+        source.kind = "file";
+        source.importedAt = importedAt;
 
         for (int eventIndex = 0; eventIndex < track->getNumEvents();
              ++eventIndex)
@@ -73,6 +81,11 @@ MidiGuideImporter::fromMidiFile(const juce::MidiFile &midi,
                 continue;
 
             const auto &message = event->message;
+            if (message.isTrackNameEvent() && trackName.isEmpty())
+            {
+                trackName = message.getTextFromTextMetaEvent().trim();
+                continue;
+            }
             // Note-on with velocity 0 is a note-off in disguise; skip it (the
             // matching note-off closes the note below).
             if (!message.isNoteOn(true))
@@ -120,17 +133,50 @@ MidiGuideImporter::fromMidiFile(const juce::MidiFile &midi,
             }
             source.notes.push_back(note);
         }
+
+        if (source.notes.empty())
+            continue;
+        source.normalise();
+        built.push_back(std::move(source));
+        // Remember the name on a side vector by index; filled after counting.
+        if (trackName.isNotEmpty())
+            built.back().trackName = trackName.toStdString();
     }
 
-    if (source.notes.empty())
+    if (built.empty())
     {
         result.error = "the MIDI file has no notes";
         return result;
     }
 
-    source.normalise();
+    tracksWithNotes = static_cast<int>(built.size());
+    for (int i = 0; i < tracksWithNotes; ++i)
+    {
+        auto &source = built[static_cast<size_t>(i)];
+        const juce::String effectiveName =
+            juce::String(source.trackName).trim().isNotEmpty()
+                ? juce::String(source.trackName).trim()
+                : (tracksWithNotes > 1
+                       ? label + " - " + juce::String(i + 1)
+                       : label);
+        source.trackName = effectiveName.toStdString();
+        if (tracksWithNotes > 1)
+        {
+            source.id = sourceId.toStdString() + "#track:" +
+                        std::to_string(i + 1);
+            source.label = effectiveName.toStdString();
+        }
+        else
+        {
+            // Preserve the original single-track label/identity; a MIDI track
+            // name (if present) is kept in trackName for the row.
+            source.label = label.toStdString();
+        }
+    }
+
     result.ok = true;
-    result.source = std::move(source);
+    result.source = built.front();
+    result.sources = std::move(built);
     return result;
 }
 

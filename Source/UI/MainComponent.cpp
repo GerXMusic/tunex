@@ -25,6 +25,7 @@
 #include "Main/TimerController.h"
 #include "Components/DarkLookAndFeel.h"
 #include "Components/UiBrightnessEffect.h"
+#include "SettingsShortcuts.h"
 #include "../Audio/RealtimePitchProcessor.h"
 #include "../Models/EngineBlocks.h"
 #include "../Audio/IO/MidiExporter.h"
@@ -103,6 +104,8 @@ MainComponent::MainComponent(bool enableAudioDevice)
   // Register commands with the command manager
   commandManager->registerAllCommandsForTarget(this);
   commandManager->setFirstCommandTarget(this);
+  ShortcutStore::applySavedMappings(*commandManager,
+                                    settingsManager->getShortcutMapJson());
 
   if (menuHandler)
     menuHandler->setApplicationCommandManagerToWatch(commandManager.get());

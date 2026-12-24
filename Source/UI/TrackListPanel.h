@@ -6,21 +6,18 @@
 #include "LayerRowList.h"
 #include "../Utils/Core/Localization.h"
 #include <functional>
+#include <map>
+#include <set>
 #include <vector>
 
 /**
- * Instances section of the layers panel (V6/D-407): every TuneX instance - an
- * ARA track that has PitchNet on it - one row per track.
+ * Voices section of the Layers panel: every TuneX instance (an ARA track that
+ * has PitchNet on it), one row per track.
  *
- * The row is the shared LayerRowList row: colour swatch + TRACK NAME + eye, so
- * it reads the same as the MIDI-guide rows. The active track - the one whose
- * region the canvas is showing - is the selected row and its eye is lit but
- * inert (the canvas cannot be hidden). On any other row the eye is the old pin:
- * painted, it means "draw this track's notes on the canvas as a reference".
- *
- * The colour comes from the "Use DAW Track Color" switch (which lives in
- * LayersPanel): on, the DAW's track colour; off, the neutral colour the canvas
- * uses for pinned notes, so swatch and canvas cannot disagree.
+ * Eye = draw this track's notes on the canvas as a reference layer (the old
+ * pin). Pin = keep the row at the top of the list; unpinning returns it to its
+ * original DAW order. The row name can be edited inline with a double click;
+ * the alias is display state and does not rename the DAW track.
  */
 class TrackListPanel : public juce::Component,
                        public PanelContent
@@ -35,15 +32,28 @@ public:
     void setUseDawTrackColour(bool use);
     bool getUseDawTrackColour() const { return useDawTrackColour; }
 
-    int getPreferredHeight() const override;
+    int getPreferredHeight() const override { return LayerRowList::getFixedHeight(); }
     void resized() override;
 
-    // Row access for the panel and for the tests (no mouse needed).
+    // Row access for the panel and for the tests (no mouse needed). Indices are
+    // display indices; pinned rows are at the top.
     int getRowCount() const { return list.getRowCount(); }
     const std::vector<LayerRow>& getRows() const { return list.getRows(); }
     juce::Rectangle<int> getRowBounds(int index) const;
     juce::Rectangle<int> getEyeBounds(int index) const;
+    juce::Rectangle<int> getPinBounds(int index) const;
     bool handleRowClickAt(juce::Point<int> position);
+    bool handleRowDoubleClickAt(juce::Point<int> position);
+    bool renameRowForTest(int index, const juce::String& text)
+    {
+        return list.renameRowForTest(index, text);
+    }
+    juce::String getEffectiveName(const juce::String& key) const;
+    juce::String getOriginalName(const juce::String& key) const;
+    bool isOrderPinned(const juce::String& key) const
+    {
+        return orderPinnedKeys.count(key) > 0;
+    }
 
     /** Fired with a track key when the user clicks an inactive track. */
     std::function<void(const juce::String&)> onTrackSelected;
@@ -51,14 +61,21 @@ public:
     /** Fired with a track key and the new state when an eye is toggled. */
     std::function<void(const juce::String&, bool)> onTrackPinChanged;
 
+    /** Fired when a row is renamed inline (the new effective name). */
+    std::function<void(const juce::String&, const juce::String&)> onTrackRenamed;
+
     /** Fired when the number of rows changes, so the panel can re-measure. */
     std::function<void()> onRowCountChanged;
 
 private:
     void publishRows();
     juce::Colour colourFor(const MainViewTrackEntry& track) const;
+    int canonicalIndexForDisplay(int displayIndex) const;
 
     std::vector<MainViewTrackEntry> tracks;
+    std::vector<int> displayOrder;
+    std::set<juce::String> orderPinnedKeys;
+    std::map<juce::String, juce::String> aliases;
     juce::String activeKey;
     bool useDawTrackColour = true;
     LayerRowList list;

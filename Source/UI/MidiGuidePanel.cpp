@@ -42,29 +42,51 @@ MidiGuidePanel::MidiGuidePanel()
         setGhostsVisible(next);
         if (onGhostsToggled)
             onGhostsToggled(next);
-        // 2026-11-28: mostrar/ocultar la guia no mueve la vista; el scroll
-        // solo ocurre si el usuario lo pide explicitamente.
     };
     revealButton.setEnabled(false);
     addAndMakeVisible(revealButton);
 
-    // V6/D-407: the rows are the shared list; this panel only feeds it.
     rowList.setEmptyText(TR("midi.empty"));
-    rowList.onRowSelected = [this](int index)
+    rowList.onRowSelected = [this](int displayIndex)
     {
-        selected = index;
+        if (displayIndex < 0 || displayIndex >= static_cast<int>(displayOrder.size()))
+            return;
+        selected = displayOrder[static_cast<size_t>(displayIndex)];
         updateApplyState();
         repaint();
         if (onSelectionChanged)
             onSelectionChanged(selected);
     };
-    rowList.onEyeToggled = [this](int index, bool visible)
+    rowList.onEyeToggled = [this](int displayIndex, bool visible)
     {
-        if (index < 0 || index >= getRowCount())
+        if (displayIndex < 0 || displayIndex >= static_cast<int>(displayOrder.size()))
             return;
-        rows[static_cast<size_t>(index)].visible = visible;
+        const int canonical = displayOrder[static_cast<size_t>(displayIndex)];
+        if (canonical < 0 || canonical >= getRowCount())
+            return;
+        rows[static_cast<size_t>(canonical)].visible = visible;
         if (onGuideVisibilityToggled)
-            onGuideVisibilityToggled(index, visible);
+            onGuideVisibilityToggled(canonical, visible);
+    };
+    rowList.onPinToggled = [this](int displayIndex, bool pinned)
+    {
+        if (displayIndex < 0 || displayIndex >= static_cast<int>(displayOrder.size()))
+            return;
+        const auto id = rows[static_cast<size_t>(displayOrder[static_cast<size_t>(displayIndex)])].id;
+        if (pinned)
+            orderPinnedIds.insert(id);
+        else
+            orderPinnedIds.erase(id);
+        publishRowsToTheList();
+        rowList.setSelectedIndex(displayIndexForCanonical(selected));
+    };
+    rowList.onRenameCommitted = [this](int displayIndex, const juce::String& text)
+    {
+        if (displayIndex < 0 || displayIndex >= static_cast<int>(displayOrder.size()))
+            return;
+        const int canonical = displayOrder[static_cast<size_t>(displayIndex)];
+        if (canonical >= 0 && canonical < getRowCount() && onGuideRenamed)
+            onGuideRenamed(canonical, text);
     };
     addAndMakeVisible(rowList);
 
@@ -82,12 +104,9 @@ MidiGuidePanel::MidiGuidePanel()
 void MidiGuidePanel::refreshLocalisedText()
 {
     importButton.setButtonText(TR("midi.import"));
-    applyButton.setButtonText(TR("midi.apply"));
     removeButton.setButtonText(TR("midi.remove"));
     revealButton.setButtonText(guidesVisible ? TR("midi.hide") : TR("midi.reveal"));
     rowList.setEmptyText(TR("midi.empty"));
-    // The read-only reason is user-visible text too; rebuild it in the new
-    // language and re-apply it to the buttons.
     updateApplyState();
 }
 
@@ -112,36 +131,64 @@ void MidiGuidePanel::setRows(const std::vector<Row>& newRows, int selectedIndex)
     const bool countChanged = newRows.size() != rows.size();
     rows = newRows;
     selected = juce::jlimit(-1, juce::jmax(-1, getRowCount() - 1), selectedIndex);
+
+    // Drop pin state of rows that no longer exist.
+    for (auto it = orderPinnedIds.begin(); it != orderPinnedIds.end();)
+    {
+        const bool exists = std::any_of(
+            rows.begin(), rows.end(),
+            [&it](const Row& row) { return row.id == *it; });
+        it = exists ? std::next(it) : orderPinnedIds.erase(it);
+    }
+
     revealButton.setEnabled(selected >= 0);
     publishRowsToTheList();
     updateApplyState();
     repaint();
-    // V8/D-410: the section's height follows the row count; the layers panel
-    // re-measures both sections (same contract as TrackListPanel).
     if (countChanged && onRowCountChanged)
         onRowCountChanged();
 }
 
+int MidiGuidePanel::displayIndexForCanonical(int canonical) const
+{
+    for (int i = 0; i < static_cast<int>(displayOrder.size()); ++i)
+        if (displayOrder[static_cast<size_t>(i)] == canonical)
+            return i;
+    return -1;
+}
+
 void MidiGuidePanel::publishRowsToTheList()
 {
+    displayOrder.clear();
+    displayOrder.reserve(rows.size());
+    for (int i = 0; i < static_cast<int>(rows.size()); ++i)
+        if (orderPinnedIds.count(rows[static_cast<size_t>(i)].id) > 0)
+            displayOrder.push_back(i);
+    for (int i = 0; i < static_cast<int>(rows.size()); ++i)
+        if (orderPinnedIds.count(rows[static_cast<size_t>(i)].id) == 0)
+            displayOrder.push_back(i);
+
     std::vector<LayerRow> items;
     items.reserve(rows.size());
-    for (const auto& row : rows)
+    for (int canonical : displayOrder)
     {
+        const auto& row = rows[static_cast<size_t>(canonical)];
         LayerRow item;
         item.id = row.id;
         item.label = row.label;
         item.colour = row.colour;
         item.visible = row.visible;
+        item.pinned = orderPinnedIds.count(row.id) > 0;
         items.push_back(std::move(item));
     }
     rowList.setRows(std::move(items));
-    rowList.setSelectedIndex(selected);
+    rowList.setSelectedIndex(displayIndexForCanonical(selected));
 }
 
 bool MidiGuidePanel::isRowVisible(int index) const
 {
-    return index >= 0 && index < getRowCount() && rows[static_cast<size_t>(index)].visible;
+    return index >= 0 && index < getRowCount() &&
+           rows[static_cast<size_t>(index)].visible;
 }
 
 void MidiGuidePanel::setStatusText(const juce::String& text)
@@ -162,6 +209,7 @@ void MidiGuidePanel::setCompanionPresences(const juce::StringArray& names)
         onRowCountChanged();
     resized();
 }
+
 void MidiGuidePanel::setGhostsVisible(bool visible)
 {
     guidesVisible = visible;
@@ -176,34 +224,62 @@ void MidiGuidePanel::setApplyEnabled(bool enabled)
 
 void MidiGuidePanel::updateApplyState()
 {
-    // D-401 §7: only the owner's row may be applied or removed. The reason is
-    // kept here (and as the button tooltip) instead of a silent disabled state.
-    const bool isHost =
-        selected >= 0 && selected < getRowCount() &&
-        rows[static_cast<size_t>(selected)].host;
-    applyButton.setEnabled(applyAllowed && isHost);
+    const bool valid = selected >= 0 && selected < getRowCount();
+    const bool isHost = valid && rows[static_cast<size_t>(selected)].host;
+    const bool isLinked = valid && rows[static_cast<size_t>(selected)].linked;
+    const bool isAmbiguous = valid && rows[static_cast<size_t>(selected)].ambiguousLink;
+    applyButton.setEnabled(applyAllowed && (isHost || isLinked));
     removeButton.setEnabled(isHost);
     applyDisabledReason =
-        selected >= 0 && !isHost ? TR("midi.read_only") : juce::String();
+        valid && isAmbiguous
+            ? juce::String::fromUTF8("Nombre compartido por varias voces")
+        : valid && !isHost && !isLinked ? TR("midi.read_only")
+                                        : juce::String();
     applyButton.setTooltip(applyDisabledReason);
-    removeButton.setTooltip(applyDisabledReason);
+    removeButton.setTooltip(
+        valid && !isHost ? TR("midi.read_only") : juce::String());
+
+    juce::String applyText = TR("midi.apply");
+    if (isLinked)
+        applyText += juce::String::fromUTF8(" \xE2\x86\x92 ") + rows[static_cast<size_t>(selected)].label;
+    applyButton.setButtonText(applyText);
 }
 
 juce::Rectangle<int> MidiGuidePanel::getRowBounds(int index) const
 {
-    return rowList.getRowBounds(index).translated(rowList.getX(),
-                                                  rowList.getY());
+    const int display = displayIndexForCanonical(index);
+    if (display < 0)
+        return {};
+    return rowList.getRowBounds(display).translated(rowList.getX(),
+                                                    rowList.getY());
 }
 
 juce::Rectangle<int> MidiGuidePanel::getEyeBounds(int index) const
 {
-    return rowList.getEyeBounds(index).translated(rowList.getX(),
-                                                  rowList.getY());
+    const int display = displayIndexForCanonical(index);
+    if (display < 0)
+        return {};
+    return rowList.getEyeBounds(display).translated(rowList.getX(),
+                                                   rowList.getY());
+}
+
+juce::Rectangle<int> MidiGuidePanel::getPinBounds(int index) const
+{
+    const int display = displayIndexForCanonical(index);
+    if (display < 0)
+        return {};
+    return rowList.getPinBounds(display).translated(rowList.getX(),
+                                                   rowList.getY());
 }
 
 bool MidiGuidePanel::handleRowClickAt(juce::Point<int> position)
 {
     return rowList.handleClickAt(position - rowList.getPosition());
+}
+
+bool MidiGuidePanel::handleRowDoubleClickAt(juce::Point<int> position)
+{
+    return rowList.handleDoubleClickAt(position - rowList.getPosition());
 }
 
 void MidiGuidePanel::paint(juce::Graphics& g)
@@ -213,14 +289,8 @@ void MidiGuidePanel::paint(juce::Graphics& g)
 
 int MidiGuidePanel::getPreferredHeight() const
 {
-    // Buttons, gap, buttons, gap, the row list (one row at least, like the
-    // instances section) and the transient status line. No details line: V8
-    // removed it ("nada de información").
-    const int rows = juce::jmax(1, getRowCount());
-    const int listHeight = rows * LayerRowList::rowHeight +
-                           2 * LayerRowList::listInset;
     return kMarginY * 2 + kButtonRow * 2 + kRowGap + kSectionGap +
-           listHeight + kListGap + kStatusHeight +
+           LayerRowList::getFixedHeight() + kListGap + kStatusHeight +
            (companionStatus.isVisible() ? kButtonRow : 0);
 }
 
@@ -239,10 +309,11 @@ void MidiGuidePanel::resized()
     revealButton.setBounds(secondRow);
 
     area.removeFromTop(kSectionGap);
-    status.setBounds(area.removeFromBottom(kStatusHeight));
-    area.removeFromBottom(kListGap);
-    if (companionStatus.isVisible())
-        companionStatus.setBounds(area.removeFromBottom(kButtonRow));
-    listBounds = area;
+    // Fixed box: five rows, whatever the guide count.
+    listBounds = area.removeFromTop(LayerRowList::getFixedHeight());
     rowList.setBounds(listBounds);
+    area.removeFromTop(kListGap);
+    status.setBounds(area.removeFromTop(kStatusHeight));
+    if (companionStatus.isVisible())
+        companionStatus.setBounds(area.removeFromTop(kButtonRow));
 }

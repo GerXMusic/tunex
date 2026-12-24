@@ -41,6 +41,11 @@ public:
     juce::Rectangle<int> getGuidesBounds() const { return guidesBounds; }
     juce::Rectangle<int> getIntervalsCardBounds() const { return cardBounds; }
 
+    /** True when hosted inside the unified Layers drawer: no own title and no
+        nested guides block; the five interval rows keep their fixed height. */
+    void setEmbedded(bool embedded);
+    bool isEmbedded() const { return embedded; }
+
     /** Re-reads the key after the host or a file load rebinds the project. */
     void refreshProject();
 
@@ -74,6 +79,7 @@ private:
         return getCurrentProject ? getCurrentProject() : nullptr;
     }
 
+    bool embedded = false;
     bool hadProject = false;
     int shownRoot = -2;
     ScaleMode shownMode = ScaleMode::None;

@@ -6,6 +6,7 @@
 
 #include "VariAudioInspector.h"
 #include "../Utils/UI/Theme.h"
+#include "../Domain/NoteNaming.h"
 #include "Components/AppFont.h"
 #include <array>
 
@@ -26,13 +27,15 @@ constexpr int kPlaceholderRowHeight = 34;
 constexpr int kPlaceholderBoxHeight = 2 * kPlaceholderRowHeight + 4;
 constexpr int kActionRowHeight = 26;
 constexpr int kMacroRowHeight = 26;
-constexpr int kMacrosCardHeight = 4 * kMacroRowHeight + 3 * 4;
+constexpr int kMacroGap = 4;
 
 constexpr int kRowsBoxHeight = kNumRows * kValueRowHeight + 4;
-constexpr int kVariAudioCardHeight =
+// Height without the macros card; the macros card is 2 rows in Basic and 4 in
+// Advanced, so the last button gets the same 26 px and font as the others.
+constexpr int kVariAudioCardBaseHeight =
     kInnerPadY * 2 + kTargetLabelHeight + kActionRowHeight + kRowGap +
     kActionRowHeight + kRowGap + kRowsBoxHeight + kRowGap +
-    kPlaceholderBoxHeight + kRowGap + kMacrosCardHeight;
+    kPlaceholderBoxHeight + kRowGap;
 constexpr int kRootMenuWidth = 50;
 constexpr int kMenuGap = 4;
 constexpr int kScrollBarThickness = 8;
@@ -40,9 +43,6 @@ constexpr int kScrollBarThickness = 8;
 constexpr int kEditorScaleCardHeight = kInnerPadY * 2 + kHeaderHeight + kRowGap +
                                        kToggleHeight + kRowGap + kMenuRowHeight +
                                        kRowGap + kToggleHeight;
-
-constexpr std::array<const char*, 12> kRootLabels{
-    {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"}};
 
 struct ScaleModeOption
 {
@@ -460,14 +460,15 @@ VariAudioInspector::VariAudioInspector()
     };
 
     styleCombo(scaleRootBox);
-    for (size_t i = 0; i < kRootLabels.size(); ++i)
-        scaleRootBox.addItem(kRootLabels[i], static_cast<int>(i) + 1);
+    for (int i = 0; i < 12; ++i)
+        scaleRootBox.addItem(NoteNaming::pitchClassName(i), i + 1);
+    rootLabelsSolfege = NoteNaming::useSolfege();
     scaleRootBox.setTextWhenNothingSelected("-");
     scaleRootBox.onChange = [this]
     {
         const int id = scaleRootBox.getSelectedId();
         shownRootId = id;
-        if (id >= 1 && id <= static_cast<int>(kRootLabels.size()))
+        if (id >= 1 && id <= 12)
             applyScaleRoot(id - 1);
     };
 
@@ -585,8 +586,24 @@ void VariAudioInspector::refreshLocalisedText()
 void VariAudioInspector::setEditorMode(EditorUiMode mode)
 {
     editorMode = mode;
+    updateMacroVisibility();
     refreshFromProject();
+    resized();
     repaint();
+}
+
+void VariAudioInspector::updateMacroVisibility()
+{
+    const bool advanced = editorMode == EditorUiMode::Advanced;
+    separateSButton.setVisible(advanced);
+    levelingButton.setVisible(advanced);
+    layoutContent(std::max(0, getWidth() - kScrollBarThickness));
+}
+
+int VariAudioInspector::macrosCardHeight() const
+{
+    const int rows = editorMode == EditorUiMode::Advanced ? 4 : 2;
+    return rows * kMacroRowHeight + (rows - 1) * kMacroGap + 4;
 }
 
 void VariAudioInspector::timerCallback()
@@ -719,6 +736,15 @@ void VariAudioInspector::showMenuValue(juce::ComboBox& box, int id, int& shownId
 
 void VariAudioInspector::refreshEditorScale(Project* project)
 {
+    if (rootLabelsSolfege != NoteNaming::useSolfege())
+    {
+        rootLabelsSolfege = NoteNaming::useSolfege();
+        const int selected = scaleRootBox.getSelectedId();
+        scaleRootBox.clear(juce::dontSendNotification);
+        for (int i = 0; i < 12; ++i)
+            scaleRootBox.addItem(NoteNaming::pitchClassName(i), i + 1);
+        scaleRootBox.setSelectedId(selected, juce::dontSendNotification);
+    }
     const bool hasProject = project != nullptr;
     scaleRootBox.setEnabled(hasProject);
     scaleModeBox.setEnabled(hasProject);
@@ -816,7 +842,8 @@ void VariAudioInspector::paintContent(juce::Graphics& g)
 
 int VariAudioInspector::getContentHeight() const
 {
-    return kPadY + kVariAudioCardHeight + kPadY;
+    const int cardHeight = kVariAudioCardBaseHeight + macrosCardHeight();
+    return kPadY + cardHeight + kPadY;
 }
 
 void VariAudioInspector::resized()
@@ -833,20 +860,36 @@ void VariAudioInspector::layoutContent(int width)
 {
     auto area = juce::Rectangle<int>(0, 0, width, content.getHeight()).reduced(kPadX, kPadY);
 
-    variAudioCardBounds = area.removeFromTop(kVariAudioCardHeight);
+    variAudioCardBounds = area.removeFromTop(kVariAudioCardBaseHeight + macrosCardHeight());
     auto card = variAudioCardBounds.reduced(kInnerPadX, kInnerPadY);
 
     // 2026-11-28: sin cabecera ni filas de motor/imán; los macros van al tope
     // y después siguen la selección y las acciones de nota.
-    macrosCardBounds = card.removeFromTop(kMacrosCardHeight);
+    // 0.6.4: Básico solo muestra Corregir afinación y Cuantizar tiempo;
+    // Separar S y Nivelar viven en Avanzado.
+    const bool advanced = editorMode == EditorUiMode::Advanced;
+    // Básico = 2 filas; Avanzado = 4. Each gets a full 26 px row and the same
+    // button font (the old fixed card was 4 px shorter than its four rows).
+    macrosCardBounds = card.removeFromTop(macrosCardHeight());
     auto macroArea = macrosCardBounds.reduced(0, 2);
-    correctPitchButton.setBounds(macroArea.removeFromTop(kMacroRowHeight));
-    macroArea.removeFromTop(4);
-    quantizeButton.setBounds(macroArea.removeFromTop(kMacroRowHeight));
-    macroArea.removeFromTop(4);
-    separateSButton.setBounds(macroArea.removeFromTop(kMacroRowHeight));
-    macroArea.removeFromTop(4);
-    levelingButton.setBounds(macroArea.removeFromTop(kMacroRowHeight));
+    int rowY = macroArea.getY();
+    const auto place = [&](juce::TextButton& button, bool visible)
+    {
+        if (!visible)
+        {
+            button.setBounds({});
+            return;
+        }
+        button.setBounds(macroArea.getX(), rowY, macroArea.getWidth(), kMacroRowHeight);
+        rowY += kMacroRowHeight + kMacroGap;
+    };
+    place(correctPitchButton, true);
+    place(quantizeButton, true);
+    place(separateSButton, advanced);
+    place(levelingButton, advanced);
+
+    separateSButton.setVisible(advanced);
+    levelingButton.setVisible(advanced);
     card.removeFromTop(kRowGap);
 
     targetLabel.setBounds(card.removeFromTop(kTargetLabelHeight));

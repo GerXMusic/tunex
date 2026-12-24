@@ -830,10 +830,9 @@ void ToolbarComponent::showScaleMenu()
 {
     juce::PopupMenu menu;
     juce::PopupMenu roots;
-    static const char* names[] = {"C", "C#", "D", "D#", "E", "F",
-                                  "F#", "G", "G#", "A", "A#", "B"};
     for (int i = 0; i < 12; ++i)
-        roots.addItem(100 + i, names[i], true, scaleRootLabel == names[i]);
+        roots.addItem(100 + i, NoteNaming::pitchClassName(i), true,
+                      scaleRootLabel == NoteNaming::pitchClassName(i));
     menu.addSubMenu(TR("scale.root"), roots);
 
     juce::PopupMenu modes;

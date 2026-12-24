@@ -28,6 +28,8 @@
 #include "Main/TimerController.h"
 #include "Components/DarkLookAndFeel.h"
 #include "Components/UiBrightnessEffect.h"
+#include "../Domain/NoteNaming.h"
+#include "../Utils/UI/Theme.h"
 #include "../Audio/RealtimePitchProcessor.h"
 #include "../Models/EngineBlocks.h"
 #include "../Audio/IO/MidiExporter.h"
@@ -66,6 +68,15 @@
 // inspector, the UI mode and the undo manager.
 void MainComponent::constructInitialUiState() {
   LOG("MainComponent: setting up callbacks...");
+
+  // 0.6.4: apply the persisted palette and note spelling before the first
+  // paint, not only when the settings overlay is opened.
+  if (settingsManager != nullptr)
+  {
+    NoteNaming::setSolfege(settingsManager->getSolfegeNaming());
+    applyUiTheme(settingsManager->getThemeMode(),
+                 settingsManager->getAccentHue());
+  }
 
   // Initialize view state from settings
   pianoRollView.setOverviewVisible(settingsManager->getOverviewVisible());
@@ -236,16 +247,11 @@ void MainComponent::constructInitialUiState() {
                          &variAudioInspector, 300);
   workspace.addRailPanel("engine", "engine.title", GuiIcon::Engine,
                          &enginePanel, 300);
-  // V6/D-407: ONE layers drawer - instances and the single colour switch.
-  // 0.3.0 (V1): the MIDI-guides block moved to the Harmony drawer, whole and
-  // above its interval controls; the lateral layers access and the colour
-  // switch stay here.
-  layersPanel.setSections(&trackListPanel);
+  // 0.6.4: ONE layers drawer with the three fixed boxes in order: guides,
+  // voices (instances), harmony macros. There is no separate harmony drawer.
+  layersPanel.setSections(&trackListPanel, &midiGuidePanel, &railHarmonyPanel);
   workspace.addRailPanel("layers", "panel.layers", GuiIcon::Tracks,
                          &layersPanel, 300);
-  railHarmonyPanel.setGuidesSection(&midiGuidePanel);
-  workspace.addRailPanel("harmony", "harmony.title", GuiIcon::Harmony,
-                         &railHarmonyPanel, 300);
   // D-309: the engine drawer owns the block colours; while it is closed the
   // canvas keeps its usual look and the white sweep.
   workspace.onRailPanelVisibilityChanged =
@@ -253,11 +259,8 @@ void MainComponent::constructInitialUiState() {
   {
     if (id == "engine")
       pianoRoll.setEngineViewActive(visible);
-    // D-311: the drawer list and the ghosts are rebuilt when the user opens
-    // the guides panel, so an imported project shows them without extra work.
-    // 0.3.0 (V1): the guides live in the Harmony drawer now; opening it syncs
-    // them too.
-    if ((id == "layers" || id == "harmony") && visible)
+    // Opening the unified Layers drawer syncs guides and refreshes rows.
+    if (id == "layers" && visible)
     {
       syncLiveMidiGuides();
       refreshMidiGuideUi();
@@ -276,8 +279,26 @@ void MainComponent::constructInitialUiState() {
   // V3/D-403: per-source eye. View state only; it never applies or deletes.
   midiGuidePanel.onGuideVisibilityToggled = [this](int index, bool visible)
   { setMidiGuideVisible(index, visible); };
+  // 0.6.4: editing a voice name is display-only; the link with the guides is
+  // recomputed at once. The inline editor belongs to the active voice row.
+  trackListPanel.onTrackRenamed = [this](const juce::String &key,
+                                          const juce::String &name)
+  {
+    trackAliases[key] = name.trim();
+    refreshMidiGuideUi();
+  };
   midiGuidePanel.onSelectionChanged = [this](int index)
   { setMidiGuideSelected(index); };
+  // 0.6.4: the guide alias is stored in the document guide and survives save.
+  midiGuidePanel.onGuideRenamed = [this](int index, const juce::String &name)
+  {
+    const auto &snapshot = midiGuideStore->publish();
+    if (snapshot == nullptr || index < 0 || index >= snapshot->guideCount())
+      return;
+    const auto id = snapshot->guides[static_cast<size_t>(index)].id;
+    if (midiGuideStore->setDisplayAlias(id.toStdString(), name.toStdString()))
+      refreshMidiGuideUi();
+  };
   railHarmonyPanel.getCurrentProject = [this] { return getProject(); };
   railHarmonyPanel.onHarmonyRequested =
       [this](HarmonyUtils::Interval interval, bool up)

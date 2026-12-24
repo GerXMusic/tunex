@@ -1,0 +1,388 @@
+// TuneX - Copyright (C) 2026 Keinoaza
+// Part of TuneX, a modified version of PitchNet. Licensed under the GNU
+// Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
+#include "SettingsShortcuts.h"
+#include "../Utils/Core/Localization.h"
+#include "../Utils/UI/Theme.h"
+#include "Components/AppFont.h"
+#include <algorithm>
+
+const std::vector<ShortcutCatalogEntry>& shortcutCatalog()
+{
+    static const std::vector<ShortcutCatalogEntry> entries = {
+        {CommandIDs::openFile, "command.open_audio", "Abrir", true},
+        {CommandIDs::saveProject, "command.save_project", "Guardar", true},
+        {CommandIDs::saveProjectAs, "command.save_project_as", "Guardar como", true},
+        {CommandIDs::exportAudio, "command.export_audio", "Exportar audio", true},
+        {CommandIDs::exportMidi, "command.export_midi", "Exportar MIDI", true},
+        {CommandIDs::quit, "command.quit", "Salir", true},
+        {CommandIDs::undo, "command.undo", "Deshacer", true},
+        {CommandIDs::redo, "command.redo", "Rehacer", true},
+        {CommandIDs::selectAll, "command.select_all", "Seleccionar todo", true},
+        {CommandIDs::showSettings, "command.settings", "Ajustes", true},
+        {CommandIDs::showAbout, "command.about", "Acerca de", true},
+        {CommandIDs::showDeltaPitch, "command.show_delta_pitch", "Mostrar delta", true},
+        {CommandIDs::showBasePitch, "command.show_base_pitch", "Mostrar base", true},
+        {CommandIDs::zoomFull, "command.zoom_full", "Encuadrar todo", true},
+        {CommandIDs::playPause, "command.play_pause", "Reproducir/Pausar", true},
+        {CommandIDs::stop, "command.stop", "Parar", true},
+        {CommandIDs::goToStart, "command.go_to_start", "Ir al inicio", true},
+        {CommandIDs::goToEnd, "command.go_to_end", "Ir al final", true},
+        {CommandIDs::activateMainTool, "command.main_tool", "Herramienta Ratón", true},
+        {CommandIDs::activatePitchTool, "command.pitch_tool", "Herramienta Afinación", true},
+        {CommandIDs::activateFormantTool, "command.formant_tool", "Herramienta Formante", true},
+        {CommandIDs::activateAmplitudeTool, "command.amplitude_tool", "Herramienta Amplitud", true},
+        {CommandIDs::activateTimingTool, "command.timing_tool", "Herramienta Tiempo", true},
+        {CommandIDs::activateSeparationTool, "command.split_tool", "Herramienta Separación", true},
+        {CommandIDs::correctPitch, "command.correct_pitch", "Corregir afinación", true},
+        {CommandIDs::quantizeTime, "command.quantize_time", "Cuantizar tiempo", true},
+        {CommandIDs::leveling, "command.leveling", "Nivelar", true},
+        {CommandIDs::deleteNotes, "command.delete_notes", "Eliminar nota(s)", true},
+        {CommandIDs::muteNotes, "command.mute_notes", "Silenciar", true},
+        {CommandIDs::unmuteNotes, "command.unmute_notes", "Reactivar", true},
+        {CommandIDs::mergeNotes, "command.merge_notes", "Unir con vecina", true},
+        {CommandIDs::resetPitch, "command.reset_pitch", "Restablecer tono", true},
+        {CommandIDs::resetFormant, "command.reset_formant", "Restablecer formante", true},
+        {CommandIDs::resetAmplitude, "command.reset_amplitude", "Restablecer amplitud", true},
+        {CommandIDs::resetTiming, "command.reset_timing", "Restablecer tiempo", true},
+        {CommandIDs::resetAllEdits, "command.reset_all", "Restablecer todas las ediciones", true},
+        {CommandIDs::cutNotes, "command.cut_notes", "Cortar (no disponible)", false},
+        {CommandIDs::copyNotes, "command.copy_notes", "Copiar (no disponible)", false},
+        {CommandIDs::pasteNotes, "command.paste_notes", "Pegar (no disponible)", false},
+        {0, "shortcut.separate_s", "Separar S (sin comando)", false},
+        {0, "shortcut.select_next", "Navegar notas con flechas (gesto)", false},
+        {0, "shortcut.layers_actions", "Capas: ojo, pin, renombrar, aplicar (sin comando)", false},
+        {0, "shortcut.harmony_actions", "Macros de armonía: subir/bajar (sin comando)", false},
+    };
+    return entries;
+}
+
+namespace ShortcutStore
+{
+void applySavedMappings(juce::ApplicationCommandManager& manager,
+                        const juce::String& json)
+{
+    auto* mappings = manager.getKeyMappings();
+    if (mappings == nullptr)
+        return;
+    mappings->resetToDefaultMappings();
+    if (json.isEmpty())
+        return;
+
+    juce::var parsed;
+    if (juce::JSON::parse(json, parsed).failed())
+        return;
+    if (const auto* array = parsed.getArray())
+    {
+        for (const auto& item : *array)
+        {
+            if (!item.isObject())
+                continue;
+            const auto* obj = item.getDynamicObject();
+            if (obj == nullptr)
+                continue;
+            const int commandId = static_cast<int>(obj->getProperty("command"));
+            if (commandId == 0)
+                continue;
+            mappings->clearAllKeyPresses(static_cast<juce::CommandID>(commandId));
+            if (const auto* keys = obj->getProperty("keys").getArray())
+            {
+                for (const auto& keyVar : *keys)
+                {
+                    const auto key = juce::KeyPress::createFromDescription(keyVar.toString());
+                    if (key.getKeyCode() != 0)
+                    {
+                        mappings->removeKeyPress(key);
+                        mappings->addKeyPress(static_cast<juce::CommandID>(commandId), key);
+                    }
+                }
+            }
+        }
+    }
+}
+
+juce::String captureMappings(juce::ApplicationCommandManager& manager)
+{
+    auto* mappings = manager.getKeyMappings();
+    if (mappings == nullptr)
+        return {};
+    juce::Array<juce::var> saved;
+    for (const auto& entry : shortcutCatalog())
+    {
+        if (entry.id == 0 || !entry.available)
+            continue;
+        auto* obj = new juce::DynamicObject();
+        obj->setProperty("command", static_cast<int>(entry.id));
+        juce::Array<juce::var> keys;
+        for (const auto& key : mappings->getKeyPressesAssignedToCommand(entry.id))
+            if (key.getKeyCode() != 0)
+                keys.add(key.getTextDescription());
+        obj->setProperty("keys", juce::var(keys));
+        saved.add(juce::var(obj));
+    }
+    return juce::JSON::toString(juce::var(saved), true);
+}
+} // namespace ShortcutStore
+
+SettingsShortcuts::SettingsShortcuts(SettingsManager* manager)
+    : settingsManager(manager)
+{
+    setOpaque(false);
+    setWantsKeyboardFocus(true);
+    for (auto* button : {&assignButton, &clearButton, &restoreButton})
+    {
+        button->setWantsKeyboardFocus(false);
+        button->setColour(juce::TextButton::buttonColourId, APP_COLOR_SURFACE_ALT);
+        button->setColour(juce::TextButton::textColourOffId, APP_COLOR_TEXT_PRIMARY);
+        addAndMakeVisible(*button);
+    }
+    assignButton.onClick = [this]
+    {
+        if (selectedRow < 0 || selectedRow >= static_cast<int>(rows.size()) ||
+            !rows[static_cast<size_t>(selectedRow)]->entry.available ||
+            commandManager == nullptr)
+            return;
+        captureCommand = rows[static_cast<size_t>(selectedRow)]->entry.id;
+        status.setText("Presioná una combinación (Esc cancela, Supr borra)",
+                       juce::dontSendNotification);
+        grabKeyboardFocus();
+    };
+    clearButton.onClick = [this] { clearSelected(); };
+    restoreButton.onClick = [this] { restoreDefaults(); };
+
+    status.setFont(AppFont::getFont(12.5f));
+    status.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
+    addAndMakeVisible(status);
+
+    viewport.setViewedComponent(&content, false);
+    viewport.setScrollBarsShown(true, false);
+    addAndMakeVisible(viewport);
+    rebuildRows();
+    refreshLabels();
+}
+
+SettingsShortcuts::~SettingsShortcuts()
+{
+    viewport.setViewedComponent(nullptr, false);
+}
+
+void SettingsShortcuts::setCommandManager(juce::ApplicationCommandManager* manager)
+{
+    commandManager = manager;
+    refreshLabels();
+}
+
+void SettingsShortcuts::rebuildRows()
+{
+    rows.clear();
+    const auto& catalog = shortcutCatalog();
+    rows.reserve(catalog.size());
+    for (size_t i = 0; i < catalog.size(); ++i)
+    {
+        auto row = std::make_unique<Row>();
+        row->entry = catalog[i];
+        row->button.setWantsKeyboardFocus(false);
+        row->button.setColour(juce::TextButton::buttonColourId,
+                              APP_COLOR_SURFACE_ALT);
+        row->button.setColour(juce::TextButton::textColourOffId,
+                              APP_COLOR_TEXT_PRIMARY);
+        row->button.onClick = [this, i]
+        {
+            selectRowForTest(static_cast<int>(i));
+        };
+        content.addAndMakeVisible(row->button);
+        rows.push_back(std::move(row));
+    }
+    if (!rows.empty())
+        selectedRow = 0;
+    content.setSize(560, juce::jmax(1, static_cast<int>(rows.size())) * rowHeight);
+    refreshLabels();
+}
+
+juce::String SettingsShortcuts::getShortcutTextForRow(int index) const
+{
+    if (index < 0 || index >= static_cast<int>(rows.size()))
+        return {};
+    const auto& row = *rows[static_cast<size_t>(index)];
+    if (row.entry.id == 0 || !row.entry.available)
+        return "—";
+    if (commandManager == nullptr || commandManager->getKeyMappings() == nullptr)
+        return row.entry.available ? "..." : "—";
+    juce::StringArray parts;
+    for (const auto& key :
+         commandManager->getKeyMappings()->getKeyPressesAssignedToCommand(row.entry.id))
+        if (key.getKeyCode() != 0)
+            parts.add(key.getTextDescription());
+    return parts.isEmpty() ? "—" : parts.joinIntoString(", ");
+}
+
+void SettingsShortcuts::refreshLabels()
+{
+    for (int i = 0; i < static_cast<int>(rows.size()); ++i)
+    {
+        auto& row = *rows[static_cast<size_t>(i)];
+        juce::String label = TR(row.entry.labelKey);
+        if (label == row.entry.labelKey || label.isEmpty())
+            label = row.entry.fallback;
+        row.button.setButtonText(label + "    [" + getShortcutTextForRow(i) + "]");
+        row.button.setEnabled(commandManager != nullptr &&
+                              row.entry.available && row.entry.id != 0);
+        row.button.setColour(juce::TextButton::buttonColourId,
+                             i == selectedRow ? APP_COLOR_PRIMARY.withAlpha(0.22f)
+                                              : APP_COLOR_SURFACE_ALT);
+    }
+    const bool valid = selectedRow >= 0 &&
+                       selectedRow < static_cast<int>(rows.size()) &&
+                       commandManager != nullptr &&
+                       rows[static_cast<size_t>(selectedRow)]->entry.available &&
+                       rows[static_cast<size_t>(selectedRow)]->entry.id != 0;
+    assignButton.setEnabled(valid);
+    clearButton.setEnabled(valid);
+    restoreButton.setEnabled(commandManager != nullptr);
+}
+
+void SettingsShortcuts::refreshStatusForSelection()
+{
+    refreshLabels();
+    if (!isCapturing())
+        status.setText({}, juce::dontSendNotification);
+}
+
+void SettingsShortcuts::selectRowForTest(int index)
+{
+    if (index < 0 || index >= static_cast<int>(rows.size()))
+        return;
+    selectedRow = index;
+    captureCommand = 0;
+    refreshLabels();
+    status.setText({}, juce::dontSendNotification);
+}
+
+void SettingsShortcuts::persist()
+{
+    if (settingsManager == nullptr || commandManager == nullptr)
+        return;
+    settingsManager->setShortcutMapJson(
+        ShortcutStore::captureMappings(*commandManager));
+    settingsManager->saveConfig();
+    commandManager->commandStatusChanged();
+}
+
+void SettingsShortcuts::applyKeyToSelected(const juce::KeyPress& key)
+{
+    if (selectedRow < 0 || selectedRow >= static_cast<int>(rows.size()) ||
+        commandManager == nullptr || commandManager->getKeyMappings() == nullptr)
+        return;
+    const auto id = rows[static_cast<size_t>(selectedRow)]->entry.id;
+    if (id == 0 || !rows[static_cast<size_t>(selectedRow)]->entry.available)
+        return;
+    auto* mappings = commandManager->getKeyMappings();
+    // A key has one owner: moving it removes it from any command that had it.
+    mappings->removeKeyPress(key);
+    mappings->clearAllKeyPresses(id);
+    mappings->addKeyPress(id, key);
+    captureCommand = 0;
+    status.setText("Atajo asignado: " + key.getTextDescription(),
+                   juce::dontSendNotification);
+    persist();
+    refreshLabels();
+}
+
+void SettingsShortcuts::clearSelected()
+{
+    if (commandManager == nullptr || commandManager->getKeyMappings() == nullptr ||
+        selectedRow < 0 || selectedRow >= static_cast<int>(rows.size()))
+        return;
+    const auto id = rows[static_cast<size_t>(selectedRow)]->entry.id;
+    if (id == 0 || !rows[static_cast<size_t>(selectedRow)]->entry.available)
+        return;
+    commandManager->getKeyMappings()->clearAllKeyPresses(id);
+    captureCommand = 0;
+    status.setText("Atajo quitado", juce::dontSendNotification);
+    persist();
+    refreshLabels();
+}
+
+void SettingsShortcuts::restoreDefaults()
+{
+    if (commandManager == nullptr || commandManager->getKeyMappings() == nullptr)
+        return;
+    commandManager->getKeyMappings()->resetToDefaultMappings();
+    captureCommand = 0;
+    status.setText("Atajos restablecidos", juce::dontSendNotification);
+    persist();
+    refreshLabels();
+}
+
+bool SettingsShortcuts::keyPressed(const juce::KeyPress& key)
+{
+    if (captureCommand == 0)
+        return false;
+    if (key == juce::KeyPress::escapeKey)
+    {
+        captureCommand = 0;
+        status.setText("Captura cancelada", juce::dontSendNotification);
+        return true;
+    }
+    if ((key.getKeyCode() == juce::KeyPress::deleteKey ||
+         key.getKeyCode() == juce::KeyPress::backspaceKey) &&
+        key.getModifiers().isAnyModifierKeyDown() == false)
+    {
+        clearSelected();
+        return true;
+    }
+    if (key.getKeyCode() == 0 || key.getTextDescription().isEmpty())
+        return true;
+    applyKeyToSelected(key);
+    return true;
+}
+
+bool SettingsShortcuts::assignKeyForTest(const juce::KeyPress& key)
+{
+    if (!isCapturing())
+        return false;
+    return keyPressed(key);
+}
+
+bool SettingsShortcuts::clearSelectedForTest()
+{
+    if (selectedRow < 0 || selectedRow >= static_cast<int>(rows.size()) ||
+        commandManager == nullptr)
+        return false;
+    clearSelected();
+    return true;
+}
+
+bool SettingsShortcuts::restoreDefaultsForTest()
+{
+    if (commandManager == nullptr)
+        return false;
+    restoreDefaults();
+    return true;
+}
+
+void SettingsShortcuts::paint(juce::Graphics& g)
+{
+    g.fillAll(APP_COLOR_SURFACE_ALT.withAlpha(0.35f));
+}
+
+void SettingsShortcuts::resized()
+{
+    auto area = getLocalBounds().reduced(4);
+    auto top = area.removeFromTop(30);
+    assignButton.setBounds(top.removeFromLeft(110));
+    top.removeFromLeft(6);
+    clearButton.setBounds(top.removeFromLeft(90));
+    top.removeFromLeft(6);
+    restoreButton.setBounds(top.removeFromLeft(120));
+    area.removeFromTop(4);
+    status.setBounds(area.removeFromTop(20));
+    area.removeFromTop(4);
+    viewport.setBounds(area);
+    const int width = juce::jmax(120, viewport.getWidth() -
+                                          viewport.getScrollBarThickness() - 2);
+    content.setSize(width, juce::jmax(1, static_cast<int>(rows.size())) * rowHeight);
+    for (int i = 0; i < static_cast<int>(rows.size()); ++i)
+        rows[static_cast<size_t>(i)]->button.setBounds(
+            0, i * rowHeight, width, rowHeight - 1);
+}

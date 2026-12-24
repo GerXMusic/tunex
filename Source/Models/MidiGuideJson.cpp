@@ -35,6 +35,9 @@ juce::String guideEntry(const GuideSource& guide,
     out << "    {\n";
     out << "      \"id\": " << quoted(juce::String(guide.id)) << ",\n";
     out << "      \"label\": " << quoted(juce::String(guide.label)) << ",\n";
+    if (!guide.displayAlias.empty())
+        out << "      \"displayAlias\": "
+            << quoted(juce::String(guide.displayAlias)) << ",\n";
     out << "      \"kind\": " << quoted(juce::String(guide.kind)) << ",\n";
     out << "      \"importedAt\": " << quoted(juce::String(guide.importedAt))
         << ",\n";
@@ -94,6 +97,8 @@ bool parseGuideEntry(const juce::var& entryVar, GuideSource& guide,
 
     guide.id = guideObj->getProperty("id").toString().toStdString();
     guide.label = guideObj->getProperty("label").toString().toStdString();
+    guide.displayAlias =
+        guideObj->getProperty("displayAlias").toString().toStdString();
     guide.kind = guideObj->getProperty("kind").toString().toStdString();
     guide.importedAt =
         guideObj->getProperty("importedAt").toString().toStdString();

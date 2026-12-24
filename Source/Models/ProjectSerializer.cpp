@@ -199,6 +199,9 @@ juce::var ProjectSerializer::toJson(const Project& project,
         auto* guideObj = new juce::DynamicObject();
         guideObj->setProperty("id", juce::String(guide.id));
         guideObj->setProperty("label", juce::String(guide.label));
+        if (!guide.displayAlias.empty())
+            guideObj->setProperty("displayAlias",
+                                  juce::String(guide.displayAlias));
         guideObj->setProperty("kind", juce::String(guide.kind));
         guideObj->setProperty("importedAt", juce::String(guide.importedAt));
         juce::Array<juce::var> guideNotes;
@@ -312,6 +315,8 @@ bool ProjectSerializer::fromJson(Project& project, const juce::var& json) {
             guide.id = guideVar.getProperty("id", "").toString().toStdString();
             guide.label =
                 guideVar.getProperty("label", "").toString().toStdString();
+            guide.displayAlias =
+                guideVar.getProperty("displayAlias", "").toString().toStdString();
             guide.kind =
                 guideVar.getProperty("kind", "file").toString().toStdString();
             guide.importedAt =

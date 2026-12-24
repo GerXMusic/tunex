@@ -92,6 +92,10 @@ void SettingsOverlay::mouseDown(const juce::MouseEvent &e) {
 }
 
 bool SettingsOverlay::keyPressed(const juce::KeyPress &key) {
+  // While capturing a shortcut, the settings component owns the key (Escape
+  // cancels capture instead of closing the overlay).
+  if (settingsComponent != nullptr && settingsComponent->keyPressed(key))
+    return true;
   if (key == juce::KeyPress::escapeKey) {
     closeIfPossible();
     return true;

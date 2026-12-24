@@ -265,6 +265,9 @@ public:
     // is written to every bucket that carries the guide. Returns true when a
     // value changed.
     bool setGuideVisible(const std::string& guideId, bool visible);
+    // Additive display alias, persisted with the guide. Returns true when it
+    // changed; an empty alias restores the derived name.
+    bool setDisplayAlias(const std::string& guideId, const std::string& alias);
 
     // --- Disk persistence (R7 D-360, R11f D-370) --------------------------
     // One sidecar per TRACK KEY (owner), and nothing else names the file. The

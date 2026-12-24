@@ -3,6 +3,7 @@
 #include "../../JuceHeader.h"
 #include "../../Models/Project.h"
 #include "../../Domain/ScaleUtils.h"
+#include "../../Domain/NoteNaming.h"
 #include "CoordinateMapper.h"
 #include "PianoRollViewHelpers.h"
 
@@ -55,10 +56,7 @@ public:
   // octave is the MIDI convention (C4 = 60, matching the old C labels).
   static juce::String noteNameForMidi(int midi)
   {
-    static const char *noteNames[] = {"C",  "C#", "D",  "D#", "E",  "F",
-                                      "F#", "G",  "G#", "A",  "A#", "B"};
-    const int pc = (midi % 12 + 12) % 12;
-    return juce::String(noteNames[pc]) + juce::String(midi / 12 - 1);
+    return NoteNaming::nameForMidi(midi);
   }
 
   // 0.4.3 (V1): only a marked tonic is named. C is no longer a label of its

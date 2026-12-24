@@ -3,6 +3,7 @@
 #include "../../Audio/PitchDetectorType.h"
 #include "../../Models/SynthesisEngineType.h"
 #include "../../Audio/Vocoder.h"
+#include "../../Models/ProjectDefaults.h"
 #include "../../JuceHeader.h"
 #include "ExportSettings.h"
 #include "../Core/PlatformPaths.h"
@@ -99,6 +100,37 @@ public:
   bool getAdvancedEditorMode() const { return advancedEditorMode; }
   void setAdvancedEditorMode(bool advanced) { advancedEditorMode = advanced; }
 
+  // 0.6.4 settings (General / Engine / Themes / Shortcuts).
+  bool getSolfegeNaming() const { return solfegeNaming; }
+  void setSolfegeNaming(bool enabled) { solfegeNaming = enabled; }
+  bool getPianoKeyAuditionEnabled() const { return pianoKeyAuditionEnabled; }
+  void setPianoKeyAuditionEnabled(bool enabled)
+  {
+    pianoKeyAuditionEnabled = enabled;
+  }
+  int getPitchReferenceHz() const { return pitchReferenceHz; }
+  void setPitchReferenceHz(int hz)
+  {
+    pitchReferenceHz = juce::jlimit(420, 450, hz);
+    ProjectDefaults::pitchReferenceHz() = pitchReferenceHz;
+  }
+  int getDefaultGridDivision() const { return defaultGridDivision; }
+  void setDefaultGridDivision(int division)
+  {
+    if (division == 1 || division == 2 || division == 4 || division == 8 ||
+        division == 16 || division == 32)
+    {
+      defaultGridDivision = division;
+      ProjectDefaults::gridDivision() = division;
+    }
+  }
+  int getThemeMode() const { return themeMode; }
+  void setThemeMode(int mode) { themeMode = mode == 1 ? 1 : 0; }
+  int getAccentHue() const { return accentHue; }
+  void setAccentHue(int hue) { accentHue = juce::jlimit(0, 7, hue); }
+  const juce::String &getShortcutMapJson() const { return shortcutMapJson; }
+  void setShortcutMapJson(const juce::String &json) { shortcutMapJson = json; }
+
   const std::optional<ExportHelper::ExportSettings> &getExportSettings() const
   {
     return exportSettings;
@@ -183,6 +215,13 @@ private:
   bool liveAuditionEnabled = false;
   bool selectionAuditionEnabled = false;
   bool advancedEditorMode = false;
+  bool solfegeNaming = false;
+  bool pianoKeyAuditionEnabled = true;
+  int pitchReferenceHz = 440;
+  int defaultGridDivision = 4; // TimelineGridDivision::Quarter
+  int themeMode = 0;           // 0 dark, 1 light
+  int accentHue = 0;           // 0 blue .. 7 yellow
+  juce::String shortcutMapJson;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SettingsManager)
 };

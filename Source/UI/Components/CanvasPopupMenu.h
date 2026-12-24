@@ -38,6 +38,23 @@ class ActionButton final : public juce::Button
 public:
     explicit ActionButton(const juce::String& label) : juce::Button(label) {}
 
+    void mouseEnter(const juce::MouseEvent& e) override
+    {
+        juce::Button::mouseEnter(e);
+        if (onHover)
+            onHover();
+    }
+
+    void mouseExit(const juce::MouseEvent& e) override
+    {
+        juce::Button::mouseExit(e);
+        if (onHoverExit)
+            onHoverExit();
+    }
+
+    std::function<void()> onHover;
+    std::function<void()> onHoverExit;
+
     void paintButton(juce::Graphics& g, bool over, bool down) override
     {
         if (isEnabled() && (over || down || hasKeyboardFocus(false)))
@@ -60,11 +77,20 @@ public:
         bool hasNote = false;
         bool noteMuted = false;
         bool canRestore = false;
+        bool canRestorePitch = false;
+        bool canRestoreFormant = false;
+        bool canRestoreAmplitude = false;
+        bool canRestoreTiming = false;
         bool canUndo = false;
         bool canRedo = false;
         bool showAdvancedTools = true;
         int activeTool = -1; // EditorTool value, -1 = no tool highlighted
     };
+
+    static constexpr int kMainActionCount = 7;
+    static constexpr int kResetActionBase = 100;
+    static constexpr int kResetActionCount = 5;
+    static constexpr int resetCardWidth = 190;
 
     Content(std::shared_ptr<int> result, State newState)
         : juce::PopupMenu::CustomComponent(false), choice(std::move(result)),
@@ -115,44 +141,70 @@ public:
         };
         addAndMakeVisible(toolVariantStrip);
 
-        // Top card, Melodyne's order: the three macros first, then the note
-        // commands and the history. 0.5.20: Leveling is implemented.
-        static const char* keys[] = {
-            "macro.correct_pitch", "macro.quantize_time", "macro.leveling",
+        // 0.6.4: the three macros (correct pitch, quantize time, leveling) are
+        // gone from the context menu. The remaining actions keep their order;
+        // Restablecer is hover-only and opens the second card to the right.
+        static const char* keys[kMainActionCount] = {
             "menu.mute_note", "menu.unmute_note", "menu.delete_note",
             "canvas.select_all", "command.undo", "command.redo", "menu.restore"};
-        for (int i = 0; i < 10; ++i)
+        for (int i = 0; i < kMainActionCount; ++i)
         {
             juce::String label = TR(keys[i]);
-            if (i == 9)
+            if (i == 6)
                 label += "   >";
             menuButtons[static_cast<size_t>(i)] =
                 std::make_unique<ActionButton>(label);
             menuButtons[static_cast<size_t>(i)]->onClick = [this, i]
             {
+                if (i == 6)
+                {
+                    openReset();
+                    return;
+                }
                 *choice = i + 1;
                 triggerMenuItem();
             };
-            // Without a note the menu keeps only select-all/undo/redo; the
-            // macros and the note commands need something to act on.
+            // Without a note the menu keeps only select-all/undo/redo.
             menuButtons[static_cast<size_t>(i)]->setVisible(
-                state.hasNote || (i >= 6 && i <= 8));
+                state.hasNote || (i >= 3 && i <= 5));
             addAndMakeVisible(*menuButtons[static_cast<size_t>(i)]);
         }
 
-        menuButtons[0]->setEnabled(state.hasNote && !state.noteMuted);
+        menuButtons[0]->setEnabled(state.hasNote && state.noteMuted);
         menuButtons[1]->setEnabled(state.hasNote && !state.noteMuted);
-        menuButtons[2]->setEnabled(state.hasNote && !state.noteMuted);
-        menuButtons[3]->setEnabled(state.hasNote && !state.noteMuted);
-        menuButtons[4]->setEnabled(state.hasNote && state.noteMuted);
-        menuButtons[5]->setEnabled(state.hasNote);
-        menuButtons[6]->setEnabled(true);
-        menuButtons[7]->setEnabled(state.canUndo);
-        menuButtons[8]->setEnabled(state.canRedo);
-        menuButtons[9]->setEnabled(state.hasNote && state.canRestore);
+        menuButtons[2]->setEnabled(state.hasNote);
+        menuButtons[3]->setEnabled(true);
+        menuButtons[4]->setEnabled(state.canUndo);
+        menuButtons[5]->setEnabled(state.canRedo);
+        menuButtons[6]->setEnabled(state.hasNote && state.canRestore);
+        menuButtons[6]->onHover = [this] { openReset(); };
+        menuButtons[6]->onHoverExit = [this] { scheduleResetClose(); };
+
+        static const char* resetKeys[kResetActionCount] = {
+            "restore.pitch", "restore.formant", "restore.amplitude",
+            "restore.timing", "restore.all"};
+        for (int i = 0; i < kResetActionCount; ++i)
+        {
+            resetButtons[static_cast<size_t>(i)] =
+                std::make_unique<ActionButton>(TR(resetKeys[i]));
+            resetButtons[static_cast<size_t>(i)]->onClick = [this, i]
+            {
+                *choice = kResetActionBase + i;
+                triggerMenuItem();
+            };
+            resetButtons[static_cast<size_t>(i)]->onHover = [this] { openReset(); };
+            resetButtons[static_cast<size_t>(i)]->onHoverExit = [this]
+            { scheduleResetClose(); };
+            addChildComponent(*resetButtons[static_cast<size_t>(i)]);
+        }
+        resetButtons[0]->setEnabled(state.canRestorePitch);
+        resetButtons[1]->setEnabled(state.canRestoreFormant);
+        resetButtons[2]->setEnabled(state.canRestoreAmplitude);
+        resetButtons[3]->setEnabled(state.canRestoreTiming);
+        resetButtons[4]->setEnabled(state.canRestore);
 
         int widest = 0;
-        for (int i = 0; i < 10; ++i)
+        for (int i = 0; i < kMainActionCount; ++i)
         {
             if (!menuButtons[static_cast<size_t>(i)]->isVisible())
                 continue;
@@ -164,7 +216,11 @@ public:
         }
         // The tool block is compact and centered; keep a margin even when the
         // action list is narrow (no-note card), so it never looks full-width.
-        menuWidth = juce::jmax(toolRowWidth() + 2 * toolPadX + 32, widest);
+        mainCardWidth =
+            juce::jmax(toolRowWidth() + 2 * toolPadX + 32, widest);
+        // The reset card has a reserved transparent slot to the right; the
+        // popup window never changes size when the hover menu opens.
+        menuWidth = mainCardWidth + panelGap + resetCardWidth;
         // 0.3.2 (V2): the variants row must fit inside the same card too.
         int widestVariantRow = 0;
         for (const auto& group : editorToolGroups())
@@ -178,6 +234,7 @@ public:
                     juce::jmax(0, count - 1) * variantButtonGap);
         }
         menuWidth = juce::jmax(menuWidth, widestVariantRow + 2 * toolPadX);
+        resetTop = menuPadY + 6 * rowHeight;
 
         // Now that the action rows exist, open the active group's entry row.
         setOpenFlyout(activeGroup);
@@ -191,14 +248,14 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        // Top: options card.
+        // Top: options card is only as wide as the main action list.
         pitchPopupMenu::getLookAndFeel().drawPopupMenuBackground(
-            g, getWidth(), menuPanelHeight());
+            g, mainCardWidth, menuPanelHeight());
 
         // Bottom: compact tool block around the six icons, like the top bar.
         // It is NOT as wide as the action card; the column hangs from it.
         const int blockWidth = toolRowWidth() + 2 * toolPadX;
-        const int blockX = (getWidth() - blockWidth) / 2;
+        const int blockX = (mainCardWidth - blockWidth) / 2;
         const auto toolBlock = juce::Rectangle<float>(
             static_cast<float>(blockX),
             static_cast<float>(menuPanelHeight() + panelGap),
@@ -222,34 +279,49 @@ public:
             g.setColour(APP_COLOR_BORDER_SUBTLE);
             g.drawRoundedRectangle(column.reduced(0.5f), 9.0f, 1.0f);
         }
+
+        // Restablecer hover card: to the RIGHT of the main card, never replacing
+        // it. The reserved slot is transparent until the pointer enters the row.
+        if (resetOpen)
+        {
+            const auto card = getResetCardBounds().toFloat();
+            g.setColour(APP_COLOR_SURFACE_RAISED);
+            g.fillRoundedRectangle(card, 8.0f);
+            g.setColour(APP_COLOR_BORDER);
+            g.drawRoundedRectangle(card.reduced(0.5f), 8.0f, 1.0f);
+            // Separator before "Todas las ediciones".
+            const float sepY = static_cast<float>(resetSeparatorY);
+            g.setColour(APP_COLOR_BORDER_SUBTLE);
+            g.drawHorizontalLine(static_cast<int>(sepY), card.getX() + 8.0f,
+                                 card.getRight() - 8.0f);
+        }
     }
 
     void resized() override
     {
-        const int width = getWidth();
         int y = menuPadY;
-        const auto place = [this, width, &y](int index)
+        const auto place = [this, &y](int index)
         {
             menuButtons[static_cast<size_t>(index)]->setBounds(
-                menuPadX, y, width - 2 * menuPadX, rowHeight);
+                menuPadX, y, mainCardWidth - 2 * menuPadX, rowHeight);
             y += rowHeight;
         };
         if (state.hasNote)
         {
-            for (int i = 0; i < 10; ++i)
+            for (int i = 0; i < kMainActionCount; ++i)
                 place(i);
         }
         else
         {
-            place(6);
-            place(7);
-            place(8);
+            place(3);
+            place(4);
+            place(5);
         }
 
         // Groups on top; the open group's entries hang as a vertical column
         // under its icon (Melodyne), inside the same card.
         const int blockWidth = toolRowWidth() + 2 * toolPadX;
-        const int blockX = (width - blockWidth) / 2;
+        const int blockX = (mainCardWidth - blockWidth) / 2;
         const int groupTop = menuPanelHeight() + panelGap + panelPadY;
         toolGroupStrip.setBounds(blockX, groupTop, blockWidth, toolButtonSize);
 
@@ -265,6 +337,19 @@ public:
         const int columnH = toolVariantStrip.getPreferredHeight();
         toolVariantStrip.setBounds(columnX, columnY, variantButtonSize,
                                    columnH);
+
+        // Reset card children stay laid out in their hidden slot.
+        int ry = resetTop + menuPadY;
+        for (int i = 0; i < kResetActionCount; ++i)
+        {
+            if (i == 4)
+                ry += 7; // separator gap
+            resetButtons[static_cast<size_t>(i)]->setBounds(
+                mainCardWidth + panelGap + menuPadX, ry,
+                resetCardWidth - 2 * menuPadX, rowHeight);
+            ry += rowHeight;
+        }
+        resetSeparatorY = resetTop + menuPadY + 4 * rowHeight + 3;
     }
 
 private:
@@ -292,10 +377,61 @@ private:
         const int count = visibleGroupCount();
         return count * toolButtonSize + juce::jmax(0, count - 1) * toolGap;
     }
-    int menuRowCount() const { return state.hasNote ? 10 : 3; }
+    int menuRowCount() const { return state.hasNote ? kMainActionCount : 3; }
     int menuPanelHeight() const
     {
         return menuPadY * 2 + menuRowCount() * rowHeight;
+    }
+
+    juce::Rectangle<int> getResetCardBounds() const
+    {
+        if (!state.hasNote)
+            return {};
+        return juce::Rectangle<int>(mainCardWidth + panelGap, resetTop,
+                                    resetCardWidth,
+                                    menuPadY * 2 + 5 * rowHeight + 7);
+    }
+
+    void openReset()
+    {
+        if (!state.hasNote || !state.canRestore)
+            return;
+        ++resetGeneration;
+        if (resetOpen)
+            return;
+        resetOpen = true;
+        for (auto& button : resetButtons)
+            if (button != nullptr)
+                button->setVisible(true);
+        repaint();
+    }
+
+    void scheduleResetClose()
+    {
+        if (!resetOpen)
+            return;
+        const int token = ++resetGeneration;
+        juce::Component::SafePointer<Content> safe(this);
+        juce::Timer::callAfterDelay(
+            180,
+            [safe, token]()
+            {
+                if (safe == nullptr || !safe->resetOpen ||
+                    token != safe->resetGeneration)
+                    return;
+                bool over = safe->menuButtons[6] != nullptr &&
+                            safe->menuButtons[6]->isMouseOver(true);
+                for (auto& button : safe->resetButtons)
+                    over = over || (button != nullptr && button->isMouseOver(true));
+                if (!over)
+                {
+                    safe->resetOpen = false;
+                    for (auto& button : safe->resetButtons)
+                        if (button != nullptr)
+                            button->setVisible(false);
+                    safe->repaint();
+                }
+            });
     }
 
     void setOpenFlyout(int groupIndex)
@@ -370,12 +506,70 @@ public:
         return toolGroupStrip.simulateHoverAt(index);
     }
 
+    // Reset hover card test hooks (0.6.4): no mouse/window needed to verify
+    // the second card beside the main one and that it opens on hover.
+    void openResetForTest() { openReset(); }
+    bool isResetOpen() const { return resetOpen; }
+    int getMainActionCount() const { return kMainActionCount; }
+    juce::String getMainActionLabel(int index) const
+    {
+        return index >= 0 && index < kMainActionCount &&
+                       menuButtons[static_cast<size_t>(index)] != nullptr
+                   ? menuButtons[static_cast<size_t>(index)]->getButtonText()
+                   : juce::String();
+    }
+    juce::String getResetLabel(int index) const
+    {
+        return index >= 0 && index < kResetActionCount &&
+                       resetButtons[static_cast<size_t>(index)] != nullptr
+                   ? resetButtons[static_cast<size_t>(index)]->getButtonText()
+                   : juce::String();
+    }
+    bool isResetLabelEnabled(int index) const
+    {
+        return index >= 0 && index < kResetActionCount &&
+               resetButtons[static_cast<size_t>(index)] != nullptr &&
+               resetButtons[static_cast<size_t>(index)]->isEnabled();
+    }
+    bool isResetButtonVisibleForTest(int index) const
+    {
+        return index >= 0 && index < kResetActionCount &&
+               resetButtons[static_cast<size_t>(index)] != nullptr &&
+               resetButtons[static_cast<size_t>(index)]->isVisible();
+    }
+    juce::Rectangle<int> getResetButtonBoundsForTest(int index) const
+    {
+        return index >= 0 && index < kResetActionCount &&
+                       resetButtons[static_cast<size_t>(index)] != nullptr
+                   ? resetButtons[static_cast<size_t>(index)]->getBounds()
+                   : juce::Rectangle<int>();
+    }
+    juce::Rectangle<int> getMainCardBoundsForTest() const
+    {
+        return juce::Rectangle<int>(0, 0, mainCardWidth, menuPanelHeight());
+    }
+    juce::Rectangle<int> getResetCardBoundsForTest() const
+    {
+        return resetOpen ? getResetCardBounds() : juce::Rectangle<int>();
+    }
+    void hoverRestoreForTest()
+    {
+        if (menuButtons[6] != nullptr && menuButtons[6]->onHover)
+            menuButtons[6]->onHover();
+    }
+
     State state;
     int menuWidth = 0;
+    int mainCardWidth = 0;
+    int resetTop = 0;
+    int resetSeparatorY = 0;
+    bool resetOpen = false;
+    int resetGeneration = 0;
     int openFlyoutGroup = -1;
     std::shared_ptr<int> choice;
     toolIconStrip::Strip toolGroupStrip;
     toolIconStrip::Strip toolVariantStrip;
-    std::array<std::unique_ptr<ActionButton>, 10> menuButtons;
+    std::array<std::unique_ptr<ActionButton>, kMainActionCount> menuButtons;
+    std::array<std::unique_ptr<ActionButton>, kResetActionCount> resetButtons;
 };
 }

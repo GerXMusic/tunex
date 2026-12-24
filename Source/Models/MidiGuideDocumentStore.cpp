@@ -342,3 +342,32 @@ juce::String DocumentMidiGuideStore::serializeDocumentState() const
     }
     return midiGuideDocument::serialize(state);
 }
+
+// Additive display alias (0.6.4). Kept in this TU so DocumentMidiGuides.cpp
+// stays inside the 1000-line modularity ratchet. It mirrors setGuideVisible()
+// but only touches the displayed name and persists the owning buckets.
+bool DocumentMidiGuideStore::setDisplayAlias(const std::string& guideId,
+                                            const std::string& alias)
+{
+    bool changed = false;
+    for (auto& item : buckets) {
+        bool bucketChanged = false;
+        for (auto& entry : item.second.entries) {
+            if (entry.guide->id != guideId ||
+                entry.guide->displayAlias == alias)
+                continue;
+            auto copy = std::make_shared<GuideSource>(*entry.guide);
+            copy->displayAlias = alias;
+            entry.guide = std::move(copy);
+            bucketChanged = true;
+            changed = true;
+        }
+        if (bucketChanged)
+            persistBucket(item.second, item.first);
+    }
+    if (changed) {
+        markDirty();
+        publish();
+    }
+    return changed;
+}
