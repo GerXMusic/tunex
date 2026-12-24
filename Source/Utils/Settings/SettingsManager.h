@@ -127,6 +127,22 @@ public:
   void setThemeMode(int mode) { themeMode = mode == 1 ? 1 : 0; }
   int getAccentHue() const { return accentHue; }
   void setAccentHue(int hue) { accentHue = juce::jlimit(0, 7, hue); }
+  // 0.6.8: live theme grading faders, centred at 0 (no change).
+  int getThemeSaturation() const { return themeSaturation; }
+  void setThemeSaturation(int value)
+  {
+    themeSaturation = juce::jlimit(-100, 100, value);
+  }
+  int getThemeContrast() const { return themeContrast; }
+  void setThemeContrast(int value)
+  {
+    themeContrast = juce::jlimit(-100, 100, value);
+  }
+  int getThemeBrightness() const { return themeBrightness; }
+  void setThemeBrightness(int value)
+  {
+    themeBrightness = juce::jlimit(-100, 100, value);
+  }
   const juce::String &getShortcutMapJson() const { return shortcutMapJson; }
   void setShortcutMapJson(const juce::String &json) { shortcutMapJson = json; }
 
@@ -220,6 +236,9 @@ private:
   int defaultGridDivision = 4; // TimelineGridDivision::Quarter
   int themeMode = 0;           // 0 dark, 1 light
   int accentHue = 0;           // 0 blue .. 7 yellow
+  int themeSaturation = 0;     // -100..100, 0 = original palette
+  int themeContrast = 0;
+  int themeBrightness = 0;
   juce::String shortcutMapJson;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SettingsManager)

@@ -76,7 +76,10 @@ void MainComponent::constructInitialUiState() {
   {
     NoteNaming::setSolfege(settingsManager->getSolfegeNaming());
     applyUiTheme(settingsManager->getThemeMode(),
-                 settingsManager->getAccentHue());
+                 settingsManager->getAccentHue(),
+                 settingsManager->getThemeSaturation(),
+                 settingsManager->getThemeContrast(),
+                 settingsManager->getThemeBrightness());
   }
 
   // Initialize view state from settings

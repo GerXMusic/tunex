@@ -65,10 +65,14 @@ int SettingsManager::getGPUDeviceId() const
   // Until the user picks a device, follow the provider's own default. Doing it
   // here rather than at load time keeps it correct when the execution device
   // changes, and keeps "unset" out of the config file.
+  // 0.6.8: clamp stale indices after DXGI deduplication (one physical GPU can
+  // appear twice through a virtual display adapter).
+  const auto names = GpuDeviceList::getDeviceNames(device);
+  const int maxId = juce::jmax(0, names.size() - 1);
   if (hasStoredGpuDeviceIdSetting)
-    return gpuDeviceId;
+    return juce::jlimit(0, maxId, gpuDeviceId);
 
-  return GpuDeviceList::getDefaultDeviceIndex(device);
+  return juce::jlimit(0, maxId, GpuDeviceList::getDefaultDeviceIndex(device));
 }
 
 void SettingsManager::applySettings()
@@ -274,6 +278,15 @@ void SettingsManager::loadConfig()
         if (configObj->hasProperty("accentHue"))
           accentHue = juce::jlimit(
               0, 7, static_cast<int>(configObj->getProperty("accentHue")));
+        if (configObj->hasProperty("themeSaturation"))
+          themeSaturation = juce::jlimit(
+              -100, 100, static_cast<int>(configObj->getProperty("themeSaturation")));
+        if (configObj->hasProperty("themeContrast"))
+          themeContrast = juce::jlimit(
+              -100, 100, static_cast<int>(configObj->getProperty("themeContrast")));
+        if (configObj->hasProperty("themeBrightness"))
+          themeBrightness = juce::jlimit(
+              -100, 100, static_cast<int>(configObj->getProperty("themeBrightness")));
         if (configObj->hasProperty("shortcutMap"))
           shortcutMapJson = configObj->getProperty("shortcutMap").toString();
       }
@@ -336,6 +349,9 @@ void SettingsManager::saveConfig()
   config->setProperty("defaultGridDivision", defaultGridDivision);
   config->setProperty("themeMode", themeMode);
   config->setProperty("accentHue", accentHue);
+  config->setProperty("themeSaturation", themeSaturation);
+  config->setProperty("themeContrast", themeContrast);
+  config->setProperty("themeBrightness", themeBrightness);
   if (shortcutMapJson.isNotEmpty())
     config->setProperty("shortcutMap", shortcutMapJson);
 

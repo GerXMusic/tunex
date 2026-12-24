@@ -17,6 +17,10 @@ public:
   bool keyPressed(const juce::KeyPress &key) override;
 
   SettingsComponent *getSettingsComponent() { return settingsComponent.get(); }
+  juce::Rectangle<int> getCloseButtonBounds() const
+  {
+    return closeButton.getBounds();
+  }
 
   void refreshTheme();
   std::function<void()> onClose;

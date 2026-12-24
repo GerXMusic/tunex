@@ -61,6 +61,16 @@ public:
   int getDefaultGridDivision() const { return defaultGridDivision; }
   int getThemeMode() const { return themeMode; }
   int getAccentHue() const { return accentHue; }
+  int getThemeSaturation() const { return themeSaturation; }
+  int getThemeContrast() const { return themeContrast; }
+  int getThemeBrightness() const { return themeBrightness; }
+  juce::Slider &getSaturationSlider() { return saturationSlider; }
+  juce::Slider &getContrastSlider() { return contrastSlider; }
+  juce::Slider &getBrightnessSlider() { return brightnessSlider; }
+  juce::Rectangle<int> getLastTabBounds() const
+  {
+    return tabButtons[static_cast<size_t>(kTabCount - 1)].getBounds();
+  }
 
   // Shortcut editing: the command manager is attached by the editor overlay.
   void setCommandManager(juce::ApplicationCommandManager *manager);
@@ -116,9 +126,10 @@ public:
 
   static juce::StringArray getAvailableDevices();
 
-  static constexpr int kGeneralMinimumWidth = 600;
+  // 0.6.8: narrower settings card (600 px in the plug-in, 660 standalone).
+  static constexpr int kGeneralMinimumWidth = 580;
   static constexpr int kGeneralMinimumHeight = 480;
-  static constexpr int kAudioMinimumWidth = 780;
+  static constexpr int kAudioMinimumWidth = 640;
   static constexpr int kAudioMinimumHeight = 560;
 
   struct ContentSize
@@ -165,10 +176,10 @@ private:
       if (static_cast<bool>(
               button.getProperties().getWithDefault("isColourSwatch", false)))
       {
-        // Theme and accent choices: textless colour rectangles with the same
-        // geometry in both themes; the ring alone marks the selection.
+        // Theme and accent choices: textless colour rectangles with a 5:3
+        // ratio in both themes; the ring alone marks the selection.
         const auto cell = button.getLocalBounds().toFloat();
-        const auto swatch = cell.reduced(3.0f, 10.0f);
+        const auto swatch = cell.reduced(4.0f);
         g.setColour(backgroundColour);
         g.fillRoundedRectangle(swatch, APP_BUTTON_CORNER_RADIUS);
         g.setColour(APP_COLOR_BORDER);
@@ -178,7 +189,7 @@ private:
                 "isSwatchActive", false)))
         {
           g.setColour(APP_COLOR_TEXT_PRIMARY);
-          g.drawRoundedRectangle(swatch.expanded(2.5f),
+          g.drawRoundedRectangle(swatch.expanded(2.0f),
                                  APP_BUTTON_CORNER_RADIUS + 2.0f, 2.2f);
         }
         return;
@@ -193,7 +204,7 @@ private:
       g.fillRoundedRectangle(bounds, APP_BUTTON_CORNER_RADIUS);
       const bool isActiveTab = static_cast<bool>(
           button.getProperties().getWithDefault("isActiveTab", false));
-      g.setColour((isActiveTab ? APP_COLOR_PRIMARY : APP_COLOR_BORDER)
+      g.setColour((isActiveTab ? APP_COLOR_ACCENT_INK : APP_COLOR_BORDER)
                       .withAlpha(isActiveTab ? 0.95f : 0.75f));
       g.drawRoundedRectangle(bounds, APP_BUTTON_CORNER_RADIUS,
                              isActiveTab ? 1.6f : 1.0f);
@@ -224,7 +235,13 @@ private:
   void updateTabButtonStyles();
   void updateTabVisibility();
   void updateThemeButtonStyles();
+  void setupThemeAdjustmentControls();
+  void refreshThemeSliderColours();
+  void applyThemeAdjustmentSliders();
   void layoutThemeTab(juce::Rectangle<int> content);
+  void layoutThemeFader(juce::Label &label, juce::Slider &slider,
+                        juce::Rectangle<int> &content);
+  void updateDeviceInfoText();
   void layoutReferencePitchRow(juce::Rectangle<int> &content);
   void styleReferencePitchEditor();
   void setThemeSelection(int mode, int hue);
@@ -283,6 +300,13 @@ private:
   juce::Label accentHueLabel;
   StyledComboBox accentHueComboBox;
   std::array<juce::Rectangle<int>, 8> themeSwatchBounds{};
+  // 0.6.8: horizontal theme grading faders, centred at zero.
+  juce::Label saturationLabel;
+  juce::Label contrastLabel;
+  juce::Label brightnessLabel;
+  juce::Slider saturationSlider;
+  juce::Slider contrastSlider;
+  juce::Slider brightnessSlider;
 
   // Shortcuts
   std::unique_ptr<SettingsShortcuts> shortcutsComponent;
@@ -336,6 +360,9 @@ private:
   int defaultGridDivision = 4;
   int themeMode = 0;
   int accentHue = 0;
+  int themeSaturation = 0;
+  int themeContrast = 0;
+  int themeBrightness = 0;
   bool showSegmentsDebug = false;
   bool showGameValuesDebug = false;
   bool showNoteFramesDebug = false;

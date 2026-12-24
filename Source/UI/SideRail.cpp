@@ -20,8 +20,8 @@ void SideRail::RailButton::paintButton(juce::Graphics& g, bool over, bool down)
         g.setColour(APP_COLOR_RAIL_ACTIVE);
         g.fillRoundedRectangle(bounds.reduced(5.0f, 3.0f),
                                APP_BUTTON_CORNER_RADIUS);
-        // Melodyne/SynthV active marker: a short blue bar on the outer edge.
-        g.setColour(APP_COLOR_PRIMARY);
+        // Melodyne/SynthV active marker: a short accent bar on the outer edge.
+        g.setColour(APP_COLOR_ACCENT_INK);
         g.fillRoundedRectangle(bounds.getX() + 1.0f, bounds.getY() + bounds.getHeight() * 0.28f,
                                2.5f, bounds.getHeight() * 0.44f, 1.25f);
     }
@@ -32,8 +32,11 @@ void SideRail::RailButton::paintButton(juce::Graphics& g, bool over, bool down)
                                APP_BUTTON_CORNER_RADIUS);
     }
 
+    // 0.6.8: in light mode every accent gets a contrast-safe dark ink so the
+    // selected menu icon and its lines stay visible on the grey active cell.
     drawGuiIcon(g, icon, iconBox,
-                active ? APP_COLOR_PRIMARY_GLOW
+                active ? (currentThemeMode() == 1 ? APP_COLOR_ACCENT_INK
+                                                  : APP_COLOR_PRIMARY_GLOW)
                        : (over ? APP_COLOR_TEXT_PRIMARY : APP_COLOR_RAIL_ICON),
                 1.55f);
 }

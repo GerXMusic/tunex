@@ -96,7 +96,13 @@ void SettingsOverlayController::showSettings()
     };
     settings->onThemeChanged = [&owner = owner](int mode, int hue)
     {
-      applyUiTheme(mode, hue);
+      if (owner.settingsManager != nullptr)
+        applyUiTheme(mode, hue,
+                     owner.settingsManager->getThemeSaturation(),
+                     owner.settingsManager->getThemeContrast(),
+                     owner.settingsManager->getThemeBrightness());
+      else
+        applyUiTheme(mode, hue);
       owner.refreshEditorTheme();
     };
     owner.addAndMakeVisible(owner.settingsOverlay.get());

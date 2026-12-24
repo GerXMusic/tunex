@@ -43,14 +43,19 @@ int SettingsComponent::measureWrappedTextHeight(const juce::String &text,
 
 int SettingsComponent::getInfoTextRequiredHeight() const
 {
+  // 0.6.8: CPU has no help card; do not reserve a blank GPU-like gap or the
+  // bottom help area for it.
+  if (infoLabel.getText().isEmpty())
+    return 0;
+
   // Use the widest of every device description the dialog can show: the layout
   // must fit whichever one is selected, today and after a language change.
   const int labelWidth =
       juce::jmax(1, cardBounds.getWidth() - 32);
   const auto font = AppFont::getFont(15.0f);
   const juce::StringArray candidates{
-      TR("settings.cpu_desc"), TR("settings.cuda_desc"),
-      TR("settings.directml_desc"), TR("settings.coreml_desc"),
+      TR("settings.directml_desc"), TR("settings.cuda_desc"),
+      TR("settings.coreml_desc"), TR("settings.device_locked"),
       infoLabel.getText()};
   int best = 0;
   for (const auto &candidate : candidates)
@@ -60,14 +65,10 @@ int SettingsComponent::getInfoTextRequiredHeight() const
 
 void SettingsComponent::updateInfoTextLayout()
 {
-  const int required = getInfoTextRequiredHeight();
-  if (infoLabel.getHeight() != required)
-  {
+  // 0.6.8: switching device to CPU hides the GPU row and changes the help text,
+  // so always run the layout (the old height-only check kept the empty GPU
+  // slot when the info height happened to stay the same).
+  if (getWidth() > 0 && getHeight() > 0)
     resized();
-    repaint();
-  }
-  else
-  {
-    infoLabel.repaint();
-  }
+  repaint();
 }

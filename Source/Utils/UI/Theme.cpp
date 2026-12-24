@@ -1,6 +1,8 @@
 ﻿#include "Theme.h"
 #include "../../UI/PianoRoll/RegionNoteStyle.h"
 #include "../../UI/Components/DarkLookAndFeel.h"
+#include <algorithm>
+#include <cmath>
 
 // 0.6.5 (D-531): neutral graphite/light palette with runtime accent tokens.
 // Backgrounds stay neutral (no blue cast); accents live on controls, notes
@@ -43,6 +45,7 @@ juce::Colour APP_COLOR_NOTE_HOVER           = juce::Colour(0xFF3E85B8u);  // Hov
 // â”€â”€ Accent colours â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 juce::Colour APP_COLOR_PRIMARY              = juce::Colour(0xFF2E8FD6u);  // Melodyne-style blue
 juce::Colour APP_COLOR_PRIMARY_GLOW         = juce::Colour(0xFF8ED2FFu);  // Glow / highlight ring
+juce::Colour APP_COLOR_ACCENT_INK           = juce::Colour(0xFF2E8FD6u);  // 0.6.8: contrast-safe accent strokes
 juce::Colour APP_COLOR_SECONDARY            = juce::Colour(0xFF59C3D8u);  // Teal-cyan complement
 
 // â”€â”€ Waveform â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -108,16 +111,70 @@ namespace
 {
 int activeThemeMode = 0;
 int activeAccentHue = 0;
+int activeSaturation = 0;
+int activeContrast = 0;
+int activeBrightness = 0;
 
 juce::Colour withAlphaFrom(juce::Colour base, juce::uint32 alpha)
 {
     return base.withAlpha(static_cast<float>((alpha >> 24) & 0xff) / 255.0f);
 }
 
-struct Accent
-{
+float srgbToLinear(float channel)
+  {
+    return channel <= 0.04045f
+               ? channel / 12.92f
+               : std::pow((channel + 0.055f) / 1.055f, 2.4f);
+  }
+
+  float relativeLuminance(juce::Colour colour)
+  {
+    const float r = srgbToLinear(colour.getFloatRed());
+    const float g = srgbToLinear(colour.getFloatGreen());
+    const float b = srgbToLinear(colour.getFloatBlue());
+    return 0.2126f * r + 0.7152f * g + 0.0722f * b;
+  }
+
+  float contrastRatio(juce::Colour a, juce::Colour b)
+  {
+    const float la = relativeLuminance(a);
+    const float lb = relativeLuminance(b);
+    return (juce::jmax(la, lb) + 0.05f) / (juce::jmin(la, lb) + 0.05f);
+  }
+
+  // 0.6.8: selected accent strokes in light mode must read on the active grey
+  // rail for every hue (gold used to be almost invisible). Mix towards black
+  // only as far as needed for the requested contrast.
+  juce::Colour darkenUntilContrast(juce::Colour colour, juce::Colour background,
+                                   float targetRatio)
+  {
+    if (contrastRatio(colour, background) >= targetRatio)
+      return colour;
+    float low = 0.0f;
+    float high = 1.0f;
+    juce::Colour best = juce::Colours::black;
+    for (int i = 0; i < 14; ++i)
+    {
+      const float mid = (low + high) * 0.5f;
+      const auto candidate =
+          colour.interpolatedWith(juce::Colours::black, mid);
+      if (contrastRatio(candidate, background) >= targetRatio)
+      {
+        best = candidate;
+        high = mid;
+      }
+      else
+      {
+        low = mid;
+      }
+    }
+    return best;
+  }
+
+  struct Accent
+  {
     juce::uint32 primary, glow, secondary, note, selected, hover;
-};
+  };
 
 // Persisted ids 0..7 stay fixed (blue, orange, violet, pink, green, red,
 // grey, gold); the picker reorders only the display slots below.
@@ -143,7 +200,67 @@ int accentHueForDisplaySlot(int slot)
 
 juce::Colour accentSwatchColour(int hue)
 {
-    return juce::Colour(kAccents[juce::jlimit(0, APP_ACCENT_COUNT - 1, hue)].primary);
+    return adjustThemeColour(
+        juce::Colour(kAccents[juce::jlimit(0, APP_ACCENT_COUNT - 1, hue)].primary),
+        activeSaturation, activeContrast, activeBrightness);
+}
+
+juce::Colour adjustThemeColour(juce::Colour colour, int saturation,
+                              int contrast, int brightness)
+{
+    saturation = juce::jlimit(-100, 100, saturation);
+    contrast = juce::jlimit(-100, 100, contrast);
+    brightness = juce::jlimit(-100, 100, brightness);
+    if (saturation == 0 && contrast == 0 && brightness == 0)
+        return colour;
+
+    const float alpha = colour.getFloatAlpha();
+    float r = colour.getFloatRed();
+    float g = colour.getFloatGreen();
+    float b = colour.getFloatBlue();
+
+    if (saturation != 0)
+    {
+        const float hue = colour.getHue();
+        const float sat = juce::jlimit(
+            0.0f, 1.0f, colour.getSaturation() *
+                           (1.0f + static_cast<float>(saturation) / 100.0f));
+        const float val = colour.getBrightness();
+        const auto saturated = juce::Colour::fromHSV(hue, sat, val, alpha);
+        r = saturated.getFloatRed();
+        g = saturated.getFloatGreen();
+        b = saturated.getFloatBlue();
+    }
+
+    if (contrast != 0)
+    {
+        const float factor = 1.0f + static_cast<float>(contrast) / 100.0f;
+        r = (r - 0.5f) * factor + 0.5f;
+        g = (g - 0.5f) * factor + 0.5f;
+        b = (b - 0.5f) * factor + 0.5f;
+    }
+
+    if (brightness != 0)
+    {
+        const float amount = static_cast<float>(brightness) / 100.0f;
+        if (amount >= 0.0f)
+        {
+            r += (1.0f - r) * amount;
+            g += (1.0f - g) * amount;
+            b += (1.0f - b) * amount;
+        }
+        else
+        {
+            const float scale = 1.0f + amount;
+            r *= scale;
+            g *= scale;
+            b *= scale;
+        }
+    }
+
+    return juce::Colour::fromFloatRGBA(juce::jlimit(0.0f, 1.0f, r),
+                                       juce::jlimit(0.0f, 1.0f, g),
+                                       juce::jlimit(0.0f, 1.0f, b), alpha);
 }
 
 int currentAccentHue()
@@ -156,10 +273,14 @@ int currentThemeMode()
     return activeThemeMode;
 }
 
-void applyUiTheme(int themeMode, int accentHue)
+void applyUiTheme(int themeMode, int accentHue, int saturation,
+                  int contrast, int brightness)
 {
     activeThemeMode = themeMode == 1 ? 1 : 0;
     activeAccentHue = juce::jlimit(0, 7, accentHue);
+    activeSaturation = juce::jlimit(-100, 100, saturation);
+    activeContrast = juce::jlimit(-100, 100, contrast);
+    activeBrightness = juce::jlimit(-100, 100, brightness);
     const bool light = activeThemeMode == 1;
 
     if (light)
@@ -310,6 +431,46 @@ void applyUiTheme(int themeMode, int accentHue)
             APP_COLOR_PRIMARY.darker(light ? 0.62f : 0.64f);
     }
     APP_COLOR_NOTE_HIGHLIGHT = juce::Colour(0xFFF7F7F7u);
+
+    // 0.6.8: the three theme grading faders apply to the whole UI palette and
+    // to the accent-derived colours. F0/highlight stays fixed white so it
+    // never turns black under a dark grade. The selected-accent stroke is
+    // recomputed after grading to remain readable on light surfaces.
+    juce::Colour* gradedTokens[] = {
+        &APP_COLOR_BACKGROUND, &APP_COLOR_SURFACE, &APP_COLOR_SURFACE_ALT,
+        &APP_COLOR_SURFACE_RAISED, &APP_COLOR_BORDER, &APP_COLOR_BORDER_SUBTLE,
+        &APP_COLOR_BORDER_HIGHLIGHT, &APP_COLOR_GRID, &APP_COLOR_GRID_BAR,
+        &APP_COLOR_TIMELINE, &APP_COLOR_PIANO_WHITE, &APP_COLOR_PIANO_BLACK,
+        &APP_COLOR_PIANO_TEXT, &APP_COLOR_PIANO_TEXT_DIM,
+        &APP_COLOR_TEXT_PRIMARY, &APP_COLOR_TEXT_MUTED,
+        &APP_COLOR_PITCH_CURVE, &APP_COLOR_WAVEFORM, &APP_COLOR_KNOB_SHADOW,
+        &APP_COLOR_ALERT_WARNING, &APP_COLOR_ALERT_ERROR,
+        &APP_COLOR_OVERLAY_DIM, &APP_COLOR_OVERLAY_SHADOW,
+        &APP_COLOR_SELECTION_OVERLAY, &APP_COLOR_RAIL,
+        &APP_COLOR_RAIL_ACTIVE, &APP_COLOR_RAIL_ICON, &APP_COLOR_DRAWER,
+        &APP_COLOR_DRAWER_HEADER, &APP_COLOR_CANVAS_ROW_WHITE,
+        &APP_COLOR_CANVAS_ROW_BLACK, &APP_COLOR_NOTE_WAVE,
+        &APP_COLOR_NOTE_IN_TUNE, &APP_COLOR_NOTE_OUT_OF_TUNE,
+        &APP_COLOR_PLAYHEAD, &APP_COLOR_ACCENT_WARM,
+        &APP_COLOR_ACCENT_SELECT, &APP_COLOR_TOOL_PILL,
+        &APP_COLOR_TIMELINE_TEXT, &APP_COLOR_SCROLLBAR_THUMB,
+        &APP_COLOR_SCROLLBAR_TRACK, &APP_COLOR_TOOLBAR,
+        &APP_COLOR_TOOLBAR_INSET, &APP_COLOR_BUTTON,
+        &APP_COLOR_BUTTON_ACTIVE, &APP_COLOR_MENU_HIGHLIGHT,
+        &APP_COLOR_PRIMARY, &APP_COLOR_PRIMARY_GLOW, &APP_COLOR_SECONDARY,
+        &APP_COLOR_NOTE_NORMAL, &APP_COLOR_NOTE_SELECTED,
+        &APP_COLOR_NOTE_HOVER, &APP_COLOR_SELECTION_HIGHLIGHT,
+        &APP_COLOR_SELECTION_HIGHLIGHT_STRONG,
+        &APP_COLOR_NOTE_BODY_CENTRE, &APP_COLOR_NOTE_BODY_SIDE,
+        &APP_COLOR_NOTE_OUTLINE};
+    for (auto* token : gradedTokens)
+        *token = adjustThemeColour(*token, activeSaturation, activeContrast,
+                                   activeBrightness);
+
+    APP_COLOR_ACCENT_INK =
+        light ? darkenUntilContrast(APP_COLOR_PRIMARY, APP_COLOR_RAIL_ACTIVE,
+                                    4.5f)
+              : APP_COLOR_PRIMARY;
     setRegionNoteColours(APP_COLOR_NOTE_BODY_CENTRE, APP_COLOR_NOTE_BODY_SIDE);
 
     // 0.6.5: refresh the shared LookAndFeel so every already-open standard

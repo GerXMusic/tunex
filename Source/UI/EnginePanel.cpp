@@ -6,8 +6,8 @@
 namespace
 {
 constexpr int kPad = 12;
-constexpr int kRowHeight = 32;
-constexpr int kTitleHeight = 28;
+constexpr int kRowHeight = 34;
+constexpr int kTitleHeight = 30;
 constexpr int kHintHeight = 32;
 constexpr int kCardPad = 10;
 
@@ -158,13 +158,18 @@ void EnginePanel::ChoiceList::paint(juce::Graphics& g)
         }
         if (isSelected)
         {
-            g.setColour(hasColour ? APP_COLOR_TEXT_PRIMARY : APP_COLOR_PRIMARY);
-            g.fillEllipse(dot.reduced(2.2f));
+          // 0.6.8: invert the inner selection dot relative to the theme:
+          // white in light mode, black in dark mode.
+          g.setColour(hasColour ? (currentThemeMode() == 1
+                                       ? juce::Colours::white
+                                       : juce::Colours::black)
+                                : APP_COLOR_PRIMARY);
+          g.fillEllipse(dot.reduced(2.2f));
         }
 
         g.setColour((enabled ? APP_COLOR_TEXT_PRIMARY : APP_COLOR_TEXT_MUTED)
                         .withMultipliedAlpha(enabled ? 1.0f : 0.55f));
-        g.setFont(AppFont::getFont(14.0f));
+        g.setFont(AppFont::getFont(15.5f));
         g.drawText(labels[i], row.withTrimmedLeft(26), juce::Justification::centredLeft,
                    true);
     }
@@ -197,8 +202,8 @@ EnginePanel::EnginePanel(EditorUiMode mode) : editorMode(mode)
         label.setJustificationType(juce::Justification::centredLeft);
         addAndMakeVisible(label);
     };
-    setupLabel(engineTitle, 16.0f, true, APP_COLOR_TEXT_MUTED);
-    setupLabel(blockTitle, 16.0f, true, APP_COLOR_TEXT_MUTED);
+    setupLabel(engineTitle, 18.0f, true, APP_COLOR_TEXT_MUTED);
+    setupLabel(blockTitle, 18.0f, true, APP_COLOR_TEXT_MUTED);
     setupLabel(blockStatus, 12.5f, false, APP_COLOR_TEXT_MUTED);
     engineInfoButton.setTooltip(TR("engine.global_hint"));
     blockInfoButton.setTooltip(TR("engine.block_hint"));

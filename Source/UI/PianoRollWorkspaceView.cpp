@@ -160,6 +160,13 @@ PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
   zoomXSlider.setRange(MIN_PIXELS_PER_SECOND, MAX_PIXELS_PER_SECOND, 0.1);
   zoomXSlider.setValue(pianoRoll.getPixelsPerSecond(),
                        juce::dontSendNotification);
+  // 0.6.8: hover/drag popup showing what each zoom fader changes.
+  zoomXSlider.textFromValueFunction = [](double value)
+  {
+    return TR("zoom.horizontal_value")
+        .replace("{value}", juce::String(juce::roundToInt(value)));
+  };
+  zoomXSlider.setPopupDisplayEnabled(true, true, this);
   zoomXSlider.onValueChange = [this]()
   {
     pianoRoll.setPixelsPerSecond(static_cast<float>(zoomXSlider.getValue()),
@@ -176,6 +183,12 @@ PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
   zoomYSlider.setRange(MIN_PIXELS_PER_SEMITONE, MAX_PIXELS_PER_SEMITONE, 0.01);
   zoomYSlider.setValue(pianoRoll.getPixelsPerSemitone(),
                        juce::dontSendNotification);
+  zoomYSlider.textFromValueFunction = [](double value)
+  {
+    return TR("zoom.vertical_value")
+        .replace("{value}", juce::String(value, 1));
+  };
+  zoomYSlider.setPopupDisplayEnabled(true, true, this);
   zoomYSlider.onDragStart = [this]() { zoomYDragging = true; };
   zoomYSlider.onDragEnd = [this]() { zoomYDragging = false; };
   zoomYSlider.onValueChange = [this]()
@@ -797,4 +810,5 @@ void PianoRollWorkspaceView::timerCallback()
 void PianoRollWorkspaceView::refreshLocalisedText()
 {
   autoZoomButton.setTooltip(TR("tooltip.vertical_auto_zoom"));
+  waveformHeightSlider.setTooltip(TR("panel.waveform_height"));
 }

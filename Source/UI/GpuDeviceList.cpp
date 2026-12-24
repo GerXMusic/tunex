@@ -1,9 +1,11 @@
 #include "GpuDeviceList.h"
 #include "../Utils/Core/OnnxRuntime.h"
 
+#include <algorithm>
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <vector>
 
 #ifdef HAVE_ONNXRUNTIME
 #include <onnxruntime_cxx_api.h>
@@ -28,6 +30,15 @@ juce::StringArray getDxgiAdapterNames()
     return names;
   }
 
+  struct AdapterIdentity
+  {
+    UINT vendorId = 0;
+    UINT deviceId = 0;
+    UINT subSysId = 0;
+    juce::String description;
+  };
+  std::vector<AdapterIdentity> seen;
+
   for (UINT i = 0;; ++i)
   {
     IDXGIAdapter1 *adapter = nullptr;
@@ -42,7 +53,24 @@ juce::StringArray getDxgiAdapterNames()
     {
       if ((desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0)
       {
-        names.add(juce::String(desc.Description));
+        const auto name = juce::String(desc.Description);
+        // 0.6.8: a virtual display (Parsec) can mirror the only physical GPU
+        // and make DXGI list it twice with a different LUID. Keep the same
+        // identity rule SynthesisEngineType uses so DirectML offers one entry.
+        const bool duplicate =
+            std::any_of(seen.begin(), seen.end(),
+                        [&](const AdapterIdentity &existing)
+                        {
+                          return existing.vendorId == desc.VendorId &&
+                                 existing.deviceId == desc.DeviceId &&
+                                 existing.subSysId == desc.SubSysId &&
+                                 existing.description == name;
+                        });
+        if (!duplicate)
+        {
+          seen.push_back({desc.VendorId, desc.DeviceId, desc.SubSysId, name});
+          names.add(name);
+        }
       }
     }
     adapter->Release();

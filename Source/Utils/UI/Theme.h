@@ -25,6 +25,7 @@ extern juce::Colour APP_COLOR_NOTE_SELECTED;
 extern juce::Colour APP_COLOR_NOTE_HOVER;
 extern juce::Colour APP_COLOR_PRIMARY;
 extern juce::Colour APP_COLOR_PRIMARY_GLOW;
+extern juce::Colour APP_COLOR_ACCENT_INK;
 extern juce::Colour APP_COLOR_SECONDARY;
 extern juce::Colour APP_COLOR_WAVEFORM;
 extern juce::Colour APP_COLOR_KNOB_SHADOW;
@@ -88,10 +89,17 @@ void refreshCanvasScrollBar(juce::ScrollBar& scrollBar);
 /** Applies refreshCanvasScrollBar to every existing ScrollBar below root. */
 void refreshCanvasScrollBars(juce::Component& root);
 
+// 0.6.8: theme grading. saturation, contrast and brightness are percentages in
+// [-100, 100]; all zero returns @p colour unchanged. The result keeps alpha.
+juce::Colour adjustThemeColour(juce::Colour colour, int saturation,
+                              int contrast, int brightness);
+
 // 0.6.4: runtime palette. themeMode 0 = dark, 1 = light; accentHue 0..7 =
 // blue, orange, violet, pink, green, red, grey, gold. Rewrites the global
-// colours above; callers repaint the editor afterwards.
-void applyUiTheme(int themeMode, int accentHue);
+// colours above; callers repaint the editor afterwards. 0.6.8 adds the three
+// live grading controls; the defaults preserve every base colour.
+void applyUiTheme(int themeMode, int accentHue, int saturation = 0,
+                  int contrast = 0, int brightness = 0);
 int currentAccentHue();
 int currentThemeMode();
 // 0.6.7: the persisted hue ids stay stable. The picker shows them in

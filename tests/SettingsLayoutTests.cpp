@@ -115,12 +115,17 @@ int main(int argc, char **argv) {
   const int initialGrid = component.getDefaultGridDivision();
   const int initialTheme = component.getThemeMode();
   const int initialHue = component.getAccentHue();
+  const int initialSaturation = component.getThemeSaturation();
+  const int initialContrast = component.getThemeContrast();
+  const int initialBrightness = component.getThemeBrightness();
   const bool initialNotation = component.getNotationSolfege();
 
   const auto minimum = component.getMinimumContentSize();
   const auto preferred = component.getPreferredContentSize();
-  CHECK(minimum.width >= 600);
+  CHECK(minimum.width >= 580);
   CHECK(minimum.height >= 480);
+  CHECK(preferred.width < 640); // 0.6.8: settings card is narrower (600 px).
+  CHECK(preferred.height >= minimum.height);
   CHECK(preferred.width >= minimum.width);
   CHECK(preferred.height >= minimum.height);
   CHECK(component.hasTabs());
@@ -276,6 +281,45 @@ int main(int argc, char **argv) {
   component.getThemeModeComboBox().setSelectedId(2, juce::sendNotificationSync);
   CHECK(component.getThemeMode() == 1);
   CHECK(currentThemeMode() == 1);
+  // 0.6.8: theme samples are 5:3 landscape rectangles (wider than tall), and
+  // three grading faders are centred at zero and modify theme + accent live.
+  for (int slot = 0; slot < APP_ACCENT_COUNT; ++slot)
+  {
+    const auto swatch = component.getThemeSwatchBounds(slot);
+    CHECK(swatch.getWidth() > swatch.getHeight());
+    CHECK(swatch.getWidth() * 3 == swatch.getHeight() * 5);
+  }
+  {
+    auto &sat = component.getSaturationSlider();
+    auto &con = component.getContrastSlider();
+    auto &bri = component.getBrightnessSlider();
+    CHECK(sat.getMinimum() == -100.0 && sat.getMaximum() == 100.0);
+    CHECK(con.getMinimum() == -100.0 && con.getMaximum() == 100.0);
+    CHECK(bri.getMinimum() == -100.0 && bri.getMaximum() == 100.0);
+    CHECK(adjustThemeColour(juce::Colour(0xFF2E8FD6u), 0, 0, 0) ==
+          juce::Colour(0xFF2E8FD6u));
+    CHECK(adjustThemeColour(juce::Colour(0xFF2E8FD6u), 0, 0, 100) ==
+          juce::Colours::white);
+    CHECK(adjustThemeColour(juce::Colour(0xFF2E8FD6u), 0, 0, -100) ==
+          juce::Colours::black);
+    sat.setValue(-100.0, juce::sendNotificationSync);
+    CHECK(component.getThemeSaturation() == -100);
+    CHECK(manager.getThemeSaturation() == -100);
+    CHECK(APP_COLOR_PRIMARY.getSaturation() < 0.01f);
+    sat.setValue(0.0, juce::sendNotificationSync);
+    CHECK(APP_COLOR_PRIMARY == accentSwatchColour(1));
+    con.setValue(50.0, juce::sendNotificationSync);
+    CHECK(component.getThemeContrast() == 50);
+    CHECK(manager.getThemeContrast() == 50);
+    con.setValue(0.0, juce::sendNotificationSync);
+    bri.setValue(25.0, juce::sendNotificationSync);
+    CHECK(component.getThemeBrightness() == 25);
+    CHECK(manager.getThemeBrightness() == 25);
+    bri.setValue(0.0, juce::sendNotificationSync);
+    sat.setValue(initialSaturation, juce::sendNotificationSync);
+    con.setValue(initialContrast, juce::sendNotificationSync);
+    bri.setValue(initialBrightness, juce::sendNotificationSync);
+  }
   // Restore the initial theme/accent for the rest of the checks.
   component.getThemeModeComboBox().setSelectedId(initialTheme + 1, juce::sendNotificationSync);
   component.getAccentHueComboBox().setSelectedId(initialHue + 1, juce::sendNotificationSync);
@@ -360,6 +404,17 @@ int main(int argc, char **argv) {
   CHECK(content->getWidth() == preferred.width);
   CHECK(content->getHeight() == preferred.height);
   CHECK(overlay.getLocalBounds().contains(content->getBounds()));
+  {
+    const auto lastTab = content->getLastTabBounds();
+    const auto tabCentre =
+        overlay.getLocalPoint(content, lastTab.getCentre());
+    const auto close = overlay.getCloseButtonBounds();
+    CHECK(close.getCentreX() >= tabCentre.x);
+    CHECK(close.getCentreX() ==
+          overlay.getWidth() - (overlay.getWidth() - content->getWidth()) / 2 -
+              12 - 11);
+    CHECK(close.getBottom() <= tabCentre.y - 10);
+  }
 
   // Growing and shrinking again must not ratchet the content down.
   overlay.setSize(400, 300);
