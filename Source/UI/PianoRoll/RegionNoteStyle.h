@@ -65,9 +65,13 @@ struct RegionNoteStyle
     style and the renderer cannot drift apart. */
 namespace regionNoteColours
 {
-inline const juce::Colour bodyCentre(0xFF5E93D6u);
-inline const juce::Colour bodySide(0xFF304861u);
+// 0.6.5 (D-531): live values rewritten by applyUiTheme so the note blobs follow
+// the accent colour and light/dark mode.
+extern juce::Colour bodyCentre;
+extern juce::Colour bodySide;
 } // namespace regionNoteColours
+
+void setRegionNoteColours(juce::Colour centre, juce::Colour side);
 
 /** The style of an item of this track: identical for the active one and for
     the others. Deliberately takes no "active". The two pitch-curve flags are

@@ -17,6 +17,7 @@
 #include "../../Domain/NotePitch.h"
 #include "../../Domain/PitchCurveProcessor.h"
 #include "../../Utils/Core/PlatformPaths.h"
+#include <set>
 
 // The tempo map the guide math must use: the host's when ARA published a real
 // one, otherwise the constant fallback the editor already shows.
@@ -60,8 +61,27 @@ void MidiGuideController::importMidiGuideFromFile()
         int selected = owner.selectedMidiGuide;
         int importedCount = 0;
         int noteCount = 0;
+        std::set<juce::String> newIds;
+        std::set<juce::String> legacyIds;
         for (const auto &source : sources)
         {
+          const juce::String newId(source.id);
+          newIds.insert(newId);
+          // 0.6.5: if 0.6.4 had imported this same file as one aggregated
+          // guide (file:<hash> or file:<hash>#track:N without channel), remove
+          // that stale row when the new per-track/channel guides arrive.
+          const int channelPos = newId.indexOf("#channel:");
+          if (channelPos > 0)
+          {
+            legacyIds.insert(newId.substring(0, channelPos));
+          }
+          else
+          {
+            const int trackPos = newId.indexOf("#track:");
+            if (trackPos > 0)
+              legacyIds.insert(newId.substring(0, trackPos));
+          }
+
           const auto index = owner.midiGuideStore->upsert(source, "file");
           if (index >= 0)
           {
@@ -71,6 +91,25 @@ void MidiGuideController::importMidiGuideFromFile()
             noteCount += static_cast<int>(source.notes.size());
           }
         }
+        if (!legacyIds.empty())
+        {
+          if (const auto snapshot = owner.midiGuideStore->publish())
+            for (int i = snapshot->guideCount() - 1; i >= 0; --i)
+            {
+              const auto id = juce::String(snapshot->guides[static_cast<size_t>(i)].id);
+              if (legacyIds.count(id) > 0 && newIds.count(id) == 0 &&
+                  snapshot->guides[static_cast<size_t>(i)].host)
+                owner.midiGuideStore->removeAt(i);
+            }
+        }
+        if (!sources.empty())
+          if (const auto snapshot = owner.midiGuideStore->publish())
+          {
+            const int first =
+                snapshot->indexOf(sources.front().id);
+            if (first >= 0)
+              selected = first;
+          }
         owner.selectedMidiGuide = selected;
         owner.writeMidiGuideCompatCache();
 

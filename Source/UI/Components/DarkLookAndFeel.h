@@ -15,6 +15,11 @@ class DarkLookAndFeel : public juce::LookAndFeel_V4
 public:
     DarkLookAndFeel();
 
+    /** Re-reads the runtime palette; called by applyUiTheme while the editor is
+        open so every control using the shared LookAndFeel follows Claro/Oscuro
+        and the accent immediately. */
+    void refreshThemeColors();
+
     // ── Font overrides ────────────────────────────────────────────
     juce::Font getTextButtonFont(juce::TextButton&, int) override
     {

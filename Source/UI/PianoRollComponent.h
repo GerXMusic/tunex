@@ -309,6 +309,8 @@ public:
   void notifyGlobalPitchOffsetChanged();
   void paint(juce::Graphics &g) override;
   void resized() override;
+  /** Drops theme-coloured layer caches and repaints after a palette change. */
+  void refreshTheme();
   void mouseDown(const juce::MouseEvent &e) override;
   void mouseDrag(const juce::MouseEvent &e) override;
   void mouseUp(const juce::MouseEvent &e) override;

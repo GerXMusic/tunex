@@ -25,6 +25,7 @@ public:
   void showPitchCenterPopup();
   std::function<std::vector<TrackPitchMacroTarget>()> getTrackPitchMacroTargets;
   void refreshOverview();
+  void refreshTheme();
   void repaintOverviewViewport();
   void setOverviewVisible(bool visible);
   /** The overview strip is view state, not item state (N12/D-354). */

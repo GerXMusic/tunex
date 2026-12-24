@@ -124,6 +124,73 @@ juce::String captureMappings(juce::ApplicationCommandManager& manager)
 }
 } // namespace ShortcutStore
 
+juce::String describeShortcutKey(const juce::KeyPress& key)
+{
+    juce::StringArray parts;
+    const auto mods = key.getModifiers();
+#if JUCE_MAC
+    if (mods.isCommandDown()) parts.add("Cmd");
+    if (mods.isCtrlDown()) parts.add("Ctrl");
+#else
+    // On Windows/Linux JUCE maps commandModifier to Ctrl; checking both
+    // produced the impossible "Ctrl + Cmd + O" in the list.
+    if (mods.isCtrlDown()) parts.add("Ctrl");
+#endif
+    if (mods.isAltDown()) parts.add("Alt");
+    if (mods.isShiftDown()) parts.add("Shift");
+
+    const int code = key.getKeyCode();
+    juce::String name;
+    if (code == juce::KeyPress::escapeKey)          name = "Esc";
+    else if (code == juce::KeyPress::returnKey)     name = "Enter";
+    else if (code == juce::KeyPress::tabKey)        name = "Tab";
+    else if (code == juce::KeyPress::spaceKey)      name = "Space";
+    else if (code == juce::KeyPress::deleteKey)     name = "Del";
+    else if (code == juce::KeyPress::backspaceKey)  name = "Backspace";
+    else if (code == juce::KeyPress::upKey)         name = "Up";
+    else if (code == juce::KeyPress::downKey)       name = "Down";
+    else if (code == juce::KeyPress::leftKey)       name = "Left";
+    else if (code == juce::KeyPress::rightKey)      name = "Right";
+    else if (code == juce::KeyPress::homeKey)       name = "Home";
+    else if (code == juce::KeyPress::endKey)        name = "End";
+    else if (code >= juce::KeyPress::F1Key &&
+             code <= juce::KeyPress::F12Key)
+        name = "F" + juce::String(code - juce::KeyPress::F1Key + 1);
+    if (name.isEmpty() && code > 32 && code < 127)
+        name = juce::String::charToString(static_cast<juce::juce_wchar>(code))
+                   .toUpperCase();
+    if (name.isEmpty())
+        name = key.getTextDescription().retainCharacters(
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+");
+    if (name.isEmpty())
+        name = "Tecla";
+    parts.add(name);
+    return parts.joinIntoString(" + ");
+}
+
+void SettingsShortcuts::styleTopButtons()
+{
+    for (auto* button : {&assignButton, &clearButton, &restoreButton})
+    {
+        button->setColour(juce::TextButton::buttonColourId, APP_COLOR_BUTTON);
+        button->setColour(juce::TextButton::buttonOnColourId,
+                          APP_COLOR_BUTTON_ACTIVE);
+        button->setColour(juce::TextButton::textColourOffId,
+                          APP_COLOR_TEXT_PRIMARY);
+        button->setColour(juce::TextButton::textColourOnId,
+                          APP_COLOR_TEXT_PRIMARY);
+    }
+}
+
+void SettingsShortcuts::refreshTheme()
+{
+    styleTopButtons();
+    status.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
+    refreshCanvasScrollBar(viewport.getVerticalScrollBar());
+    refreshLabels();
+    repaint();
+}
+
 SettingsShortcuts::SettingsShortcuts(SettingsManager* manager)
     : settingsManager(manager)
 {
@@ -132,10 +199,9 @@ SettingsShortcuts::SettingsShortcuts(SettingsManager* manager)
     for (auto* button : {&assignButton, &clearButton, &restoreButton})
     {
         button->setWantsKeyboardFocus(false);
-        button->setColour(juce::TextButton::buttonColourId, APP_COLOR_SURFACE_ALT);
-        button->setColour(juce::TextButton::textColourOffId, APP_COLOR_TEXT_PRIMARY);
         addAndMakeVisible(*button);
     }
+    styleTopButtons();
     assignButton.onClick = [this]
     {
         if (selectedRow < 0 || selectedRow >= static_cast<int>(rows.size()) ||
@@ -143,7 +209,7 @@ SettingsShortcuts::SettingsShortcuts(SettingsManager* manager)
             commandManager == nullptr)
             return;
         captureCommand = rows[static_cast<size_t>(selectedRow)]->entry.id;
-        status.setText("Presioná una combinación (Esc cancela, Supr borra)",
+        status.setText("Presiona una combinacion (Esc cancela, Supr borra)",
                        juce::dontSendNotification);
         grabKeyboardFocus();
     };
@@ -157,8 +223,10 @@ SettingsShortcuts::SettingsShortcuts(SettingsManager* manager)
     viewport.setViewedComponent(&content, false);
     viewport.setScrollBarsShown(true, false);
     addAndMakeVisible(viewport);
+    refreshCanvasScrollBar(viewport.getVerticalScrollBar());
     rebuildRows();
     refreshLabels();
+    refreshTheme();
 }
 
 SettingsShortcuts::~SettingsShortcuts()
@@ -183,8 +251,12 @@ void SettingsShortcuts::rebuildRows()
         row->entry = catalog[i];
         row->button.setWantsKeyboardFocus(false);
         row->button.setColour(juce::TextButton::buttonColourId,
-                              APP_COLOR_SURFACE_ALT);
+                              APP_COLOR_BUTTON);
+        row->button.setColour(juce::TextButton::buttonOnColourId,
+                              APP_COLOR_BUTTON_ACTIVE);
         row->button.setColour(juce::TextButton::textColourOffId,
+                              APP_COLOR_TEXT_PRIMARY);
+        row->button.setColour(juce::TextButton::textColourOnId,
                               APP_COLOR_TEXT_PRIMARY);
         row->button.onClick = [this, i]
         {
@@ -205,15 +277,15 @@ juce::String SettingsShortcuts::getShortcutTextForRow(int index) const
         return {};
     const auto& row = *rows[static_cast<size_t>(index)];
     if (row.entry.id == 0 || !row.entry.available)
-        return "—";
+        return "-";
     if (commandManager == nullptr || commandManager->getKeyMappings() == nullptr)
-        return row.entry.available ? "..." : "—";
+        return row.entry.available ? "..." : "-";
     juce::StringArray parts;
     for (const auto& key :
          commandManager->getKeyMappings()->getKeyPressesAssignedToCommand(row.entry.id))
         if (key.getKeyCode() != 0)
-            parts.add(key.getTextDescription());
-    return parts.isEmpty() ? "—" : parts.joinIntoString(", ");
+            parts.add(describeShortcutKey(key));
+    return parts.isEmpty() ? juce::String("Sin atajo") : parts.joinIntoString(", ");
 }
 
 void SettingsShortcuts::refreshLabels()
@@ -227,9 +299,17 @@ void SettingsShortcuts::refreshLabels()
         row.button.setButtonText(label + "    [" + getShortcutTextForRow(i) + "]");
         row.button.setEnabled(commandManager != nullptr &&
                               row.entry.available && row.entry.id != 0);
+        const bool isSelected = i == selectedRow;
         row.button.setColour(juce::TextButton::buttonColourId,
-                             i == selectedRow ? APP_COLOR_PRIMARY.withAlpha(0.22f)
-                                              : APP_COLOR_SURFACE_ALT);
+                             isSelected ? APP_COLOR_BUTTON_ACTIVE
+                                        : APP_COLOR_BUTTON);
+        row.button.setColour(juce::TextButton::buttonOnColourId,
+                             APP_COLOR_BUTTON_ACTIVE);
+        row.button.setColour(juce::TextButton::textColourOffId,
+                             APP_COLOR_TEXT_PRIMARY);
+        row.button.setColour(juce::TextButton::textColourOnId,
+                             APP_COLOR_TEXT_PRIMARY);
+        row.button.repaint();
     }
     const bool valid = selectedRow >= 0 &&
                        selectedRow < static_cast<int>(rows.size()) &&
@@ -282,7 +362,7 @@ void SettingsShortcuts::applyKeyToSelected(const juce::KeyPress& key)
     mappings->clearAllKeyPresses(id);
     mappings->addKeyPress(id, key);
     captureCommand = 0;
-    status.setText("Atajo asignado: " + key.getTextDescription(),
+    status.setText("Atajo asignado: " + describeShortcutKey(key),
                    juce::dontSendNotification);
     persist();
     refreshLabels();

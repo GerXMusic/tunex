@@ -44,13 +44,13 @@ void PianoRollWorkspaceView::FloatingZoomSliderLookAndFeel::drawLinearSlider(
         trackHeight,
         juce::jmax(0.0f, bounds.getHeight()));
 
-    g.setColour(juce::Colour(0xFF494949));
+    g.setColour(APP_COLOR_BORDER_HIGHLIGHT);
     g.fillRoundedRectangle(track, trackHeight * 0.5f);
 
     const auto clampedSliderPos = juce::jlimit(track.getY() + thumbRadius,
                                                track.getBottom() - thumbRadius,
                                                sliderPos);
-    g.setColour(juce::Colour(0xFF9B9B9B));
+    g.setColour(APP_COLOR_PRIMARY);
     g.fillEllipse(bounds.getCentreX() - thumbRadius,
                   clampedSliderPos - thumbRadius,
                   thumbRadius * 2.0f,
@@ -63,13 +63,13 @@ void PianoRollWorkspaceView::FloatingZoomSliderLookAndFeel::drawLinearSlider(
                                            juce::jmax(0.0f, bounds.getWidth()),
                                            trackHeight);
 
-  g.setColour(juce::Colour(0xFF494949));
+  g.setColour(APP_COLOR_BORDER_HIGHLIGHT);
   g.fillRoundedRectangle(track, trackHeight * 0.5f);
 
   const auto clampedSliderPos = juce::jlimit(track.getX() + thumbRadius,
                                              track.getRight() - thumbRadius,
                                              sliderPos);
-  g.setColour(juce::Colour(0xFF9B9B9B));
+  g.setColour(APP_COLOR_PRIMARY);
   g.fillEllipse(clampedSliderPos - thumbRadius,
                 bounds.getCentreY() - thumbRadius,
                 thumbRadius * 2.0f,
@@ -78,8 +78,23 @@ void PianoRollWorkspaceView::FloatingZoomSliderLookAndFeel::drawLinearSlider(
 
 void PianoRollWorkspaceView::FloatingControlBackground::paint(juce::Graphics &g)
 {
-  g.setColour(juce::Colour(0xFF0D0B0B));
+  g.setColour(APP_COLOR_SURFACE_RAISED.withAlpha(0.94f));
   g.fillRoundedRectangle(getLocalBounds().toFloat(), 5.0f);
+  g.setColour(APP_COLOR_BORDER_SUBTLE);
+  g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.5f), 5.0f, 1.0f);
+}
+
+void PianoRollWorkspaceView::refreshTheme()
+{
+  overviewCard.setBackgroundColour(APP_COLOR_SURFACE);
+  overviewCard.setBorderColour(APP_COLOR_BORDER);
+  pianoCard.setBorderColour(APP_COLOR_BORDER_SUBTLE.withAlpha(0.35f));
+  overviewPanel.invalidateThumbnailCache();
+  for (auto *background : {&zoomXBackground, &zoomYBackground,
+                           &waveformHeightBackground})
+    background->repaint();
+  overviewCard.repaint();
+  repaint();
 }
 
 PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
@@ -92,8 +107,10 @@ PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
 
   overviewCard.setPadding(0);
   overviewCard.setCornerRadius(0.0f);
-  overviewCard.setBackgroundColour(juce::Colour(0xFF191717u));
-  overviewCard.setBorderColour(juce::Colour(0xFF0D0B0Bu));
+  // 0.6.5 (D-531): theme-coloured overview card; refreshed when the palette
+  // changes so the thumbnail and its notes do not keep the old bitmap.
+  overviewCard.setBackgroundColour(APP_COLOR_SURFACE);
+  overviewCard.setBorderColour(APP_COLOR_BORDER);
   overviewCard.setContentComponent(&overviewPanel);
   overviewPanel.setDrawBackground(false);
 

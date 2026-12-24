@@ -9,7 +9,6 @@
 #include <limits>
 
 namespace {
-const juce::Colour thumbnailBackground(0xFF191717u);
 
 struct NoteGradientColours {
   juce::Colour centre;
@@ -17,9 +16,8 @@ struct NoteGradientColours {
 };
 
 NoteGradientColours getNoteGradientColours() {
-  // Same fixed amber as the editor blobs: the overview must not imply a
-  // tuning state from colour either.
-  return {juce::Colour(0xFF5E93D6u), juce::Colour(0xFF304861u)};
+  // 0.6.5 (D-531): the overview follows the same accent blobs as the canvas.
+  return {APP_COLOR_NOTE_BODY_CENTRE, APP_COLOR_NOTE_BODY_SIDE};
 }
 
 float noteRangeY(float midi, float minPitch, float maxPitch,
@@ -102,13 +100,13 @@ void OverviewPanel::paintStaticContent(juce::Graphics &g) {
   const float cornerRadius = 6.0f;
 
   if (drawBackground) {
-    g.setColour(thumbnailBackground);
+    g.setColour(APP_COLOR_SURFACE);
     g.fillRoundedRectangle(content, cornerRadius);
 
     g.setColour(APP_COLOR_BORDER_SUBTLE.withAlpha(0.6f));
     g.drawRoundedRectangle(content, cornerRadius, 1.0f);
   } else {
-    g.setColour(thumbnailBackground);
+    g.setColour(APP_COLOR_SURFACE);
     g.fillRoundedRectangle(content, cornerRadius);
   }
 
@@ -409,7 +407,7 @@ void OverviewPanel::paintStaticContent(juce::Graphics &g) {
 void OverviewPanel::paintViewport(juce::Graphics &g) {
   auto viewport = computeViewport();
   if (viewport.valid) {
-    const juce::Colour selectionBoxColour(0xFFEFEFEFu);
+    const juce::Colour selectionBoxColour = APP_COLOR_TEXT_PRIMARY;
 
     g.setColour(selectionBoxColour.withAlpha(0.16f));
     g.fillRoundedRectangle(viewport.rect, 4.0f);
@@ -451,7 +449,7 @@ void OverviewPanel::paintPlayhead(juce::Graphics &g) {
         static_cast<float>((state.cursorTime / timelineDuration) *
                            content.getWidth());
 
-    g.setColour(juce::Colour(0xFFC8C7C7u));
+    g.setColour(APP_COLOR_PLAYHEAD);
     g.fillRect(playheadX - 0.5f, content.getY(), 1.0f, content.getHeight());
   }
 }

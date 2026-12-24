@@ -38,7 +38,7 @@ public:
         juce::String error;
         // Compatibility single-source view (the first track with notes).
         GuideSource source;
-        // One guide per MIDI track that has notes, in file order.
+        // One guide per track+channel with notes, in file order.
         std::vector<GuideSource> sources;
         int droppedNotes = 0;
     };

@@ -4,8 +4,6 @@
 MidiGuidePanel::MidiGuidePanel()
 {
     importButton.setButtonText(TR("midi.import"));
-    importButton.setColour(juce::TextButton::buttonColourId,
-                           APP_COLOR_SURFACE_RAISED);
     importButton.onClick = [this]
     {
         if (onImportRequested)
@@ -14,8 +12,6 @@ MidiGuidePanel::MidiGuidePanel()
     addAndMakeVisible(importButton);
 
     applyButton.setButtonText(TR("midi.apply"));
-    applyButton.setColour(juce::TextButton::buttonColourId,
-                          APP_COLOR_SURFACE_RAISED);
     applyButton.onClick = [this]
     {
         if (onApplyRequested)
@@ -24,8 +20,6 @@ MidiGuidePanel::MidiGuidePanel()
     addAndMakeVisible(applyButton);
 
     removeButton.setButtonText(TR("midi.remove"));
-    removeButton.setColour(juce::TextButton::buttonColourId,
-                           APP_COLOR_SURFACE_RAISED);
     removeButton.onClick = [this]
     {
         if (onRemoveRequested)
@@ -34,8 +28,6 @@ MidiGuidePanel::MidiGuidePanel()
     addAndMakeVisible(removeButton);
 
     revealButton.setButtonText(TR("midi.reveal"));
-    revealButton.setColour(juce::TextButton::buttonColourId,
-                           APP_COLOR_SURFACE_RAISED);
     revealButton.onClick = [this]
     {
         const bool next = !guidesVisible;
@@ -47,6 +39,7 @@ MidiGuidePanel::MidiGuidePanel()
     addAndMakeVisible(revealButton);
 
     rowList.setEmptyText(TR("midi.empty"));
+    rowList.setDrawFrame(false);
     rowList.onRowSelected = [this](int displayIndex)
     {
         if (displayIndex < 0 || displayIndex >= static_cast<int>(displayOrder.size()))
@@ -92,13 +85,32 @@ MidiGuidePanel::MidiGuidePanel()
 
     status.setFont(AppFont::getFont(12.5f));
     status.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
-    status.setJustificationType(juce::Justification::topLeft);
+    status.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(status);
     companionStatus.setFont(AppFont::getFont(12.5f));
     companionStatus.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
     addChildComponent(companionStatus);
 
     refreshLocalisedText();
+    refreshTheme();
+}
+
+void MidiGuidePanel::refreshTheme()
+{
+    for (auto* button : {&importButton, &applyButton, &removeButton, &revealButton})
+    {
+        button->setColour(juce::TextButton::buttonColourId, APP_COLOR_BUTTON);
+        button->setColour(juce::TextButton::buttonOnColourId,
+                          APP_COLOR_BUTTON_ACTIVE);
+        button->setColour(juce::TextButton::textColourOffId,
+                          APP_COLOR_TEXT_PRIMARY);
+        button->setColour(juce::TextButton::textColourOnId,
+                          APP_COLOR_TEXT_PRIMARY);
+    }
+    status.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
+    companionStatus.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
+    rowList.refreshTheme();
+    repaint();
 }
 
 void MidiGuidePanel::refreshLocalisedText()
@@ -284,36 +296,40 @@ bool MidiGuidePanel::handleRowDoubleClickAt(juce::Point<int> position)
 
 void MidiGuidePanel::paint(juce::Graphics& g)
 {
-    g.fillAll(APP_COLOR_DRAWER);
+    // 0.6.5 (D-531): each of the three Layers sections draws the SAME card
+    // geometry (width and height) so the drawer reads as one aligned column.
+    const auto bounds = getLocalBounds().toFloat();
+    g.setColour(APP_COLOR_SURFACE);
+    g.fillRoundedRectangle(bounds, 8.0f);
+    g.setColour(APP_COLOR_BORDER_SUBTLE);
+    g.drawRoundedRectangle(bounds.reduced(0.5f), 8.0f, 1.0f);
 }
 
 int MidiGuidePanel::getPreferredHeight() const
 {
-    return kMarginY * 2 + kButtonRow * 2 + kRowGap + kSectionGap +
-           LayerRowList::getFixedHeight() + kListGap + kStatusHeight +
-           (companionStatus.isVisible() ? kButtonRow : 0);
+    return LayerRowList::sectionHeight;
 }
 
 void MidiGuidePanel::resized()
 {
     auto area = getLocalBounds().reduced(kMarginX, kMarginY);
     auto buttons = area.removeFromTop(kButtonRow);
-    importButton.setBounds(buttons.removeFromLeft(buttons.getWidth() / 2 - 3));
-    buttons.removeFromLeft(6);
-    removeButton.setBounds(buttons.removeFromLeft(buttons.getWidth()));
+    importButton.setBounds(buttons.removeFromLeft(buttons.getWidth() / 2 - 2));
+    buttons.removeFromLeft(4);
+    removeButton.setBounds(buttons);
 
     area.removeFromTop(kRowGap);
     auto secondRow = area.removeFromTop(kButtonRow);
-    applyButton.setBounds(secondRow.removeFromLeft(secondRow.getWidth() / 2 - 3));
-    secondRow.removeFromLeft(6);
+    applyButton.setBounds(secondRow.removeFromLeft(secondRow.getWidth() / 2 - 2));
+    secondRow.removeFromLeft(4);
     revealButton.setBounds(secondRow);
 
     area.removeFromTop(kSectionGap);
-    // Fixed box: five rows, whatever the guide count.
+    // Fixed five-row field, same width as the voices and harmony cards.
     listBounds = area.removeFromTop(LayerRowList::getFixedHeight());
     rowList.setBounds(listBounds);
     area.removeFromTop(kListGap);
     status.setBounds(area.removeFromTop(kStatusHeight));
     if (companionStatus.isVisible())
-        companionStatus.setBounds(area.removeFromTop(kButtonRow));
+        companionStatus.setBounds(area.removeFromTop(kStatusHeight));
 }

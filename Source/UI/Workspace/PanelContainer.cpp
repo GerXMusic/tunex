@@ -1,4 +1,5 @@
 #include "PanelContainer.h"
+#include "../../Utils/UI/Theme.h"
 
 PanelContainer::PanelContainer()
 {
@@ -7,12 +8,12 @@ PanelContainer::PanelContainer()
 
 void PanelContainer::paint(juce::Graphics& g)
 {
-    g.fillAll(juce::Colour(0xFF232323u));
+    g.fillAll(APP_COLOR_DRAWER);
 }
 
 void PanelContainer::paintOverChildren(juce::Graphics& g)
 {
-    g.setColour(juce::Colour(0xFF3C3C3Cu));
+    g.setColour(APP_COLOR_BORDER);
     g.drawRect(getLocalBounds(), 1);
 }
 

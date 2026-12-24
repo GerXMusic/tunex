@@ -1,8 +1,10 @@
 ﻿#include "Theme.h"
+#include "../../UI/PianoRoll/RegionNoteStyle.h"
+#include "../../UI/Components/DarkLookAndFeel.h"
 
-// Premium dark theme palette â€” refined depth with warm accent highlights
-// Background hierarchy: BACKGROUND < SURFACE < SURFACE_ALT < SURFACE_RAISED
-// Each layer is subtly brighter, creating natural elevation perception.
+// 0.6.5 (D-531): neutral graphite/light palette with runtime accent tokens.
+// Backgrounds stay neutral (no blue cast); accents live on controls, notes
+// and selection only.
 
 // â”€â”€ Core backgrounds â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Neutral graphite, closer to a Melodyne/SynthV editor than to the old
@@ -47,6 +49,17 @@ juce::Colour APP_COLOR_SECONDARY            = juce::Colour(0xFF59C3D8u);  // Tea
 juce::Colour APP_COLOR_WAVEFORM             = juce::Colour(0xFF232830u);  // Waveform background tint
 
 // â”€â”€ Knobs & shadows â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// 0.6.5: these are the live default tokens (kept as variables so existing
+// tests and callers keep the old name; applyUiTheme rewrites them).
+juce::Colour APP_COLOR_BUTTON = juce::Colour(0xFF333333u);
+juce::Colour APP_COLOR_BUTTON_ACTIVE = juce::Colour(0xFF454545u);
+juce::Colour APP_COLOR_TOOLBAR = juce::Colour(0xFF202020u);
+juce::Colour APP_COLOR_TOOLBAR_INSET = juce::Colour(0xFF161616u);
+juce::Colour APP_COLOR_NOTE_BODY_CENTRE = juce::Colour(0xFF5E93D6u);
+juce::Colour APP_COLOR_NOTE_BODY_SIDE = juce::Colour(0xFF304861u);
+juce::Colour APP_COLOR_NOTE_OUTLINE = juce::Colour(0xFF17314Eu);
+juce::Colour APP_COLOR_NOTE_HIGHLIGHT = juce::Colour(0xFFF7F7F7u);
+
 juce::Colour APP_COLOR_KNOB_SHADOW          = juce::Colour(0xFF08090Du);  // Deep knob drop-shadow
 
 // â”€â”€ Alerts â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -87,6 +100,9 @@ juce::Colour APP_COLOR_ACCENT_SELECT        = juce::Colour(0xFFFFD166u);
 juce::Colour APP_COLOR_TOOL_PILL            = juce::Colour(0xF01D2127u);
 juce::Colour APP_COLOR_TIMELINE_TEXT        = juce::Colour(0xFF9AA3AFu);
 
+// 0.6.5: the note gradient lives in RegionNoteStyle and applyUiTheme updates
+// it through setRegionNoteColours(); nothing fixed remains.
+
 namespace
 {
 int activeThemeMode = 0;
@@ -116,91 +132,97 @@ void applyUiTheme(int themeMode, int accentHue)
 
     if (light)
     {
-        APP_COLOR_BACKGROUND = juce::Colour(0xFFECEEF2u);
-        APP_COLOR_SURFACE = juce::Colour(0xFFF7F8FAu);
-        APP_COLOR_SURFACE_ALT = juce::Colour(0xFFE3E6EBu);
+        // Neutral light palette: no blue tint in backgrounds or rows.
+        APP_COLOR_BACKGROUND = juce::Colour(0xFFECECECu);
+        APP_COLOR_SURFACE = juce::Colour(0xFFF8F8F8u);
+        APP_COLOR_SURFACE_ALT = juce::Colour(0xFFE4E4E4u);
         APP_COLOR_SURFACE_RAISED = juce::Colour(0xFFFFFFFFu);
-        APP_COLOR_BORDER = juce::Colour(0xFFC9CED7u);
-        APP_COLOR_BORDER_SUBTLE = juce::Colour(0xFFD9DDE4u);
-        APP_COLOR_BORDER_HIGHLIGHT = juce::Colour(0xFFA8B1BFu);
-        APP_COLOR_GRID = juce::Colour(0xFFD5DAE2u);
-        APP_COLOR_GRID_BAR = juce::Colour(0xFFAEB7C4u);
-        APP_COLOR_TIMELINE = juce::Colour(0xFFE4E7EDu);
-        APP_COLOR_PIANO_WHITE = juce::Colour(0xFFF3F5F8u);
-        APP_COLOR_PIANO_BLACK = juce::Colour(0xFFBCC4D0u);
-        APP_COLOR_PIANO_TEXT = juce::Colour(0xFF1D222Au);
-        APP_COLOR_PIANO_TEXT_DIM = juce::Colour(0xFF667180u);
-        APP_COLOR_TEXT_PRIMARY = juce::Colour(0xFF1B1F26u);
-        APP_COLOR_TEXT_MUTED = juce::Colour(0xFF576170u);
-        APP_COLOR_PITCH_CURVE = juce::Colour(0xFF163B5Cu);
-        APP_COLOR_WAVEFORM = juce::Colour(0xFFDCE2EBu);
-        APP_COLOR_KNOB_SHADOW = juce::Colour(0xFFA8B1BFu);
+        APP_COLOR_BORDER = juce::Colour(0xFFC9C9C9u);
+        APP_COLOR_BORDER_SUBTLE = juce::Colour(0xFFD9D9D9u);
+        APP_COLOR_BORDER_HIGHLIGHT = juce::Colour(0xFFA5A5A5u);
+        APP_COLOR_GRID = juce::Colour(0xFFD3D3D3u);
+        APP_COLOR_GRID_BAR = juce::Colour(0xFFAEAEAEu);
+        APP_COLOR_TIMELINE = juce::Colour(0xFFE3E3E3u);
+        APP_COLOR_PIANO_WHITE = juce::Colour(0xFFF4F4F4u);
+        APP_COLOR_PIANO_BLACK = juce::Colour(0xFFB8B8B8u);
+        APP_COLOR_PIANO_TEXT = juce::Colour(0xFF1D1D1Du);
+        APP_COLOR_PIANO_TEXT_DIM = juce::Colour(0xFF666666u);
+        APP_COLOR_TEXT_PRIMARY = juce::Colour(0xFF1B1B1Bu);
+        APP_COLOR_TEXT_MUTED = juce::Colour(0xFF595959u);
+        APP_COLOR_PITCH_CURVE = juce::Colour(0xFF1E1E1Eu);
+        APP_COLOR_WAVEFORM = juce::Colour(0xFFDADADAu);
+        APP_COLOR_KNOB_SHADOW = juce::Colour(0xFFA0A0A0u);
         APP_COLOR_ALERT_WARNING = juce::Colour(0xFFB36B00u);
         APP_COLOR_ALERT_ERROR = juce::Colour(0xFFC62828u);
         APP_COLOR_OVERLAY_DIM = juce::Colour(0x66000000u);
         APP_COLOR_OVERLAY_SHADOW = juce::Colour(0x50000000u);
         APP_COLOR_SELECTION_OVERLAY = juce::Colour(0x18000000u);
-        APP_COLOR_RAIL = juce::Colour(0xFFDFE4EBu);
-        APP_COLOR_RAIL_ACTIVE = juce::Colour(0xFFD1D9E4u);
-        APP_COLOR_RAIL_ICON = juce::Colour(0xFF475466u);
-        APP_COLOR_DRAWER = juce::Colour(0xFFF1F3F7u);
-        APP_COLOR_DRAWER_HEADER = juce::Colour(0xFFE1E6EEu);
-        APP_COLOR_CANVAS_ROW_WHITE = juce::Colour(0xFFF2F4F7u);
-        APP_COLOR_CANVAS_ROW_BLACK = juce::Colour(0xFFE5E9EFu);
+        APP_COLOR_RAIL = juce::Colour(0xFFDFDFDFu);
+        APP_COLOR_RAIL_ACTIVE = juce::Colour(0xFFD0D0D0u);
+        APP_COLOR_RAIL_ICON = juce::Colour(0xFF444444u);
+        APP_COLOR_DRAWER = juce::Colour(0xFFF3F3F3u);
+        APP_COLOR_DRAWER_HEADER = juce::Colour(0xFFE4E4E4u);
+        APP_COLOR_CANVAS_ROW_WHITE = juce::Colour(0xFFFAFAFAu);
+        APP_COLOR_CANVAS_ROW_BLACK = juce::Colour(0xFFEFEFEFu);
         APP_COLOR_NOTE_WAVE = juce::Colour(0xFF1E4B75u);
         APP_COLOR_NOTE_IN_TUNE = juce::Colour(0xFF2E7A54u);
         APP_COLOR_NOTE_OUT_OF_TUNE = juce::Colour(0xFFB86A12u);
-        APP_COLOR_PLAYHEAD = juce::Colour(0xFF1B1F26u);
+        APP_COLOR_PLAYHEAD = juce::Colour(0xFF1A1A1Au);
         APP_COLOR_ACCENT_WARM = juce::Colour(0xFFC27620u);
         APP_COLOR_ACCENT_SELECT = juce::Colour(0xFFC68A00u);
         APP_COLOR_TOOL_PILL = juce::Colour(0xF0FFFFFFu);
-        APP_COLOR_TIMELINE_TEXT = juce::Colour(0xFF4C5868u);
-        APP_COLOR_SCROLLBAR_THUMB = juce::Colour(0xFF9EA8B6u);
-        APP_COLOR_SCROLLBAR_TRACK = juce::Colour(0xFFE1E5ECu);
+        APP_COLOR_TIMELINE_TEXT = juce::Colour(0xFF4C4C4Cu);
+        APP_COLOR_SCROLLBAR_THUMB = juce::Colour(0xFF8C8C8Cu);
+        APP_COLOR_SCROLLBAR_TRACK = juce::Colour(0xFFDEDEDEu);
+        APP_COLOR_TOOLBAR = juce::Colour(0xFFF1F1F1u);
+        APP_COLOR_TOOLBAR_INSET = juce::Colour(0xFFE4E4E4u);
     }
     else
     {
-        APP_COLOR_BACKGROUND = juce::Colour(0xFF1B1D21u);
-        APP_COLOR_SURFACE = juce::Colour(0xFF17191Du);
-        APP_COLOR_SURFACE_ALT = juce::Colour(0xFF101114u);
-        APP_COLOR_SURFACE_RAISED = juce::Colour(0xFF23262Cu);
-        APP_COLOR_BORDER = juce::Colour(0xFF2C3038u);
-        APP_COLOR_BORDER_SUBTLE = juce::Colour(0xFF22252Bu);
-        APP_COLOR_BORDER_HIGHLIGHT = juce::Colour(0xFF3E454Fu);
-        APP_COLOR_GRID = juce::Colour(0xFF2C3038u);
-        APP_COLOR_GRID_BAR = juce::Colour(0xFF3E454Fu);
-        APP_COLOR_TIMELINE = juce::Colour(0xFF1E2127u);
-        APP_COLOR_PIANO_WHITE = juce::Colour(0xFF30343Cu);
-        APP_COLOR_PIANO_BLACK = juce::Colour(0xFF1C1F25u);
-        APP_COLOR_PIANO_TEXT = juce::Colour(0xFFD5D9E0u);
-        APP_COLOR_PIANO_TEXT_DIM = juce::Colour(0xFF818994u);
-        APP_COLOR_TEXT_PRIMARY = juce::Colour(0xFFE8EBF0u);
-        APP_COLOR_TEXT_MUTED = juce::Colour(0xFFA6AEB8u);
-        APP_COLOR_PITCH_CURVE = juce::Colour(0xFFEAF6FFu);
-        APP_COLOR_WAVEFORM = juce::Colour(0xFF232830u);
-        APP_COLOR_KNOB_SHADOW = juce::Colour(0xFF08090Du);
+        // Neutral graphite: no blue cast, no old blue accents on fixed parts.
+        APP_COLOR_BACKGROUND = juce::Colour(0xFF1B1B1Bu);
+        APP_COLOR_SURFACE = juce::Colour(0xFF181818u);
+        APP_COLOR_SURFACE_ALT = juce::Colour(0xFF111111u);
+        APP_COLOR_SURFACE_RAISED = juce::Colour(0xFF252525u);
+        APP_COLOR_BORDER = juce::Colour(0xFF333333u);
+        APP_COLOR_BORDER_SUBTLE = juce::Colour(0xFF2A2A2Au);
+        APP_COLOR_BORDER_HIGHLIGHT = juce::Colour(0xFF484848u);
+        APP_COLOR_GRID = juce::Colour(0xFF343434u);
+        APP_COLOR_GRID_BAR = juce::Colour(0xFF4A4A4Au);
+        APP_COLOR_TIMELINE = juce::Colour(0xFF222222u);
+        APP_COLOR_PIANO_WHITE = juce::Colour(0xFF343434u);
+        APP_COLOR_PIANO_BLACK = juce::Colour(0xFF1F1F1Fu);
+        APP_COLOR_PIANO_TEXT = juce::Colour(0xFFDFDFDFu);
+        APP_COLOR_PIANO_TEXT_DIM = juce::Colour(0xFF8C8C8Cu);
+        APP_COLOR_TEXT_PRIMARY = juce::Colour(0xFFEBEBEBu);
+        APP_COLOR_TEXT_MUTED = juce::Colour(0xFFA8A8A8u);
+        APP_COLOR_PITCH_CURVE = juce::Colour(0xFFF2F2F2u);
+        APP_COLOR_WAVEFORM = juce::Colour(0xFF282828u);
+        APP_COLOR_KNOB_SHADOW = juce::Colour(0xFF080808u);
         APP_COLOR_ALERT_WARNING = juce::Colour(0xFFFFB626u);
         APP_COLOR_ALERT_ERROR = juce::Colour(0xFFFF4D5Au);
-        APP_COLOR_OVERLAY_DIM = juce::Colour(0xC0000008u);
-        APP_COLOR_OVERLAY_SHADOW = juce::Colour(0xA0000008u);
+        APP_COLOR_OVERLAY_DIM = juce::Colour(0xC0000000u);
+        APP_COLOR_OVERLAY_SHADOW = juce::Colour(0xA0000000u);
         APP_COLOR_SELECTION_OVERLAY = juce::Colour(0x18000000u);
-        APP_COLOR_RAIL = juce::Colour(0xFF141619u);
-        APP_COLOR_RAIL_ACTIVE = juce::Colour(0xFF23272Eu);
-        APP_COLOR_RAIL_ICON = juce::Colour(0xFFA2AAB6u);
-        APP_COLOR_DRAWER = juce::Colour(0xFF191C21u);
-        APP_COLOR_DRAWER_HEADER = juce::Colour(0xFF20242Au);
-        APP_COLOR_CANVAS_ROW_WHITE = juce::Colour(0xFF202329u);
-        APP_COLOR_CANVAS_ROW_BLACK = juce::Colour(0xFF1A1D22u);
-        APP_COLOR_NOTE_WAVE = juce::Colour(0xFFDCEFFF);
-        APP_COLOR_NOTE_IN_TUNE = juce::Colour(0xFF2E6E9Eu);
+        APP_COLOR_RAIL = juce::Colour(0xFF171717u);
+        APP_COLOR_RAIL_ACTIVE = juce::Colour(0xFF2A2A2Au);
+        APP_COLOR_RAIL_ICON = juce::Colour(0xFFAAAAAAu);
+        APP_COLOR_DRAWER = juce::Colour(0xFF1E1E1Eu);
+        APP_COLOR_DRAWER_HEADER = juce::Colour(0xFF262626u);
+        APP_COLOR_CANVAS_ROW_WHITE = juce::Colour(0xFF242424u);
+        APP_COLOR_CANVAS_ROW_BLACK = juce::Colour(0xFF1D1D1Du);
+        APP_COLOR_NOTE_WAVE = juce::Colour(0xFFF4F4F4u);
+        APP_COLOR_NOTE_IN_TUNE = juce::Colour(0xFF2E7A54u);
         APP_COLOR_NOTE_OUT_OF_TUNE = juce::Colour(0xFFC47A2Eu);
-        APP_COLOR_PLAYHEAD = juce::Colour(0xFFE8EFF7u);
-        APP_COLOR_ACCENT_WARM = juce::Colour(0xFFE0A34Cu);
+        APP_COLOR_PLAYHEAD = juce::Colour(0xFFF0F0F0u);
+        APP_COLOR_ACCENT_WARM = juce::Colour(0xFFE0A34Au);
         APP_COLOR_ACCENT_SELECT = juce::Colour(0xFFFFD166u);
-        APP_COLOR_TOOL_PILL = juce::Colour(0xF01D2127u);
-        APP_COLOR_TIMELINE_TEXT = juce::Colour(0xFF9AA3AFu);
-        APP_COLOR_SCROLLBAR_THUMB = juce::Colour(0xFF565656u);
-        APP_COLOR_SCROLLBAR_TRACK = juce::Colour(0xFF0D0B0Bu);
+        APP_COLOR_TOOL_PILL = juce::Colour(0xF0222222u);
+        APP_COLOR_TIMELINE_TEXT = juce::Colour(0xFFA0A0A0u);
+        APP_COLOR_SCROLLBAR_THUMB = juce::Colour(0xFF5E5E5Eu);
+        APP_COLOR_SCROLLBAR_TRACK = juce::Colour(0xFF101010u);
+        APP_COLOR_TOOLBAR = juce::Colour(0xFF202020u);
+        APP_COLOR_TOOLBAR_INSET = juce::Colour(0xFF161616u);
     }
 
     struct Accent
@@ -227,6 +249,51 @@ void applyUiTheme(int themeMode, int accentHue)
     APP_COLOR_SELECTION_HIGHLIGHT = withAlphaFrom(juce::Colour(accent.primary), 0x40000000u);
     APP_COLOR_SELECTION_HIGHLIGHT_STRONG =
         withAlphaFrom(juce::Colour(accent.primary), 0xC0000000u);
+
+    // 0.6.5 (D-531): derived UI controls. On white, buttons are neutral grey
+    // with a slight tint of the chosen accent; the same rule works in dark.
+    const auto neutralButton = light ? juce::Colour(0xFFD6D6D6u)
+                                     : juce::Colour(0xFF333333u);
+    const auto neutralActive = light ? juce::Colour(0xFFC5C5C5u)
+                                     : juce::Colour(0xFF454545u);
+    APP_COLOR_BUTTON =
+        neutralButton.interpolatedWith(APP_COLOR_PRIMARY, light ? 0.10f : 0.12f);
+    APP_COLOR_BUTTON_ACTIVE =
+        neutralActive.interpolatedWith(APP_COLOR_PRIMARY, light ? 0.24f : 0.26f);
+
+    // Note blobs follow the accent, with a gradient that keeps the waveform
+    // legible on both light and dark canvases.
+    APP_COLOR_NOTE_BODY_CENTRE =
+        APP_COLOR_PRIMARY.brighter(light ? 0.12f : 0.05f);
+    APP_COLOR_NOTE_BODY_SIDE =
+        APP_COLOR_PRIMARY.darker(light ? 0.30f : 0.48f);
+    APP_COLOR_NOTE_OUTLINE =
+        APP_COLOR_PRIMARY.darker(light ? 0.52f : 0.64f);
+    APP_COLOR_NOTE_HIGHLIGHT =
+        APP_COLOR_NOTE_BODY_CENTRE.getPerceivedBrightness() > 0.62f
+            ? juce::Colour(0xFF232323u)
+            : juce::Colour(0xFFF7F7F7u);
+    setRegionNoteColours(APP_COLOR_NOTE_BODY_CENTRE, APP_COLOR_NOTE_BODY_SIDE);
+
+    // 0.6.5: refresh the shared LookAndFeel so every already-open standard
+    // control follows the new mode and accent immediately.
+    DarkLookAndFeel::getInstance().refreshThemeColors();
+}
+
+void refreshCanvasScrollBar(juce::ScrollBar& scrollBar)
+{
+    scrollBar.setColour(juce::ScrollBar::thumbColourId, APP_COLOR_SCROLLBAR_THUMB);
+    scrollBar.setColour(juce::ScrollBar::trackColourId, APP_COLOR_SCROLLBAR_TRACK);
+    scrollBar.setColour(juce::ScrollBar::backgroundColourId, APP_COLOR_SCROLLBAR_TRACK);
+}
+
+void refreshCanvasScrollBars(juce::Component& root)
+{
+    if (auto* bar = dynamic_cast<juce::ScrollBar*>(&root))
+        refreshCanvasScrollBar(*bar);
+    for (int i = 0; i < root.getNumChildComponents(); ++i)
+        if (auto* child = root.getChildComponent(i))
+            refreshCanvasScrollBars(*child);
 }
 
 void styleCanvasScrollBar(juce::ScrollBar& scrollBar)

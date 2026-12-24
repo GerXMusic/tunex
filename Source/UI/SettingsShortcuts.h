@@ -39,6 +39,7 @@ public:
     bool keyPressed(const juce::KeyPress& key) override;
     bool isCapturing() const { return captureCommand != 0; }
     void refreshLabels();
+    void refreshTheme();
 
     // Test hooks.
     int getRowCount() const { return static_cast<int>(rows.size()); }
@@ -62,6 +63,7 @@ private:
     void restoreDefaults();
     void persist();
     void refreshStatusForSelection();
+    void styleTopButtons();
 
     SettingsManager* settingsManager = nullptr;
     juce::ApplicationCommandManager* commandManager = nullptr;

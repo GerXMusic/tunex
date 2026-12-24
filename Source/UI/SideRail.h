@@ -44,6 +44,7 @@ public:
 
     /** Tracks is ARA-only; when unavailable its icon takes no space. */
     void setPanelAvailable(const juce::String& id, bool available);
+    void refreshTheme();
     void setEditorMode(EditorUiMode mode);
     void refreshLocalisedText();
 
@@ -62,6 +63,9 @@ private:
         juce::String title;
         GuiIcon icon = GuiIcon::Notes;
         juce::Component* content = nullptr;
+        // 0.6.5: rail drawers scroll vertically when the editor is shorter than
+        // the content (Layers with three cards exceeds the default FX height).
+        std::unique_ptr<juce::Viewport> viewport;
         int width = defaultDrawerWidth;
         bool available = true;
         bool advancedOnly = false;

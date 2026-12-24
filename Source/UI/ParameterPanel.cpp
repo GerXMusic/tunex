@@ -443,6 +443,7 @@ ParameterPanel::ParameterPanel()
 
     // Every caption above is a translated string, applied in one place.
     refreshLocalisedText();
+    refreshTheme();
 }
 
 ParameterPanel::~ParameterPanel()
@@ -451,61 +452,44 @@ ParameterPanel::~ParameterPanel()
 
 void ParameterPanel::setupTextButton(juce::TextButton& button)
 {
-    button.setColour(juce::TextButton::buttonColourId, APP_COLOR_SURFACE_ALT);
-    button.setColour(juce::TextButton::buttonOnColourId, APP_COLOR_SURFACE_RAISED);
-    button.setColour(juce::TextButton::textColourOffId, APP_COLOR_TEXT_PRIMARY);
-    button.setColour(juce::TextButton::textColourOnId, APP_COLOR_TEXT_PRIMARY);
+    button.setColour(juce::TextButton::buttonColourId, APP_COLOR_BUTTON);
+    button.setColour(juce::TextButton::buttonOnColourId,
+                     APP_COLOR_BUTTON_ACTIVE);
+    button.setColour(juce::TextButton::textColourOffId,
+                     APP_COLOR_TEXT_PRIMARY);
+    button.setColour(juce::TextButton::textColourOnId,
+                     APP_COLOR_TEXT_PRIMARY);
 }
 
 void ParameterPanel::paint(juce::Graphics& g)
 {
     // Two separate cards for Pitch and Time sections
     const float radius = 8.0f;
-
-    if (!pitchCardBounds.isEmpty())
+    const auto drawCard = [&](juce::Rectangle<int> bounds)
     {
-        auto pitchRect = pitchCardBounds.toFloat();
-        g.setColour(juce::Colour(0xFF171717u));
-        g.fillRoundedRectangle(pitchRect, radius);
-        g.setColour(APP_COLOR_BORDER.withAlpha(0.4f));
-        g.drawRoundedRectangle(pitchRect.reduced(0.5f), radius, 0.75f);
-    }
+        if (bounds.isEmpty())
+            return;
+        g.setColour(APP_COLOR_SURFACE);
+        g.fillRoundedRectangle(bounds.toFloat(), radius);
+        g.setColour(APP_COLOR_BORDER_SUBTLE);
+        g.drawRoundedRectangle(bounds.toFloat().reduced(0.5f), radius, 0.75f);
+    };
+    drawCard(pitchCardBounds);
+    drawCard(timeCardBounds);
+    drawCard(synthesisCardBounds);
+    drawCard(languageCardBounds);
+    drawCard(brightnessCardBounds);
+}
 
-    if (!timeCardBounds.isEmpty())
-    {
-        auto timeRect = timeCardBounds.toFloat();
-        g.setColour(juce::Colour(0xFF171717u));
-        g.fillRoundedRectangle(timeRect, radius);
-        g.setColour(APP_COLOR_BORDER.withAlpha(0.4f));
-        g.drawRoundedRectangle(timeRect.reduced(0.5f), radius, 0.75f);
-    }
-
-    if (!synthesisCardBounds.isEmpty())
-    {
-        auto synthesisRect = synthesisCardBounds.toFloat();
-        g.setColour(juce::Colour(0xFF171717u));
-        g.fillRoundedRectangle(synthesisRect, radius);
-        g.setColour(APP_COLOR_BORDER.withAlpha(0.4f));
-        g.drawRoundedRectangle(synthesisRect.reduced(0.5f), radius, 0.75f);
-    }
-
-    if (!languageCardBounds.isEmpty())
-    {
-        auto languageRect = languageCardBounds.toFloat();
-        g.setColour(juce::Colour(0xFF171717u));
-        g.fillRoundedRectangle(languageRect, radius);
-        g.setColour(APP_COLOR_BORDER.withAlpha(0.4f));
-        g.drawRoundedRectangle(languageRect.reduced(0.5f), radius, 0.75f);
-    }
-
-    if (!brightnessCardBounds.isEmpty())
-    {
-        auto brightnessRect = brightnessCardBounds.toFloat();
-        g.setColour(juce::Colour(0xFF171717u));
-        g.fillRoundedRectangle(brightnessRect, radius);
-        g.setColour(APP_COLOR_BORDER.withAlpha(0.4f));
-        g.drawRoundedRectangle(brightnessRect.reduced(0.5f), radius, 0.75f);
-    }
+void ParameterPanel::refreshTheme()
+{
+    for (auto *label : {&pitchSectionLabel, &timeSectionLabel, &synthesisSectionLabel,
+                        &brightnessSectionLabel, &languageSectionLabel})
+        label->setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
+    renderDeviceLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
+    renderStatusLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
+    waveformHeightLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
+    repaint();
 }
 
 void ParameterPanel::resized()

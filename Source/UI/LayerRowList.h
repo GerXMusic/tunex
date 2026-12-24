@@ -37,6 +37,7 @@ public:
     static constexpr int rowHeight = 30;
     static constexpr int listInset = 4;
     static constexpr int maxVisibleRows = 5;
+    static constexpr int sectionHeight = 250;
     static constexpr int eyeAreaWidth = 26;
     static constexpr int pinAreaWidth = 24;
     static constexpr int swatchAreaWidth = 14;
@@ -91,6 +92,9 @@ public:
     void scrollBy(int pixels);
     bool isScrollBarVisible() const { return verticalScrollBar.isVisible(); }
     juce::ScrollBar& getVerticalScrollBar() { return verticalScrollBar; }
+    /** When false the parent draws the shared card frame (guides card). */
+    void setDrawFrame(bool shouldDraw) { drawFrame = shouldDraw; repaint(); }
+    void refreshTheme();
 
     /** Fired after the list changed its own state. Indices are row indices. */
     std::function<void(int)> onRowSelected;
@@ -106,6 +110,7 @@ private:
     void beginRename(int index);
     void commitRename();
     void cancelRename();
+    void applyThemeColours();
 
     void scrollBarMoved(juce::ScrollBar* scrollBar, double newRangeStart) override;
     void textEditorReturnKeyPressed(juce::TextEditor& editor) override;
@@ -120,6 +125,7 @@ private:
     juce::TextEditor renameEditor;
     int renamingRow = -1;
     bool finishingRename = false;
+    bool drawFrame = true;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LayerRowList)
 };

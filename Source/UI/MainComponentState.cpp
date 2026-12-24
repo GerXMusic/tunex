@@ -45,6 +45,7 @@
 #include "../Utils/Core/Constants.h"
 #include "../Domain/ScaleUtils.h"
 #include "../Utils/UI/Theme.h"
+#include "Components/DarkLookAndFeel.h"
 #include "../Utils/Core/Localization.h"
 #include "../Utils/Core/OnnxRuntime.h"
 #include "../Utils/Core/OnnxRuntimeLoader.h"
@@ -341,5 +342,12 @@ void MainComponent::constructInitialUiState() {
       settingsManager->getWaveformHeightPercent());
   pianoRollView.setWaveformVisualGain(
       static_cast<float>(settingsManager->getWaveformHeightPercent() / 100.0));
+
+  // 0.6.5 (D-531): every standard JUCE control in the editor inherits the
+  // shared theme LookAndFeel; changing the theme then restyles them in place.
+  // Apply the persisted theme now: constructing the child widgets happened
+  // before applyUiTheme() above, so some had snapshotted dark colours.
+  setLookAndFeel(&DarkLookAndFeel::getInstance());
+  refreshEditorTheme();
 }
 

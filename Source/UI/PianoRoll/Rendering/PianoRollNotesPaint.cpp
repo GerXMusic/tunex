@@ -170,7 +170,7 @@ void PianoRollComponent::drawSourceCurveForProject(juce::Graphics &g,
       path.lineTo(x, y);
     }
   }
-  g.setColour(juce::Colour(0xFF9A9A9A));
+  g.setColour(APP_COLOR_TEXT_MUTED);
   g.strokePath(path, juce::PathStrokeType(1.5f));
 }
 

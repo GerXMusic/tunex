@@ -34,6 +34,7 @@ public:
     void paint(juce::Graphics& g) override;
     void resized() override;
     int getPreferredHeight() const override;
+    void refreshTheme();
 
     /** The guides section is owned by MainComponent and only laid out here. */
     void setGuidesSection(MidiGuidePanel* section);

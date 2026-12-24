@@ -31,7 +31,11 @@ public:
 
   void paint(juce::Graphics &g) override;
   void resized() override;
+  void mouseDown(const juce::MouseEvent &e) override;
+  void mouseMove(const juce::MouseEvent &e) override;
   bool keyPressed(const juce::KeyPress &key) override;
+  /** Re-reads the theme palette on all open settings controls. */
+  void applyTheme();
 
   void comboBoxChanged(juce::ComboBox *comboBox) override;
   void changeListenerCallback(juce::ChangeBroadcaster *source) override;
@@ -44,6 +48,11 @@ public:
   bool hasLanguageControl() const { return languageComboBox.isVisible(); }
   juce::String getSelectedLanguageCode() const { return selectedLanguageCode; }
   void applyLanguageSelection(const juce::String &languageCode);
+  juce::Rectangle<int> getThemeSwatchBounds(int index) const
+  {
+    return index >= 0 && index < 8 ? themeSwatchBounds[static_cast<size_t>(index)]
+                                   : juce::Rectangle<int>{};
+  }
 
   // 0.6.4 values.
   bool getNotationSolfege() const { return notationSolfege; }
@@ -187,6 +196,9 @@ private:
   void setActiveTab(SettingsTab tab);
   void updateTabButtonStyles();
   void updateTabVisibility();
+  void updateThemeButtonStyles();
+  void layoutThemeTab(juce::Rectangle<int> content);
+  void setThemeSelection(int mode, int hue);
   bool shouldShowGpuDeviceList() const;
   void rebuildLanguageCombo();
   void setupLanguageRow();
@@ -232,11 +244,15 @@ private:
   StyledComboBox defaultGridComboBox;
   juce::Label infoLabel;
 
-  // Themes
+  // Themes: two mode buttons and eight clickable swatches. The combo boxes
+  // stay as hidden model controls for the existing automation/test API.
   juce::Label themeModeLabel;
+  juce::TextButton themeDarkButton{"Oscuro"};
+  juce::TextButton themeLightButton{"Claro"};
   StyledComboBox themeModeComboBox;
   juce::Label accentHueLabel;
   StyledComboBox accentHueComboBox;
+  std::array<juce::Rectangle<int>, 8> themeSwatchBounds{};
 
   // Shortcuts
   std::unique_ptr<SettingsShortcuts> shortcutsComponent;

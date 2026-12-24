@@ -130,21 +130,28 @@ public:
 /**
  * Pre-styled combo box with rounded, modern appearance.
  */
-class SidePanelComboLookAndFeel : public DarkLookAndFeel
+class SidePanelComboLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
     SidePanelComboLookAndFeel()
     {
+        refreshThemeColors();
+    }
+
+    void refreshThemeColors()
+    {
         setColour(juce::PopupMenu::backgroundColourId, juce::Colours::transparentBlack);
         setColour(juce::PopupMenu::textColourId, APP_COLOR_TEXT_PRIMARY);
-        setColour(juce::PopupMenu::highlightedBackgroundColourId, juce::Colour(0xFF171717u));
-        setColour(juce::PopupMenu::highlightedTextColourId, APP_COLOR_TEXT_PRIMARY);
+        setColour(juce::PopupMenu::highlightedBackgroundColourId,
+                  APP_COLOR_BUTTON_ACTIVE);
+        setColour(juce::PopupMenu::highlightedTextColourId,
+                  APP_COLOR_TEXT_PRIMARY);
 
-        setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xFF30302Eu));
-        setColour(juce::ComboBox::textColourId, juce::Colour(0xFFE6E6E6u));
-        setColour(juce::ComboBox::outlineColourId, juce::Colours::transparentBlack);
-        setColour(juce::ComboBox::arrowColourId, juce::Colour(0xFFE6E6E6u));
-        setColour(juce::ComboBox::focusedOutlineColourId, juce::Colour(0xFF3E3E3Eu));
+        setColour(juce::ComboBox::backgroundColourId, APP_COLOR_SURFACE_RAISED);
+        setColour(juce::ComboBox::textColourId, APP_COLOR_TEXT_PRIMARY);
+        setColour(juce::ComboBox::outlineColourId, APP_COLOR_BORDER);
+        setColour(juce::ComboBox::arrowColourId, APP_COLOR_TEXT_MUTED);
+        setColour(juce::ComboBox::focusedOutlineColourId, APP_COLOR_PRIMARY);
     }
 
     juce::Font getComboBoxFont(juce::ComboBox&) override
@@ -199,9 +206,9 @@ public:
         juce::Path shape;
         shape.addRoundedRectangle(area, 9.0f);
 
-        g.setColour(juce::Colour(0xFF30302Eu));
+        g.setColour(APP_COLOR_SURFACE_RAISED);
         g.fillPath(shape);
-        g.setColour(juce::Colour(0xFF3E3E3Eu));
+        g.setColour(APP_COLOR_BORDER);
         g.strokePath(shape, juce::PathStrokeType(1.0f));
     }
 
@@ -216,7 +223,7 @@ public:
 
         if (isSeparator)
         {
-            g.setColour(juce::Colour(0xFF3E3E3Eu));
+            g.setColour(APP_COLOR_BORDER_SUBTLE);
             g.fillRect(area.reduced(10, 0).withHeight(1).withY(area.getCentreY()));
             return;
         }
@@ -224,13 +231,13 @@ public:
         const auto itemArea = area.toFloat();
         if (isHighlighted && isActive)
         {
-            g.setColour(juce::Colour(0xFF171717u));
+            g.setColour(APP_COLOR_BUTTON_ACTIVE);
             g.fillRoundedRectangle(itemArea.reduced(2.0f, 1.0f), 5.0f);
         }
 
         if (isTicked)
         {
-            g.setColour(juce::Colour(0xFFEFEFEFu));
+            g.setColour(APP_COLOR_PRIMARY);
             g.fillEllipse(8.0f, itemArea.getCentreY() - 3.5f, 7.0f, 7.0f);
         }
 
@@ -268,12 +275,13 @@ public:
 
     void applyStyle()
     {
-        setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xFF30302Eu));
-        setColour(juce::ComboBox::textColourId, juce::Colour(0xFFE6E6E6u));
-        setColour(juce::ComboBox::outlineColourId, juce::Colours::transparentBlack);
-        setColour(juce::ComboBox::arrowColourId, juce::Colour(0xFFE6E6E6u));
-        setColour(juce::ComboBox::focusedOutlineColourId, juce::Colour(0xFF3E3E3Eu));
+        setColour(juce::ComboBox::backgroundColourId, APP_COLOR_SURFACE_RAISED);
+        setColour(juce::ComboBox::textColourId, APP_COLOR_TEXT_PRIMARY);
+        setColour(juce::ComboBox::outlineColourId, APP_COLOR_BORDER);
+        setColour(juce::ComboBox::arrowColourId, APP_COLOR_TEXT_MUTED);
+        setColour(juce::ComboBox::focusedOutlineColourId, APP_COLOR_PRIMARY);
         setLookAndFeel(&SidePanelComboLookAndFeel::getInstance());
+        SidePanelComboLookAndFeel::getInstance().refreshThemeColors();
     }
 
     ~StyledComboBox() override
@@ -373,15 +381,16 @@ public:
 
     void paintButton(juce::Graphics& g, bool highlighted, bool down) override
     {
-        auto colour = juce::Colour(0xFF30302Eu);
-        if (down)
-            colour = colour.brighter(0.10f);
-        else if (highlighted)
-            colour = colour.brighter(0.05f);
+        const auto colour = APP_COLOR_BUTTON;
+        const auto adjusted = down ? colour.interpolatedWith(APP_COLOR_BUTTON_ACTIVE, 0.7f)
+                              : highlighted ? colour.interpolatedWith(APP_COLOR_BUTTON_ACTIVE, 0.4f)
+                                            : colour;
 
-        g.setColour(colour);
+        g.setColour(adjusted);
         g.fillRoundedRectangle(getLocalBounds().toFloat(), 5.0f);
-        g.setColour(juce::Colour(0xFFE6E6E6u)
+        g.setColour(APP_COLOR_BORDER);
+        g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.5f), 5.0f, 1.0f);
+        g.setColour(APP_COLOR_TEXT_PRIMARY
                         .withMultipliedAlpha(isEnabled() ? 1.0f : 0.5f));
         g.setFont(AppFont::getFont(13.0f));
         g.drawFittedText(getButtonText(), getLocalBounds().reduced(3, 0),
@@ -413,15 +422,17 @@ public:
 
     void paintButton(juce::Graphics& g, bool highlighted, bool down) override
     {
-        auto colour = juce::Colour(0xFF30302Eu);
+        auto colour = APP_COLOR_BUTTON;
         if (down)
-            colour = colour.brighter(0.10f);
+            colour = APP_COLOR_BUTTON_ACTIVE;
         else if (highlighted)
-            colour = colour.brighter(0.05f);
+            colour = colour.interpolatedWith(APP_COLOR_BUTTON_ACTIVE, 0.45f);
 
         const auto bounds = getLocalBounds().toFloat();
         g.setColour(colour);
         g.fillRoundedRectangle(bounds, 5.0f);
+        g.setColour(APP_COLOR_BORDER);
+        g.drawRoundedRectangle(bounds.reduced(0.5f), 5.0f, 1.0f);
 
         const float alpha = isEnabled() ? 1.0f : 0.5f;
 
@@ -433,10 +444,10 @@ public:
         chevron.startNewSubPath(chevronX, chevronY);
         chevron.lineTo(chevronX + chevronWidth * 0.5f, chevronY + chevronHeight);
         chevron.lineTo(chevronX + chevronWidth, chevronY);
-        g.setColour(juce::Colour(0xFF9B9B9Bu).withMultipliedAlpha(alpha));
+        g.setColour(APP_COLOR_TEXT_MUTED.withMultipliedAlpha(alpha));
         g.strokePath(chevron, juce::PathStrokeType(1.2f));
 
-        g.setColour(juce::Colour(0xFFE6E6E6u).withMultipliedAlpha(alpha));
+        g.setColour(APP_COLOR_TEXT_PRIMARY.withMultipliedAlpha(alpha));
         g.setFont(AppFont::getFont(13.0f));
         g.drawFittedText(getButtonText(),
                          getLocalBounds().withTrimmedLeft(9).withTrimmedRight(

@@ -4,6 +4,7 @@
 
 #include "HarmonyPanel.h"
 #include "MidiGuidePanel.h"
+#include "LayerRowList.h"
 #include "../Utils/UI/Theme.h"
 #include "Components/AppFont.h"
 #include "Workspace/DraggablePanel.h"
@@ -47,17 +48,20 @@ constexpr std::array<RowSpec, kNumRows> kRowSpecs{{
 
 void styleButton(juce::TextButton& button)
 {
-    button.setColour(juce::TextButton::buttonColourId, APP_COLOR_SURFACE_ALT);
-    button.setColour(juce::TextButton::buttonOnColourId, APP_COLOR_SURFACE_RAISED);
-    button.setColour(juce::TextButton::textColourOffId, APP_COLOR_TEXT_PRIMARY);
-    button.setColour(juce::TextButton::textColourOnId, APP_COLOR_TEXT_PRIMARY);
+    button.setColour(juce::TextButton::buttonColourId, APP_COLOR_BUTTON);
+    button.setColour(juce::TextButton::buttonOnColourId,
+                     APP_COLOR_BUTTON_ACTIVE);
+    button.setColour(juce::TextButton::textColourOffId,
+                     APP_COLOR_TEXT_PRIMARY);
+    button.setColour(juce::TextButton::textColourOnId,
+                     APP_COLOR_TEXT_PRIMARY);
 }
 } // namespace
 
 HarmonyPanel::HarmonyPanel()
 {
-    sectionLabel.setFont(AppFont::getBoldFont(17.5f));
-    sectionLabel.setColour(juce::Label::textColourId, juce::Colour(0xFF9B9B9Bu));
+    sectionLabel.setFont(AppFont::getBoldFont(14.0f));
+    sectionLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
     addAndMakeVisible(sectionLabel);
 
     hintLabel.setFont(AppFont::getFont(13.5f));
@@ -74,7 +78,7 @@ HarmonyPanel::HarmonyPanel()
         row.interval = kRowSpecs[i].interval;
         row.labelKey = kRowSpecs[i].labelKey;
 
-        row.label.setFont(AppFont::getFont(15.0f));
+    row.label.setFont(AppFont::getFont(15.0f));
         row.label.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
         addAndMakeVisible(row.label);
 
@@ -96,6 +100,20 @@ HarmonyPanel::HarmonyPanel()
 HarmonyPanel::~HarmonyPanel()
 {
     stopTimer();
+}
+
+void HarmonyPanel::refreshTheme()
+{
+    sectionLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
+    hintLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
+    statusLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
+    for (auto& row : rows)
+    {
+        row.label.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
+        styleButton(row.upButton);
+        styleButton(row.downButton);
+    }
+    repaint();
 }
 
 void HarmonyPanel::setEmbedded(bool value)
@@ -232,6 +250,20 @@ void HarmonyPanel::setGuidesSection(MidiGuidePanel* section)
 
 void HarmonyPanel::paint(juce::Graphics& g)
 {
+    constexpr float radius = 8.0f;
+    if (embedded)
+    {
+        // 0.6.5 (D-531): the harmony macros are the third card of Layers; its
+        // frame is identical to the guides and voices cards and follows theme.
+        cardBounds = getLocalBounds();
+        const auto rect = cardBounds.toFloat();
+        g.setColour(APP_COLOR_SURFACE);
+        g.fillRoundedRectangle(rect, radius);
+        g.setColour(APP_COLOR_BORDER_SUBTLE);
+        g.drawRoundedRectangle(rect.reduced(0.5f), radius, 1.0f);
+        return;
+    }
+
     // 0.3.0 (V1): the guides caption, above their block. The card below keeps
     // its own frame so the two blocks read as separate sections.
     if (guides != nullptr)
@@ -245,17 +277,50 @@ void HarmonyPanel::paint(juce::Graphics& g)
     if (cardBounds.isEmpty())
         return;
 
-    constexpr float radius = 8.0f;
     auto rect = cardBounds.toFloat();
-    g.setColour(juce::Colour(0xFF171717u));
+    g.setColour(APP_COLOR_SURFACE);
     g.fillRoundedRectangle(rect, radius);
-    g.setColour(APP_COLOR_BORDER.withAlpha(0.4f));
+    g.setColour(APP_COLOR_BORDER_SUBTLE);
     g.drawRoundedRectangle(rect.reduced(0.5f), radius, 0.75f);
 }
 
 void HarmonyPanel::resized()
 {
     auto area = getLocalBounds();
+
+    if (embedded)
+    {
+        guidesCaptionBounds = {};
+        guidesBounds = {};
+        cardBounds = getLocalBounds();
+        auto bounds = cardBounds.reduced(10, 10);
+        constexpr int rowHeight = 29;
+        constexpr int rowGap = 5;
+        const int rowsHeight = kNumRows * rowHeight + (kNumRows - 1) * rowGap;
+        const int hintHeight = 18;
+        const int statusHeight = 18;
+        const int extra = juce::jmax(0, bounds.getHeight() - rowsHeight -
+                                            hintHeight - statusHeight);
+        bounds.removeFromTop(juce::jmin(10, extra / 3));
+        for (size_t i = 0; i < rows.size(); ++i)
+        {
+            if (i > 0)
+                bounds.removeFromTop(rowGap);
+            auto rowArea = bounds.removeFromTop(rowHeight);
+            auto& row = rows[i];
+            row.label.setBounds(rowArea.removeFromLeft(kLabelColumnWidth));
+            const int buttonWidth = (rowArea.getWidth() - rowGap) / 2;
+            row.upButton.setBounds(rowArea.removeFromLeft(buttonWidth));
+            rowArea.removeFromLeft(rowGap);
+            row.downButton.setBounds(rowArea);
+        }
+        bounds.removeFromTop(juce::jmin(8, juce::jmax(0, bounds.getHeight() -
+                                                          hintHeight -
+                                                          statusHeight)));
+        hintLabel.setBounds(bounds.removeFromTop(hintHeight));
+        statusLabel.setBounds(bounds.removeFromTop(statusHeight));
+        return;
+    }
 
     // 0.3.0 (V1): the whole guides block goes on top. It asks for the height
     // of its rows; when the drawer is shorter, the block keeps whatever the
@@ -315,13 +380,8 @@ void HarmonyPanel::resized()
 int HarmonyPanel::getPreferredHeight() const
 {
     if (embedded)
-    {
-        const int embeddedHeight =
-            kCardPadY * 2 + kInnerPadY * 2 + kNumRows * kButtonRowHeight +
-            (kNumRows - 1) * kRowGap + kRowGap + kHintRowHeight +
-            kStatusRowHeight;
-        return embeddedHeight;
-    }
+        return LayerRowList::sectionHeight;
+
     // Standalone compatibility: guides block plus the interval card below it.
     const int guidesHeight =
         guides != nullptr ? guides->getPreferredHeight() : 0;

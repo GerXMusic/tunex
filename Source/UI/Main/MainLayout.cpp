@@ -33,7 +33,7 @@ void MainLayout::paintOverChildren(juce::Graphics &g)
   const int viewLeft = owner.workspace.getX() + owner.workspace.getMainViewX();
   const int viewRight =
       owner.workspace.getX() + owner.workspace.getMainViewRight();
-  g.setColour(juce::Colour(0xFF3C3C3Cu));
+  g.setColour(APP_COLOR_BORDER);
   g.fillRect(viewLeft, y, juce::jmax(0, viewRight - scrollBarWidth - viewLeft), 1);
 }
 

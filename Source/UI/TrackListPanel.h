@@ -31,6 +31,7 @@ public:
 
     void setUseDawTrackColour(bool use);
     bool getUseDawTrackColour() const { return useDawTrackColour; }
+    void refreshTheme();
 
     int getPreferredHeight() const override { return LayerRowList::getFixedHeight(); }
     void resized() override;

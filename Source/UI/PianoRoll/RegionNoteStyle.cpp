@@ -5,6 +5,18 @@
 #include <algorithm>
 #include <cmath>
 
+namespace regionNoteColours
+{
+juce::Colour bodyCentre(0xFF5E93D6u);
+juce::Colour bodySide(0xFF304861u);
+} // namespace regionNoteColours
+
+void setRegionNoteColours(juce::Colour centre, juce::Colour side)
+{
+  regionNoteColours::bodyCentre = centre;
+  regionNoteColours::bodySide = side;
+}
+
 RegionNoteStyle trackRegionNoteStyle(bool showDeltaPitch, bool showBasePitch)
 {
   // No "active" parameter: this is the whole point of N12 (D-354). Every item

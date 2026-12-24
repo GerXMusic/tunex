@@ -24,6 +24,7 @@ public:
     void paint(juce::Graphics& g) override;
     void resized() override;
     void refreshLocalisedText();
+    void refreshTheme();
 
     void setEditorMode(EditorUiMode mode);
     void setSynthesisEngine(SynthesisEngineType engine);

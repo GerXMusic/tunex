@@ -21,6 +21,7 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+    void refreshTheme();
 
     void setMainContent(juce::Component* content);
     // Melodyne/SynthV rail: plugins and drawers on the far left.

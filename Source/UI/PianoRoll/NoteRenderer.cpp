@@ -398,7 +398,7 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
       const auto [leftLimit, rightLimit] = getSplitHoverLimits(note);
       shadowBounds.setX(std::max(shadowBounds.getX(), leftLimit));
       shadowBounds.setRight(std::min(shadowBounds.getRight(), rightLimit));
-      g.setColour(juce::Colours::white.withAlpha(0.08f));
+      g.setColour(APP_COLOR_NOTE_HIGHLIGHT.withAlpha(0.10f));
       g.fillRoundedRectangle(shadowBounds.toFloat(), 3.0f);
       return;
     }
@@ -580,7 +580,7 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
 
           if (selected)
           {
-            g.setColour(juce::Colours::white.withAlpha(0.10f));
+            g.setColour(APP_COLOR_NOTE_HIGHLIGHT.withAlpha(0.10f));
             g.fillPath(wavePath);
           }
 
@@ -598,7 +598,7 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
                                          clipRight - left,
                                          segmentBounds.getHeight())
                       .getSmallestIntegerContainer());
-              g.setColour(juce::Colours::white.withAlpha(0.20f));
+              g.setColour(APP_COLOR_NOTE_HIGHLIGHT.withAlpha(0.20f));
               g.fillPath(wavePath);
             }
           }
@@ -610,8 +610,8 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
           if (!sibilantLines.empty())
           {
             g.setColour(greyscale ? juce::Colour(0xFFCCCCCCu)
-                                  : (selected ? juce::Colours::white.withAlpha(0.92f)
-                                              : juce::Colour(0xFF9CC7F0u).withAlpha(0.92f)));
+                                  : (selected ? APP_COLOR_NOTE_HIGHLIGHT.withAlpha(0.92f)
+                                              : APP_COLOR_NOTE_HIGHLIGHT.withAlpha(0.75f)));
             for (const auto &line : sibilantLines)
             {
               const float halfHeight = line.amplitude * waveHeight * 0.5f;
@@ -628,8 +628,8 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
           // never a frame around the note.
           g.setColour(greyscale
                           ? juce::Colour(0xFF6E6E6Eu)
-                          : (selected ? juce::Colours::white.withAlpha(0.96f)
-                                      : juce::Colour(0xFF1E4C7Au).withAlpha(0.95f)));
+                          : (selected ? APP_COLOR_NOTE_HIGHLIGHT.withAlpha(0.96f)
+                                      : APP_COLOR_NOTE_OUTLINE.withAlpha(0.95f)));
           g.strokePath(wavePath, juce::PathStrokeType(selected ? 1.5f : 1.0f,
                                                       juce::PathStrokeType::curved,
                                                       juce::PathStrokeType::rounded));
@@ -644,8 +644,8 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
           setNoteGradientFill(g, bar, bar.getCentreY(), noteColours);
           g.fillRoundedRectangle(bar, 3.0f);
           noFill.reset();
-          g.setColour(selected ? juce::Colours::white.withAlpha(0.96f)
-                               : juce::Colour(0xFF1E4C7Au).withAlpha(0.95f));
+          g.setColour(selected ? APP_COLOR_NOTE_HIGHLIGHT.withAlpha(0.96f)
+                               : APP_COLOR_NOTE_OUTLINE.withAlpha(0.95f));
           g.drawRoundedRectangle(bar, 3.0f, selected ? 1.5f : 1.0f);
         }
       }
@@ -664,7 +664,7 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
         if (numPoints < 2)
         {
           if (isPreviewPlaybackNote)
-            g.setColour(juce::Colours::white.withAlpha(0.20f));
+            g.setColour(APP_COLOR_NOTE_HIGHLIGHT.withAlpha(0.20f));
           else
             setNoteGradientFill(g, noteVisualBounds,
                                 noteVisualBounds.getCentreY(), noteColours);
@@ -779,7 +779,7 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
 
           if (isPreviewPlaybackNote)
           {
-            g.setColour(juce::Colours::white.withAlpha(0.20f));
+            g.setColour(APP_COLOR_NOTE_HIGHLIGHT.withAlpha(0.20f));
             g.fillPath(waveformPath);
 
             const float previewProgressX =
@@ -808,7 +808,7 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
       else
       {
         if (isPreviewPlaybackNote)
-          g.setColour(juce::Colours::white.withAlpha(0.20f));
+          g.setColour(APP_COLOR_NOTE_HIGHLIGHT.withAlpha(0.20f));
         else
           setNoteGradientFill(g, noteVisualBounds, noteVisualBounds.getCentreY(),
                               noteColours);
@@ -853,7 +853,7 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
 
         if (selectionDecoration && note.isSelected())
         {
-          g.setColour(juce::Colours::white.withAlpha(0.88f));
+          g.setColour(APP_COLOR_NOTE_HIGHLIGHT.withAlpha(0.88f));
           g.strokePath(bodyShape,
                        juce::PathStrokeType(blockActive ? 4.8f : 4.2f,
                                             juce::PathStrokeType::curved,
@@ -902,7 +902,7 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
           !(segmentStyle && !greyscale))
       {
         const auto outlineBounds = noteVisualBounds.expanded(1.0f);
-        g.setColour(juce::Colours::white.withAlpha(0.72f));
+        g.setColour(APP_COLOR_NOTE_HIGHLIGHT.withAlpha(0.72f));
         g.drawRoundedRectangle(outlineBounds, 2.0f, 1.5f);
       }
     }
@@ -925,9 +925,11 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
       auto label = juce::Rectangle<float>(labelWidth, labelHeight)
                        .withCentre({x + renderedWidth * 0.5f,
                                     y + 2.0f + labelHeight * 0.5f});
-      g.setColour(juce::Colour(0xFF104DA1u));
+      g.setColour(APP_COLOR_PRIMARY);
       g.fillRoundedRectangle(label, 2.0f);
-      g.setColour(juce::Colours::white);
+      g.setColour(APP_COLOR_PRIMARY.getPerceivedBrightness() > 0.62f
+                      ? juce::Colour(0xFF141414u)
+                      : juce::Colour(0xFFF7F7F7u));
       g.setFont(labelFont);
       g.drawText(pitchName, label, juce::Justification::centred, false);
     }
@@ -1019,9 +1021,9 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
       const float labelY =
           shadowBounds.toFloat().getY() - labelHeight + 5.0f;
 
-      g.setColour(juce::Colour(0xFF2E2E2Du));
+      g.setColour(APP_COLOR_SURFACE_RAISED.withAlpha(0.94f));
       g.fillRoundedRectangle(labelX, labelY, labelWidth, labelHeight, 4.0f);
-      g.setColour(juce::Colour(0xFFEFEFEFu));
+      g.setColour(APP_COLOR_TEXT_PRIMARY);
       g.setFont(labelFont);
       g.drawFittedText(label, static_cast<int>(labelX),
                        static_cast<int>(labelY),
@@ -1080,9 +1082,9 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
       if (labelY < viewportTop)
         labelY = hoverBounds.getBottom() + 3.0f;
 
-      g.setColour(juce::Colour(0xE6282828u));
+      g.setColour(APP_COLOR_SURFACE_RAISED.withAlpha(0.90f));
       g.fillRoundedRectangle(labelX, labelY, labelWidth, labelHeight, 4.0f);
-      g.setColour(juce::Colour(0xFFF2F2F2u));
+      g.setColour(APP_COLOR_TEXT_PRIMARY);
       g.setFont(AppFont::getFont(12.0f));
       g.drawFittedText(label, static_cast<int>(labelX),
                        static_cast<int>(labelY),
@@ -1126,7 +1128,7 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
       return -1;
     };
 
-    g.setColour(juce::Colour(0xFF9A9A9Au)); // Pitch-grid note-name colour
+    g.setColour(APP_COLOR_TEXT_MUTED); // Pitch-grid note-name colour
     for (size_t i = 0; i + 1 < timelineNotes.size(); ++i)
     {
       const auto &left = *timelineNotes[i];
@@ -1183,7 +1185,7 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
               note, noteX, noteY, renderedWidth, noteWidth, pixelsPerSemitone);
           shadowBounds.setX(std::max(shadowBounds.getX(), leftLimit));
           shadowBounds.setRight(std::min(shadowBounds.getRight(), rightLimit));
-          g.setColour(juce::Colours::white.withAlpha(0.08f));
+          g.setColour(APP_COLOR_TEXT_PRIMARY.withAlpha(0.08f));
           g.fillRoundedRectangle(shadowBounds.toFloat(), 3.0f);
         };
 
@@ -1198,7 +1200,7 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
               pianoRollPitch::visibleNoteMidi(project, first, originalPitchView));
           const float secondY = coordMapper->midiToY(
               pianoRollPitch::visibleNoteMidi(project, second, originalPitchView));
-          g.setColour(juce::Colour(0xFF9A9A9Au));
+          g.setColour(APP_COLOR_TEXT_MUTED);
           g.drawLine(adjacentBoundaryX, std::min(firstY, secondY),
                      adjacentBoundaryX,
                      std::max(firstY, secondY) + pixelsPerSemitone, 1.5f);
@@ -1235,7 +1237,7 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
 
       const bool spaceMode = splitHandler->isSpaceMode();
       g.setColour(spaceMode ? APP_COLOR_PRIMARY_GLOW
-                            : juce::Colour(0xFF9A9A9Au));
+                            : APP_COLOR_TEXT_MUTED);
       if (spaceMode)
       {
         const float dashes[] = {4.0f, 3.0f};

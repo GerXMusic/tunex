@@ -62,6 +62,12 @@ TrackListPanel::TrackListPanel()
     addAndMakeVisible(list);
 }
 
+void TrackListPanel::refreshTheme()
+{
+    list.refreshTheme();
+    repaint();
+}
+
 void TrackListPanel::setUseDawTrackColour(bool use)
 {
     if (useDawTrackColour == use)

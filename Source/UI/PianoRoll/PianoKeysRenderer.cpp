@@ -30,8 +30,8 @@ void PianoKeysRenderer::draw(juce::Graphics &g,
   g.fillRect(keyArea);
 
   // 0.4.1 (V4): the estimated tonic is its own accent and never defaults to C.
-  const juce::Colour estimatedTonicColour(0xFFE0B64A); // gold
-  const juce::Colour manualRootColour(0xFF6FC3FF);     // cyan
+  const juce::Colour estimatedTonicColour = APP_COLOR_ACCENT_WARM;
+  const juce::Colour manualRootColour = APP_COLOR_PRIMARY;
 
   const float pixelsPerSemitone = coordMapper->getPixelsPerSemitone();
   // Use truncated scrollY to match grid origin (which uses static_cast<int>(scrollY))
@@ -49,11 +49,11 @@ void PianoKeysRenderer::draw(juce::Graphics &g,
                                     estimatedTonicRootNote);
 
     juce::Colour keyFill = pianoRollView::isBlackKey(noteInOctave)
-                               ? juce::Colour(0xFF20242Au)
-                               : juce::Colour(0xFF3E444Eu);
+                               ? APP_COLOR_PIANO_BLACK
+                               : APP_COLOR_PIANO_WHITE;
     if (look.manualScaleVisible)
       keyFill = look.inManualScale ? keyFill.brighter(0.05f)
-                                   : keyFill.darker(0.25f);
+                                   : keyFill.darker(0.20f);
     if (look.isEstimatedTonic)
       keyFill = keyFill.interpolatedWith(estimatedTonicColour, 0.22f);
 
@@ -64,11 +64,11 @@ void PianoKeysRenderer::draw(juce::Graphics &g,
     // instead of a list of labels.
     if (pianoRollView::isBlackKey(noteInOctave))
     {
-      g.setColour(juce::Colour(0xFF111317u));
+      g.setColour(APP_COLOR_BORDER_HIGHLIGHT);
       g.fillRect(0.0f, y + 1.0f, pianoKeysWidth * 0.62f,
                  juce::jmax(1.0f, pixelsPerSemitone - 2.0f));
     }
-    g.setColour(juce::Colour(0xFF111317u).withAlpha(0.9f));
+    g.setColour(APP_COLOR_BORDER_SUBTLE.withAlpha(0.9f));
     g.fillRect(0.0f, y + pixelsPerSemitone - 1.0f,
                static_cast<float>(pianoKeysWidth), 1.0f);
 
@@ -103,8 +103,8 @@ void PianoKeysRenderer::draw(juce::Graphics &g,
       noteName.clear();
 
     juce::Colour textColour = pianoRollView::isBlackKey(noteInOctave)
-                                  ? juce::Colour(0xFFD7DBE2u)
-                                  : juce::Colour(0xFF15171Bu);
+                                  ? APP_COLOR_PIANO_TEXT
+                                  : APP_COLOR_PIANO_TEXT_DIM;
     if (look.manualScaleVisible && !look.inManualScale)
       textColour = textColour.withMultipliedAlpha(0.72f);
     g.setColour(textColour);

@@ -59,8 +59,16 @@ extern juce::Colour APP_COLOR_ACCENT_WARM;
 extern juce::Colour APP_COLOR_ACCENT_SELECT;
 extern juce::Colour APP_COLOR_TOOL_PILL;
 extern juce::Colour APP_COLOR_TIMELINE_TEXT;
+extern juce::Colour APP_COLOR_BUTTON;
+extern juce::Colour APP_COLOR_BUTTON_ACTIVE;
+extern juce::Colour APP_COLOR_TOOLBAR;
+extern juce::Colour APP_COLOR_TOOLBAR_INSET;
+extern juce::Colour APP_COLOR_NOTE_BODY_CENTRE;
+extern juce::Colour APP_COLOR_NOTE_BODY_SIDE;
+extern juce::Colour APP_COLOR_NOTE_OUTLINE;
+extern juce::Colour APP_COLOR_NOTE_HIGHLIGHT;
 
-// â”€â”€ Scrollbars â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// Scrollbars â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // One look for every scrollbar in the app: a dim grey rounded thumb over a
 // recessed gutter. The piano-roll canvas set the look; styleCanvasScrollBar()
 // is how everything else adopts it, so the side panel and the canvas cannot
@@ -71,6 +79,9 @@ extern juce::Colour APP_COLOR_SCROLLBAR_TRACK;
 constexpr int APP_SCROLLBAR_THICKNESS = 8;
 
 void styleCanvasScrollBar(juce::ScrollBar& scrollBar);
+void refreshCanvasScrollBar(juce::ScrollBar& scrollBar);
+/** Applies refreshCanvasScrollBar to every existing ScrollBar below root. */
+void refreshCanvasScrollBars(juce::Component& root);
 
 // 0.6.4: runtime palette. themeMode 0 = dark, 1 = light; accentHue 0..7 =
 // blue, orange, violet, pink, green, red, grey, yellow. Rewrites the global

@@ -80,6 +80,18 @@ void LayersPanel::setUseDawTrackColour(bool use)
     repaint();
 }
 
+void LayersPanel::refreshTheme()
+{
+    useDawColourToggle.applyStyle();
+    if (instances != nullptr)
+        instances->refreshTheme();
+    if (guides != nullptr)
+        guides->refreshTheme();
+    if (harmony != nullptr)
+        harmony->refreshTheme();
+    repaint();
+}
+
 void LayersPanel::buttonClicked(juce::Button* button)
 {
     if (button != &useDawColourToggle)
@@ -108,7 +120,7 @@ void LayersPanel::resized()
                                      .translated(-3, 0));
 
     const int guidesHeight = guides != nullptr ? guides->getPreferredHeight() : 0;
-    const int voicesHeight = LayerRowList::getFixedHeight();
+    const int voicesHeight = LayerRowList::sectionHeight;
     const int harmonyHeight = harmony != nullptr ? harmony->getPreferredHeight() : 0;
 
     const auto place = [&](juce::Component* component, const char* captionKey,
@@ -140,8 +152,8 @@ void LayersPanel::paint(juce::Graphics& g)
 {
     g.fillAll(APP_COLOR_DRAWER);
 
-    g.setFont(AppFont::getBoldFont(11.0f));
-    g.setColour(APP_COLOR_TEXT_MUTED);
+    g.setFont(AppFont::getBoldFont(14.5f));
+    g.setColour(APP_COLOR_TEXT_PRIMARY);
     g.drawText(TR("layers.guides"), guidesCaption.withTrimmedLeft(2),
                juce::Justification::centredLeft, true);
     g.drawText(TR("layers.voices"), instancesCaption.withTrimmedLeft(2),
@@ -183,7 +195,7 @@ void LayersPanel::mouseUp(const juce::MouseEvent& e)
 int LayersPanel::getPreferredHeight() const
 {
     const int guidesHeight = guides != nullptr ? guides->getPreferredHeight() : 0;
-    const int voicesHeight = LayerRowList::getFixedHeight();
+    const int voicesHeight = LayerRowList::sectionHeight;
     const int harmonyHeight = harmony != nullptr ? harmony->getPreferredHeight() : 0;
     const int captions = 3 * (sectionHeaderHeight + kCaptionToContentGap);
     const int gaps = 3 * sectionGap;

@@ -18,16 +18,28 @@ LayerRowList::LayerRowList()
     renameEditor.setReturnKeyStartsNewLine(false);
     renameEditor.setSelectAllWhenFocused(true);
     renameEditor.setFont(AppFont::getFont(13.0f));
+    renameEditor.addListener(this);
+    addChildComponent(renameEditor);
+    applyThemeColours();
+}
+
+void LayerRowList::applyThemeColours()
+{
     renameEditor.setColour(juce::TextEditor::backgroundColourId,
-                           juce::Colour(0xFF101114u));
+                           APP_COLOR_SURFACE_RAISED);
     renameEditor.setColour(juce::TextEditor::textColourId,
                            APP_COLOR_TEXT_PRIMARY);
     renameEditor.setColour(juce::TextEditor::outlineColourId,
                            APP_COLOR_PRIMARY);
     renameEditor.setColour(juce::TextEditor::focusedOutlineColourId,
                            APP_COLOR_PRIMARY);
-    renameEditor.addListener(this);
-    addChildComponent(renameEditor);
+    refreshCanvasScrollBar(verticalScrollBar);
+}
+
+void LayerRowList::refreshTheme()
+{
+    applyThemeColours();
+    repaint();
 }
 
 LayerRowList::~LayerRowList()
@@ -311,12 +323,12 @@ void LayerRowList::paintRow(juce::Graphics& g, int index, juce::Rectangle<int> r
 
     if (index == selected)
     {
-        g.setColour(APP_COLOR_RAIL_ACTIVE);
+        g.setColour(APP_COLOR_BUTTON_ACTIVE.withAlpha(0.72f));
         g.fillRoundedRectangle(row.toFloat(), 5.0f);
     }
     else if (entry.pinned)
     {
-        g.setColour(APP_COLOR_PRIMARY.withAlpha(0.08f));
+        g.setColour(APP_COLOR_PRIMARY.withAlpha(0.12f));
         g.fillRoundedRectangle(row.toFloat(), 5.0f);
     }
 
@@ -328,9 +340,11 @@ void LayerRowList::paintRow(juce::Graphics& g, int index, juce::Rectangle<int> r
     g.setColour(entry.colour.withAlpha(entry.visible ? 0.95f : 0.30f));
     g.fillRoundedRectangle(swatch.toFloat(), 2.0f);
 
-    g.setColour(index == selected ? APP_COLOR_PRIMARY_GLOW
-                                  : APP_COLOR_TEXT_PRIMARY);
-    g.setFont(AppFont::getFont(13.0f));
+    // Selected rows keep the crisp primary text colour in both themes; the
+    // old glow colour was nearly invisible on the light surface.
+    g.setColour(APP_COLOR_TEXT_PRIMARY);
+    g.setFont(index == selected ? AppFont::getBoldFont(13.0f)
+                                : AppFont::getFont(13.0f));
     g.drawText(entry.label, row.withTrimmedLeft(6).withTrimmedRight(4),
                juce::Justification::centredLeft, true);
 
@@ -340,10 +354,13 @@ void LayerRowList::paintRow(juce::Graphics& g, int index, juce::Rectangle<int> r
         const auto centreX = area.getCentreX();
         const float top = area.getY();
         const float bottom = area.getBottom();
+        const auto eyeInk = entry.colour.getPerceivedBrightness() > 0.58f
+                                ? entry.colour.darker(0.25f)
+                                : entry.colour;
         g.setColour(entry.pinEnabled
-                        ? (entry.pinned ? APP_COLOR_PRIMARY_GLOW
-                                        : APP_COLOR_TEXT_MUTED.withAlpha(0.55f))
-                        : APP_COLOR_TEXT_MUTED.withAlpha(0.22f));
+                        ? (entry.pinned ? APP_COLOR_PRIMARY
+                                        : APP_COLOR_TEXT_MUTED.withAlpha(0.70f))
+                        : APP_COLOR_TEXT_MUTED.withAlpha(0.25f));
         if (entry.pinned)
         {
             g.fillEllipse(centreX - 3.2f, top, 6.4f, 4.6f);
@@ -354,25 +371,31 @@ void LayerRowList::paintRow(juce::Graphics& g, int index, juce::Rectangle<int> r
             g.drawEllipse(centreX - 3.0f, top + 0.6f, 6.0f, 4.4f, 1.2f);
             g.drawLine(centreX, top + 4.8f, centreX, bottom - 0.6f, 1.2f);
         }
+        juce::ignoreUnused(eyeInk);
     }
 
-    // Eye: filled while the row is visible, struck through while hidden.
+    // 0.6.5 (D-531): restore the horizontal oval of 0.6.3. 0.6.4 reduced the
+    // area to a near-circle. Visible = filled pupil; hidden = struck through.
     {
-        const auto eye = eyeArea.reduced(3, 5).toFloat();
+        const auto eye = eyeArea.reduced(2, 4).toFloat();
+        const auto eyeShape = eye.reduced(2.0f, 5.0f);
+        const auto ink = entry.colour.getPerceivedBrightness() > 0.58f
+                             ? entry.colour.darker(0.25f)
+                             : entry.colour;
         const float alpha =
-            entry.eyeEnabled ? (entry.visible ? 0.95f : 0.40f) : 0.35f;
-        g.setColour(entry.colour.withAlpha(alpha));
-        g.drawEllipse(eye, 1.2f);
+            entry.eyeEnabled ? (entry.visible ? 0.95f : 0.45f) : 0.32f;
+        g.setColour(ink.withAlpha(alpha));
+        g.drawEllipse(eyeShape, 1.2f);
         if (entry.visible)
         {
             juce::Rectangle<float> pupil(4.0f, 4.0f);
-            pupil.setCentre(eye.getCentre());
+            pupil.setCentre(eyeShape.getCentre());
             g.fillEllipse(pupil);
         }
         else
         {
-            g.drawLine(eye.getX(), eye.getBottom(), eye.getRight(), eye.getY(),
-                       1.2f);
+            g.drawLine(eyeShape.getX(), eyeShape.getBottom(),
+                       eyeShape.getRight(), eyeShape.getY(), 1.2f);
         }
     }
 }
@@ -381,10 +404,13 @@ void LayerRowList::paint(juce::Graphics& g)
 {
     const auto bounds = getLocalBounds();
 
-    g.setColour(APP_COLOR_SURFACE);
-    g.fillRoundedRectangle(bounds.toFloat(), 7.0f);
-    g.setColour(APP_COLOR_BORDER_SUBTLE);
-    g.drawRoundedRectangle(bounds.toFloat().reduced(0.5f), 7.0f, 1.0f);
+    if (drawFrame)
+    {
+        g.setColour(APP_COLOR_SURFACE);
+        g.fillRoundedRectangle(bounds.toFloat(), 8.0f);
+        g.setColour(APP_COLOR_BORDER_SUBTLE);
+        g.drawRoundedRectangle(bounds.toFloat().reduced(0.5f), 8.0f, 1.0f);
+    }
 
     if (rows.empty())
     {

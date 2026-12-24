@@ -1,4 +1,5 @@
 ﻿#include "PitchCurveRenderer.h"
+#include "../../Utils/UI/Theme.h"
 #include "VisiblePitch.h"
 #include "PitchEditor.h"
 #include "States/SelectHandler.h"
@@ -201,7 +202,7 @@ void PitchCurveRenderer::draw(juce::Graphics &g, const Params &params)
   {
     // White pitch contour over the steel-blue notes: blue on blue was hard
     // to read, and white is what Melodyne uses over a coloured segment.
-    const auto curveColour = juce::Colours::white;
+    const auto curveColour = APP_COLOR_NOTE_HIGHLIGHT;
     g.setColour(curveColour.withMultipliedAlpha(
         juce::jlimit(0.0f, 1.0f, params.pitchCurveAlpha)));
 

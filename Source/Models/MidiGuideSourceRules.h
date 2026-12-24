@@ -70,11 +70,16 @@ inline juce::String trackGroupKeyFor(const GuideSource& guide,
     if (isVerifiedReaperTrackKey(ownerKey))
         return ownerKey;
 
+    // A file guide keeps its own file/track/channel identity: two tracks in
+    // the same .mid may share a track name and are still different sources.
+    const juce::String id(guide.id);
+    if (id.startsWith("file:"))
+        return id;
+
     auto key = midiGuideSource::trackKeyFor(guide);
     if (key.isNotEmpty())
         return key;
 
-    const juce::String id(guide.id);
     const int colon = id.indexOfChar(':');
     if (colon <= 0)
         return {};

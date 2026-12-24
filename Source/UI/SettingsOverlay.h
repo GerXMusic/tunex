@@ -18,6 +18,7 @@ public:
 
   SettingsComponent *getSettingsComponent() { return settingsComponent.get(); }
 
+  void refreshTheme();
   std::function<void()> onClose;
 
 private:

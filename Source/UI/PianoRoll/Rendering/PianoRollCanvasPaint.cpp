@@ -91,9 +91,11 @@ void PianoRollComponent::drawEstimatedKeyBadge(juce::Graphics &g)
                              18);
   if (badge.getWidth() <= 14)
     return;
-  g.setColour(juce::Colour(0xDD1B1B1B));
+  g.setColour(APP_COLOR_SURFACE_RAISED.withAlpha(0.92f));
   g.fillRoundedRectangle(badge.toFloat(), 5.0f);
-  g.setColour(APP_COLOR_TEXT_PRIMARY.withAlpha(0.85f));
+  g.setColour(APP_COLOR_BORDER_SUBTLE);
+  g.drawRoundedRectangle(badge.toFloat().reduced(0.5f), 5.0f, 1.0f);
+  g.setColour(APP_COLOR_TEXT_PRIMARY.withAlpha(0.90f));
   g.setFont(font);
   g.drawText(text, badge.reduced(7, 0), juce::Justification::centredLeft,
              true);
@@ -107,9 +109,10 @@ void PianoRollComponent::paint(juce::Graphics &g)
 
   updatePitchToolHandlesFromSelection();
 
-  // Background (solid to keep grid clean)
+  // 0.6.5 (D-531): neutral header and theme-aware borders; no fixed dark/bluish
+  // colours survive in light mode.
   g.fillAll(APP_COLOR_BACKGROUND);
-  g.setColour(juce::Colour(0xFF232323u));
+  g.setColour(APP_COLOR_TIMELINE);
   g.fillRect(0, 0, getWidth(), headerHeight);
 
   const int horizontalScrollBarSize =
@@ -276,7 +279,7 @@ void PianoRollComponent::paint(juce::Graphics &g)
     // Only draw if cursor is in visible area
     if (x >= pianoKeysWidth && x < getWidth() - verticalScrollBarSize)
     {
-      g.setColour(APP_COLOR_PITCH_CURVE);
+      g.setColour(APP_COLOR_PLAYHEAD);
       g.fillRect(x - 0.5f, cursorTop, 1.0f, cursorBottom - cursorTop);
     }
   }
@@ -284,14 +287,14 @@ void PianoRollComponent::paint(juce::Graphics &g)
   // Draw piano keys
   drawPianoKeys(g);
 
-  g.setColour(juce::Colour(0xFF0D0B0Bu));
+  g.setColour(APP_COLOR_BORDER_SUBTLE);
   g.drawVerticalLine(pianoKeysWidth, 0.0f,
                      static_cast<float>(getHeight() - horizontalScrollBarSize));
 
   const auto canvasBorderBounds = getLocalBounds()
                                       .withTrimmedRight(verticalScrollBarSize)
                                       .withTrimmedBottom(horizontalScrollBarSize);
-  g.setColour(juce::Colour(0xFF3C3C3Cu));
+  g.setColour(APP_COLOR_BORDER);
   g.drawRect(canvasBorderBounds, 1);
 
   // D-180: measurement only.

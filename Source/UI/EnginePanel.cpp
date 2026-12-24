@@ -229,7 +229,23 @@ EnginePanel::EnginePanel(EditorUiMode mode) : editorMode(mode)
 
     setEditorMode(mode);
     refreshLocalisedText();
+    refreshTheme();
     startTimerHz(4);
+}
+
+void EnginePanel::refreshTheme()
+{
+    for (auto *label : {&engineTitle, &engineHint, &blockTitle, &blockHint,
+                        &blockStatus, &deviceTitle, &blockNotice})
+        label->setColour(juce::Label::textColourId,
+                         label == &blockNotice ? APP_COLOR_TEXT_PRIMARY
+                                               : APP_COLOR_TEXT_MUTED);
+    deviceButton.setColour(juce::TextButton::buttonColourId, APP_COLOR_BUTTON);
+    deviceButton.setColour(juce::TextButton::buttonOnColourId,
+                           APP_COLOR_BUTTON_ACTIVE);
+    deviceButton.setColour(juce::TextButton::textColourOffId,
+                           APP_COLOR_TEXT_PRIMARY);
+    repaint();
 }
 
 void EnginePanel::setEditorMode(EditorUiMode mode)

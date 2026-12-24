@@ -18,6 +18,19 @@ void styleFlatTextButton(juce::TextButton& button)
     button.setColour(juce::TextButton::textColourOnId, APP_COLOR_TEXT_PRIMARY);
 }
 
+void styleFlatTextButton(juce::Button& button)
+{
+    button.setColour(juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
+    button.setColour(juce::TextButton::buttonOnColourId, juce::Colours::transparentBlack);
+    if (auto* asText = dynamic_cast<juce::TextButton*>(&button))
+    {
+        asText->setColour(juce::TextButton::textColourOffId,
+                          APP_COLOR_TEXT_PRIMARY);
+        asText->setColour(juce::TextButton::textColourOnId,
+                          APP_COLOR_TEXT_PRIMARY);
+    }
+}
+
 class ModeButtonLook final : public juce::LookAndFeel_V4
 {
 public:
@@ -47,11 +60,11 @@ ToolbarComponent::SubmenuOverlay::SubmenuOverlay()
 void ToolbarComponent::SubmenuOverlay::paint(juce::Graphics &g)
 {
     const auto panel = getLocalBounds().toFloat().reduced(1.0f);
-    g.setColour(juce::Colours::black.withAlpha(0.45f));
+    g.setColour(juce::Colours::black.withAlpha(0.35f));
     g.fillRoundedRectangle(panel.translated(0.0f, 2.0f), 9.0f);
-    g.setColour(juce::Colour(0xFF101215u));
+    g.setColour(APP_COLOR_SURFACE_RAISED);
     g.fillRoundedRectangle(panel, 9.0f);
-    g.setColour(APP_COLOR_BORDER_SUBTLE);
+    g.setColour(APP_COLOR_BORDER);
     g.drawRoundedRectangle(panel.reduced(0.5f), 9.0f, 1.0f);
 }
 
@@ -228,6 +241,64 @@ ToolbarComponent::ToolbarComponent()
 
     updateModeButtonStates();
     updateToolButtonStates();
+    refreshTheme();
+}
+
+void ToolbarComponent::refreshTheme()
+{
+    for (auto* button : {&basicModeButton, &advancedModeButton, &scaleButton,
+                         &tempoButton, &gridButton, &engineButton})
+        styleFlatTextButton(*button);
+    styleFlatTextButton(bypassButton);
+    undoButton.setColour(Button::buttonColourId, juce::Colours::transparentBlack);
+    undoButton.setColour(Button::buttonOnColourId, juce::Colours::transparentBlack);
+    redoButton.setColour(Button::buttonColourId, juce::Colours::transparentBlack);
+    redoButton.setColour(Button::buttonOnColourId, juce::Colours::transparentBlack);
+    timeLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
+    zoomLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
+    zoomSlider.setColour(juce::Slider::backgroundColourId, APP_COLOR_SURFACE_ALT);
+    zoomSlider.setColour(juce::Slider::trackColourId, APP_COLOR_PRIMARY.withAlpha(0.75f));
+    zoomSlider.setColour(juce::Slider::thumbColourId, APP_COLOR_PRIMARY);
+    progressBar.setColour(juce::ProgressBar::backgroundColourId,
+                          juce::Colours::transparentBlack);
+    themedLogoMode = -1;
+    themedLogoHue = -1;
+    updateThemedLogo();
+    if (submenuOverlay != nullptr)
+        submenuOverlay->repaint();
+    repaint();
+}
+
+void ToolbarComponent::updateThemedLogo()
+{
+    if (!logoImage.isValid())
+        return;
+    const int mode = currentThemeMode();
+    const int hue = currentAccentHue();
+    if (themedLogo.isValid() && themedLogoMode == mode && themedLogoHue == hue)
+        return;
+    themedLogoMode = mode;
+    themedLogoHue = hue;
+    themedLogo = juce::Image(juce::Image::ARGB, logoImage.getWidth(),
+                             logoImage.getHeight(), true);
+    juce::Image::BitmapData src(logoImage, juce::Image::BitmapData::readOnly);
+    juce::Image::BitmapData dst(themedLogo, juce::Image::BitmapData::writeOnly);
+    for (int y = 0; y < logoImage.getHeight(); ++y)
+    {
+        for (int x = 0; x < logoImage.getWidth(); ++x)
+        {
+            const auto p = src.getPixelColour(x, y);
+            if (p.getAlpha() == 0)
+                continue;
+            // The source logo has white "Tune" letters and an accent-blue X.
+            const bool isAccentX =
+                p.getBlue() > p.getRed() + 0.12f &&
+                p.getBlue() > p.getGreen() + 0.06f;
+            const auto ink = isAccentX ? APP_COLOR_PRIMARY
+                                       : APP_COLOR_TEXT_PRIMARY;
+            dst.setPixelColour(x, y, ink.withAlpha(p.getAlpha()));
+        }
+    }
 }
 
 ToolbarComponent::~ToolbarComponent()
@@ -244,35 +315,36 @@ void ToolbarComponent::paint(juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
 
-    // Flat graphite top bar with a single hairline under it.
-    g.setColour(juce::Colour(0xFF15171Bu));
+    // Flat neutral top bar with a single hairline under it.
+    g.setColour(APP_COLOR_TOOLBAR);
     g.fillRect(bounds);
     g.setColour(APP_COLOR_BORDER_SUBTLE);
     g.fillRect(0.0f, bounds.getBottom() - 1.0f, bounds.getWidth(), 1.0f);
 
-    if (logoImage.isValid())
+    updateThemedLogo();
+    if (themedLogo.isValid())
     {
         const int logoW = (logoImage.getWidth() + 1) / 2;
         const int logoH = (logoImage.getHeight() + 1) / 2;
-        g.drawImage(logoImage, 15, (getHeight() - logoH) / 2, logoW, logoH,
-                    0, 0, logoImage.getWidth(), logoImage.getHeight());
+        g.drawImage(themedLogo, 15, (getHeight() - logoH) / 2, logoW, logoH,
+                    0, 0, themedLogo.getWidth(), themedLogo.getHeight());
     }
 
     // Basic / Advanced: two independent buttons, each with its own frame.
     auto drawModeButton = [&](juce::Rectangle<int> bounds, bool active)
     {
-        g.setColour(juce::Colour(0xFF101215u));
+        g.setColour(APP_COLOR_BUTTON);
         g.fillRoundedRectangle(bounds.toFloat(), 7.0f);
         if (active)
         {
-            g.setColour(APP_COLOR_PRIMARY.withAlpha(0.22f));
+            g.setColour(APP_COLOR_BUTTON_ACTIVE);
             g.fillRoundedRectangle(bounds.toFloat().reduced(2.0f), 5.5f);
             g.setColour(APP_COLOR_PRIMARY);
             g.fillRoundedRectangle(bounds.toFloat().reduced(2.0f).removeFromBottom(2.0f),
                                    1.0f);
         }
-        g.setColour(active ? APP_COLOR_PRIMARY.withAlpha(0.55f)
-                           : APP_COLOR_BORDER_SUBTLE);
+        g.setColour(active ? APP_COLOR_PRIMARY.withAlpha(0.70f)
+                           : APP_COLOR_BORDER);
         g.drawRoundedRectangle(bounds.toFloat().reduced(0.5f), 7.0f, 1.0f);
     };
     drawModeButton(basicModeBounds, uiMode == EditorUiMode::Basic);
@@ -281,7 +353,7 @@ void ToolbarComponent::paint(juce::Graphics& g)
     // Tool strip background.
     if (!toolContainerBounds.isEmpty())
     {
-        g.setColour(juce::Colour(0xFF101215u));
+        g.setColour(APP_COLOR_TOOLBAR_INSET);
         g.fillRoundedRectangle(toolContainerBounds.toFloat(), 9.0f);
         g.setColour(APP_COLOR_BORDER_SUBTLE);
         g.drawRoundedRectangle(toolContainerBounds.toFloat().reduced(0.5f), 9.0f, 1.0f);
@@ -733,7 +805,7 @@ void ToolbarComponent::BypassIconButton::paintButton(juce::Graphics& g, bool ove
     }
     else if (over || down)
     {
-        g.setColour(juce::Colours::white.withAlpha(down ? 0.12f : 0.07f));
+        g.setColour(APP_COLOR_BUTTON_ACTIVE.withAlpha(down ? 0.95f : 0.65f));
         g.fillRoundedRectangle(bounds, 4.0f);
     }
 

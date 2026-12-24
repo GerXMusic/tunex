@@ -100,17 +100,20 @@ NoteEngine engineFromMenuId(int id)
     }
 }
 
-const auto kRowsBoxColour = juce::Colour(0xFF1D1F21u);
-const auto kRowsBoxBorder = juce::Colour(0xFF3A3D40u);
-const auto kBarTrack = juce::Colour(0xFF34373Au);
-const auto kBarFill = juce::Colour(0xFFB9BDC2u);
+// 0.6.5 (D-531): theme-derived colours read on every paint; no fixed dark
+// constants survive a Claro/Oscuro switch.
+inline juce::Colour rowsBoxColour() { return APP_COLOR_SURFACE_ALT; }
+inline juce::Colour rowsBoxBorder() { return APP_COLOR_BORDER; }
+inline juce::Colour barTrackColour() { return APP_COLOR_BUTTON; }
+inline juce::Colour barFillColour() { return APP_COLOR_PRIMARY; }
 
 void styleCombo(juce::ComboBox& box)
 {
-    box.setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xFF101112u));
+    box.setColour(juce::ComboBox::backgroundColourId, APP_COLOR_SURFACE_RAISED);
     box.setColour(juce::ComboBox::textColourId, APP_COLOR_TEXT_PRIMARY);
-    box.setColour(juce::ComboBox::outlineColourId, kRowsBoxBorder);
-    box.setColour(juce::ComboBox::arrowColourId, APP_COLOR_TEXT_PRIMARY);
+    box.setColour(juce::ComboBox::outlineColourId, APP_COLOR_BORDER);
+    box.setColour(juce::ComboBox::arrowColourId, APP_COLOR_TEXT_MUTED);
+    box.setColour(juce::ComboBox::focusedOutlineColourId, APP_COLOR_PRIMARY);
 }
 } // namespace
 
@@ -185,7 +188,7 @@ void VariAudioInspector::ValueRow::paint(juce::Graphics& g)
     // Thin bar: bipolar values (formant) fill from the centre. A mixed value
     // has no position, so only the track is drawn.
     auto bar = bounds.withSizeKeepingCentre(bounds.getWidth(), 4.0f);
-    g.setColour(kBarTrack.withMultipliedAlpha(alpha));
+    g.setColour(barTrackColour().withMultipliedAlpha(alpha));
     g.fillRoundedRectangle(bar, 2.0f);
     if (mixed)
         return;
@@ -194,7 +197,7 @@ void VariAudioInspector::ValueRow::paint(juce::Graphics& g)
         getMinimum() < 0.0 && getMaximum() > 0.0 ? valueToProportionOfLength(0.0) : 0.0;
     const float x0 = bar.getX() + bar.getWidth() * static_cast<float>(std::min(origin, proportion));
     const float x1 = bar.getX() + bar.getWidth() * static_cast<float>(std::max(origin, proportion));
-    g.setColour(kBarFill.withMultipliedAlpha(alpha));
+    g.setColour(barFillColour().withMultipliedAlpha(alpha));
     g.fillRoundedRectangle(juce::Rectangle<float>(x0, bar.getY(),
                                                   std::max(3.0f, x1 - x0),
                                                   bar.getHeight()),
@@ -219,7 +222,7 @@ void VariAudioInspector::DisabledRow::paint(juce::Graphics& g)
     g.drawText(caption, top, juce::Justification::centredLeft, true);
     g.drawText(value, top, juce::Justification::centredRight, false);
     auto bar = bounds.withSizeKeepingCentre(bounds.getWidth(), 3.0f);
-    g.setColour(kBarTrack.withMultipliedAlpha(alpha));
+    g.setColour(barTrackColour().withMultipliedAlpha(alpha));
     g.fillRoundedRectangle(bar, 1.5f);
 }
 
@@ -491,6 +494,7 @@ VariAudioInspector::VariAudioInspector()
     };
 
     refreshLocalisedText();
+    refreshTheme();
     // Selection, snap state and values change from many places (canvas,
     // parameter panel, host); polling keeps the inspector honest.
     startTimerHz(8);
@@ -797,7 +801,32 @@ void VariAudioInspector::applyScaleMode(ScaleMode mode)
 
 void VariAudioInspector::paint(juce::Graphics& g)
 {
-    g.fillAll(juce::Colour(0xFF121212u));
+    g.fillAll(APP_COLOR_DRAWER);
+}
+
+void VariAudioInspector::refreshTheme()
+{
+    for (auto* box : {&smartControlsBox, &snapModeBox, &engineBox, &scaleRootBox, &scaleModeBox})
+        styleCombo(*box);
+    for (auto* button : {&muteButton, &deleteButton, &glueLeftButton,
+                         &glueRightButton, &correctPitchButton, &quantizeButton,
+                         &separateSButton, &levelingButton})
+    {
+        button->setColour(juce::TextButton::buttonColourId, APP_COLOR_BUTTON);
+        button->setColour(juce::TextButton::buttonOnColourId,
+                          APP_COLOR_BUTTON_ACTIVE);
+        button->setColour(juce::TextButton::textColourOffId,
+                          APP_COLOR_TEXT_PRIMARY);
+        button->setColour(juce::TextButton::textColourOnId,
+                          APP_COLOR_TEXT_PRIMARY);
+    }
+    useProjectKeyToggle.applyStyle();
+    snapScaleToggle.applyStyle();
+    engineStatusLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
+    targetLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
+    refreshCanvasScrollBar(viewport.getVerticalScrollBar());
+    content.repaint();
+    repaint();
 }
 
 void VariAudioInspector::paintContent(juce::Graphics& g)
@@ -807,16 +836,16 @@ void VariAudioInspector::paintContent(juce::Graphics& g)
     // scale moved to the top scale dropdown and harmony has its own rail
     // drawer, so neither is repeated here.
     auto rect = variAudioCardBounds.toFloat();
-    g.setColour(juce::Colour(0xFF171717u));
+    g.setColour(APP_COLOR_SURFACE);
     g.fillRoundedRectangle(rect, radius);
-    g.setColour(APP_COLOR_BORDER.withAlpha(0.4f));
+    g.setColour(APP_COLOR_BORDER_SUBTLE);
     g.drawRoundedRectangle(rect.reduced(0.5f), radius, 0.75f);
 
     // Rows sit in one framed box, separated by hairlines, as in Cubase.
     auto box = rowsBoxBounds.toFloat();
-    g.setColour(kRowsBoxColour);
+    g.setColour(rowsBoxColour());
     g.fillRoundedRectangle(box, 4.0f);
-    g.setColour(kRowsBoxBorder);
+    g.setColour(rowsBoxBorder());
     g.drawRoundedRectangle(box.reduced(0.5f), 4.0f, 1.0f);
     for (size_t i = 1; i < rows.size(); ++i)
     {
@@ -825,18 +854,18 @@ void VariAudioInspector::paintContent(juce::Graphics& g)
     }
 
     auto placeholders = placeholdersBox.toFloat();
-    g.setColour(kRowsBoxColour.withAlpha(0.55f));
+    g.setColour(rowsBoxColour().withAlpha(0.55f));
     g.fillRoundedRectangle(placeholders, 4.0f);
-    g.setColour(kRowsBoxBorder.withAlpha(0.65f));
+    g.setColour(rowsBoxBorder().withAlpha(0.65f));
     g.drawRoundedRectangle(placeholders.reduced(0.5f), 4.0f, 1.0f);
     for (size_t i = 1; i < placeholderRows.size(); ++i)
         g.drawHorizontalLine(placeholderRows[i]->getY(), placeholders.getX() + 1.0f,
                              placeholders.getRight() - 1.0f);
 
     auto macros = macrosCardBounds.toFloat();
-    g.setColour(kRowsBoxColour.withAlpha(0.55f));
+    g.setColour(rowsBoxColour().withAlpha(0.55f));
     g.fillRoundedRectangle(macros, 4.0f);
-    g.setColour(kRowsBoxBorder.withAlpha(0.65f));
+    g.setColour(rowsBoxBorder().withAlpha(0.65f));
     g.drawRoundedRectangle(macros.reduced(0.5f), 4.0f, 1.0f);
 }
 

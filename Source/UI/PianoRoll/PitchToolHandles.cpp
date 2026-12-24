@@ -1,6 +1,7 @@
 #include "PitchToolHandles.h"
 #include "VisiblePitch.h"
 #include "BinaryData.h"
+#include "../../Utils/UI/Theme.h"
 
 #include <algorithm>
 #include <limits>
@@ -84,14 +85,15 @@ void PitchToolHandles::updateHandles(const std::vector<Note*>& selectedNotes,
 }
 
 void PitchToolHandles::draw(juce::Graphics& g) const {
-  const auto fill = juce::Colour(0xFF4884BFu);
-  const auto edge = juce::Colour(0xFF9CC3EAu);
+  const auto fill = APP_COLOR_PRIMARY;
+  const auto edge = APP_COLOR_NOTE_OUTLINE;
+  const auto highlight = APP_COLOR_NOTE_HIGHLIGHT;
   for (int i = 0; i < static_cast<int>(handles.size()); ++i) {
     const auto& handle = handles[i];
     const bool hovered = i == hoveredHandleIndex;
     const auto bounds = handle.bounds;
 
-    g.setColour(hovered ? juce::Colours::white : fill);
+    g.setColour(hovered ? highlight : fill);
     g.fillRect(bounds);
     g.setColour(hovered ? fill : edge);
     g.drawRect(bounds, 1.0f);
@@ -103,7 +105,7 @@ void PitchToolHandles::draw(juce::Graphics& g) const {
       const float cy = bounds.getCentreY();
       const float d = handle.type == HandleType::GlueLeft ? -1.5f : 1.5f;
       arrow.addTriangle(cx + d, cy, cx - d, cy - 2.5f, cx - d, cy + 2.5f);
-      g.setColour(hovered ? fill : juce::Colours::white);
+      g.setColour(hovered ? fill : highlight);
       g.fillPath(arrow);
     }
   }
@@ -185,6 +187,6 @@ juce::Colour PitchToolHandles::getColorForType(HandleType type) const {
       return juce::Colours::cyan; // "Smooth" implies liquid/soft -> cyan/blue
       
     default:
-      return juce::Colours::white;
+      return APP_COLOR_TEXT_PRIMARY;
   }
 }

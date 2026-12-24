@@ -18,17 +18,27 @@ SettingsOverlay::SettingsOverlay(SettingsManager *settingsManager,
   viewport.setViewedComponent(settingsComponent.get(), false);
   addAndMakeVisible(viewport);
 
-  closeButton.setColour(juce::TextButton::buttonColourId,
-                        APP_COLOR_SURFACE);
-  closeButton.setColour(juce::TextButton::textColourOffId,
-                        APP_COLOR_TEXT_PRIMARY);
-  closeButton.setColour(juce::TextButton::buttonOnColourId,
-                        APP_COLOR_SURFACE_RAISED);
-  closeButton.setColour(juce::TextButton::textColourOnId, juce::Colours::white);
   closeButton.setLookAndFeel(&DarkLookAndFeel::getInstance());
   closeButton.setMouseCursor(juce::MouseCursor::PointingHandCursor);
   closeButton.onClick = [this]() { closeIfPossible(); };
   addAndMakeVisible(closeButton);
+  refreshTheme();
+}
+
+void SettingsOverlay::refreshTheme()
+{
+  closeButton.setColour(juce::TextButton::buttonColourId, APP_COLOR_BUTTON);
+  closeButton.setColour(juce::TextButton::buttonOnColourId,
+                        APP_COLOR_BUTTON_ACTIVE);
+  closeButton.setColour(juce::TextButton::textColourOffId,
+                        APP_COLOR_TEXT_PRIMARY);
+  closeButton.setColour(juce::TextButton::textColourOnId,
+                        APP_COLOR_TEXT_PRIMARY);
+  refreshCanvasScrollBar(viewport.getVerticalScrollBar());
+  refreshCanvasScrollBar(viewport.getHorizontalScrollBar());
+  if (settingsComponent != nullptr)
+    settingsComponent->applyTheme();
+  repaint();
 }
 
 SettingsOverlay::~SettingsOverlay() {
@@ -42,6 +52,11 @@ void SettingsOverlay::paint(juce::Graphics &g) {
   if (!contentBounds.isEmpty()) {
     juce::DropShadow shadow(APP_COLOR_OVERLAY_SHADOW, 24, {0, 8});
     shadow.drawForRectangle(g, contentBounds);
+  }
+  // Soft card outline so the settings dialog reads on both themes.
+  if (!contentBounds.isEmpty()) {
+    g.setColour(APP_COLOR_BORDER);
+    g.drawRoundedRectangle(contentBounds.toFloat().reduced(0.5f), 10.0f, 1.0f);
   }
 }
 

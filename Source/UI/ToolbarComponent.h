@@ -77,6 +77,8 @@ public:
 
     /** Re-applies every tooltip and caption after a language change. */
     void refreshLocalisedText();
+    /** Recreates the accent-tinted logo and control colours for the theme. */
+    void refreshTheme();
     void sliderValueChanged(juce::Slider *slider) override;
 
     void setPlaying(bool playing);
@@ -221,12 +223,16 @@ public:
 private:
     void updateTimeDisplay();
     juce::String formatTime(double seconds);
+    void updateThemedLogo();
 
     ToggleButton recordButton;
     ToggleButton playButton;
     Button stopButton;
     ToggleButton loopButton;
     juce::Image logoImage;
+    juce::Image themedLogo;
+    int themedLogoMode = -1;
+    int themedLogoHue = -1;
 
     bool pluginMode = false;
     bool hostTransportAvailable = true;

@@ -702,6 +702,7 @@ private:
   EditorUiMode editorUiMode = EditorUiMode::Basic;
   void setEditorUiMode(EditorUiMode mode);
   void refreshEditorChrome();
+  void refreshEditorTheme();
   std::function<void()> onTrackColourModeChanged;
   std::unique_ptr<UiBrightnessEffect> uiBrightnessEffect;
   AnalysisBackdrop analysisBackdrop;

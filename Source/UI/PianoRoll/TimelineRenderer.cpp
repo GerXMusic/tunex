@@ -9,8 +9,8 @@ void TimelineRenderer::drawTimeline(juce::Graphics &g, const TimelineParams &par
   if (!coordMapper)
     return;
 
-  const auto markerColour = juce::Colour(0xFF0D0B0Bu);
-  const auto markerTextColour = juce::Colour(0xFF9B9B9Bu);
+  const auto markerColour = APP_COLOR_BORDER_HIGHLIGHT;
+  const auto markerTextColour = APP_COLOR_TIMELINE_TEXT;
   constexpr int scrollBarSize = 8;
   const int pianoKeysWidth = CoordinateMapper::pianoKeysWidth;
   const int timelineHeight = CoordinateMapper::timelineHeight;
@@ -24,12 +24,11 @@ void TimelineRenderer::drawTimeline(juce::Graphics &g, const TimelineParams &par
   juce::Graphics::ScopedSaveState savedState(g);
   g.reduceClipRegion(timelineArea);
 
-  // Background
-  g.setColour(juce::Colour(0xFF232323u));
+  g.setColour(APP_COLOR_TIMELINE);
   g.fillRect(timelineArea);
 
   // Bottom border
-  g.setColour(juce::Colour(0xFF0D0B0Bu));
+  g.setColour(APP_COLOR_BORDER);
   g.drawHorizontalLine(timelineHeight - 1, static_cast<float>(pianoKeysWidth),
                        static_cast<float>(params.componentWidth - scrollBarSize));
 
@@ -208,7 +207,7 @@ void TimelineRenderer::drawLoopTimeline(juce::Graphics &g, const LoopParams &par
     return;
 
   constexpr int scrollBarSize = 8;
-  const auto markerColour = juce::Colour(0xFF0D0B0Bu);
+  const auto markerColour = APP_COLOR_BORDER_HIGHLIGHT;
   const int pianoKeysWidth = CoordinateMapper::pianoKeysWidth;
   const int timelineHeight = CoordinateMapper::timelineHeight;
   const int loopTimelineHeight = CoordinateMapper::loopTimelineHeight;
@@ -226,7 +225,7 @@ void TimelineRenderer::drawLoopTimeline(juce::Graphics &g, const LoopParams &par
   juce::Graphics::ScopedSaveState savedState(g);
   g.reduceClipRegion(loopClipArea);
 
-  g.setColour(juce::Colour(0xFF232323u));
+  g.setColour(APP_COLOR_TIMELINE);
   g.fillRect(loopArea);
 
   g.setColour(markerColour);
@@ -234,9 +233,9 @@ void TimelineRenderer::drawLoopTimeline(juce::Graphics &g, const LoopParams &par
                        0.0f,
                        static_cast<float>(params.componentWidth - scrollBarSize));
 
-  const auto baseColor = juce::Colour(0xFF888888u);
+  const auto baseColor = APP_COLOR_TEXT_MUTED;
   const auto edgeColor =
-      params.loopEnabled ? baseColor : juce::Colour(0xFF3E3E3Eu);
+      params.loopEnabled ? baseColor : APP_COLOR_BORDER;
   double loopStartSeconds = params.loopStartSeconds;
   double loopEndSeconds = params.loopEndSeconds;
   if (loopStartSeconds > loopEndSeconds)

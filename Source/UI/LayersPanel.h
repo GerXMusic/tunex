@@ -23,7 +23,7 @@ class LayersPanel : public juce::Component,
                     private juce::Button::Listener
 {
 public:
-    static constexpr int sectionHeaderHeight = 18;
+    static constexpr int sectionHeaderHeight = 24;
     static constexpr int switchRowHeight = 34;
     static constexpr int switchWidth = 40;
     static constexpr int switchLabelX = 35;
@@ -43,6 +43,7 @@ public:
 
     void setUseDawTrackColour(bool use);
     bool getUseDawTrackColour() const { return useDawTrackColour; }
+    void refreshTheme();
 
     int getPreferredHeight() const override;
     void paint(juce::Graphics& g) override;

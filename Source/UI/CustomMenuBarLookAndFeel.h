@@ -25,9 +25,9 @@ public:
         juce::Path shape;
         shape.addRoundedRectangle(area, 8.0f);
 
-        g.setColour(APP_COLOR_SURFACE_ALT.withMultipliedBrightness(0.92f));
+        g.setColour(APP_COLOR_SURFACE_RAISED);
         g.fillPath(shape);
-        g.setColour(APP_COLOR_BORDER.withAlpha(0.6f));
+        g.setColour(APP_COLOR_BORDER);
         g.strokePath(shape, juce::PathStrokeType(0.75f));
     }
 
@@ -48,13 +48,12 @@ public:
         }
         else
         {
-            auto textColourToUse = textColour != nullptr ? *textColour
-                                 : findColour(juce::PopupMenu::textColourId);
+            auto textColourToUse = APP_COLOR_TEXT_PRIMARY;
 
             if (isHighlighted && isActive)
             {
                 // Pill-shaped highlight
-                g.setColour(juce::Colour(0xFF191818u));
+                g.setColour(APP_COLOR_BUTTON_ACTIVE);
                 g.fillRoundedRectangle(area.toFloat().reduced(4.0f, 1.0f), 6.0f);
                 textColourToUse = APP_COLOR_TEXT_PRIMARY;
             }
@@ -125,7 +124,7 @@ public:
         if (isMenuOpen || isMouseOverItem)
         {
             // Subtle rounded highlight instead of solid primary block
-            g.setColour(juce::Colour(0xFF191818u));
+            g.setColour(APP_COLOR_BUTTON_ACTIVE);
             g.fillRoundedRectangle(juce::Rectangle<float>(1.0f, 2.0f,
                 static_cast<float>(width) - 2.0f, static_cast<float>(height) - 4.0f), 5.0f);
         }

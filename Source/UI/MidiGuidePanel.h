@@ -43,6 +43,7 @@ public:
     void paint(juce::Graphics& g) override;
     void resized() override;
     void refreshLocalisedText();
+    void refreshTheme();
 
     void setGuides(const juce::StringArray& labels, const juce::StringArray& ids,
                    int selectedIndex);
@@ -100,13 +101,13 @@ private:
     void publishRowsToTheList();
     int displayIndexForCanonical(int canonical) const;
 
-    static constexpr int kMarginX = 12;
-    static constexpr int kMarginY = 8;
-    static constexpr int kButtonRow = 30;
-    static constexpr int kRowGap = 6;
-    static constexpr int kSectionGap = 6;
-    static constexpr int kStatusHeight = 22;
-    static constexpr int kListGap = 4;
+    static constexpr int kMarginX = 6;
+    static constexpr int kMarginY = 6;
+    static constexpr int kButtonRow = 24;
+    static constexpr int kRowGap = 4;
+    static constexpr int kSectionGap = 4;
+    static constexpr int kStatusHeight = 20;
+    static constexpr int kListGap = 2;
 
     juce::TextButton importButton;
     juce::TextButton applyButton;

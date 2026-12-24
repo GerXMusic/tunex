@@ -2,10 +2,16 @@
 
 DarkLookAndFeel::DarkLookAndFeel()
 {
+    refreshThemeColors();
+}
+
+void DarkLookAndFeel::refreshThemeColors()
+{
     // ── PopupMenu ─────────────────────────────────────────────────
     setColour(juce::PopupMenu::backgroundColourId, juce::Colours::transparentBlack);
     setColour(juce::PopupMenu::textColourId, APP_COLOR_TEXT_PRIMARY);
-    setColour(juce::PopupMenu::highlightedBackgroundColourId, APP_COLOR_PRIMARY.withAlpha(0.15f));
+    setColour(juce::PopupMenu::highlightedBackgroundColourId,
+              APP_COLOR_BUTTON_ACTIVE.withAlpha(0.75f));
     setColour(juce::PopupMenu::highlightedTextColourId, APP_COLOR_TEXT_PRIMARY);
 
     // ── ComboBox ──────────────────────────────────────────────────
@@ -20,10 +26,10 @@ DarkLookAndFeel::DarkLookAndFeel()
     setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
 
     // ── TextButton ────────────────────────────────────────────────
-    setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF5B5B5Bu));
-    setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xFF3E3E3Eu));
-    setColour(juce::TextButton::textColourOffId, juce::Colour(0xFFEFEFEFu));
-    setColour(juce::TextButton::textColourOnId, juce::Colour(0xFFEFEFEFu));
+    setColour(juce::TextButton::buttonColourId, APP_COLOR_BUTTON);
+    setColour(juce::TextButton::buttonOnColourId, APP_COLOR_BUTTON_ACTIVE);
+    setColour(juce::TextButton::textColourOffId, APP_COLOR_TEXT_PRIMARY);
+    setColour(juce::TextButton::textColourOnId, APP_COLOR_TEXT_PRIMARY);
 
     // ── ListBox ───────────────────────────────────────────────────
     setColour(juce::ListBox::backgroundColourId, APP_COLOR_SURFACE);
@@ -31,8 +37,8 @@ DarkLookAndFeel::DarkLookAndFeel()
     setColour(juce::ListBox::outlineColourId, APP_COLOR_BORDER_SUBTLE);
 
     // ── ScrollBar ─────────────────────────────────────────────────
-    setColour(juce::ScrollBar::thumbColourId, APP_COLOR_TEXT_MUTED.withAlpha(0.28f));
-    setColour(juce::ScrollBar::trackColourId, juce::Colours::transparentBlack);
+    setColour(juce::ScrollBar::thumbColourId, APP_COLOR_SCROLLBAR_THUMB);
+    setColour(juce::ScrollBar::trackColourId, APP_COLOR_SCROLLBAR_TRACK);
 
     // ── TextEditor ────────────────────────────────────────────────
     setColour(juce::TextEditor::backgroundColourId, APP_COLOR_SURFACE);
@@ -50,10 +56,10 @@ DarkLookAndFeel::DarkLookAndFeel()
     setColour(juce::ProgressBar::backgroundColourId, APP_COLOR_SURFACE);
     setColour(juce::ProgressBar::foregroundColourId, APP_COLOR_PRIMARY);
 
-    // ── TooltipWindow ────────────────────────────────────────────
-    setColour(juce::TooltipWindow::backgroundColourId, juce::Colour(0xFF232323u));
-    setColour(juce::TooltipWindow::outlineColourId, juce::Colour(0xFF3C3C3Cu));
-    setColour(juce::TooltipWindow::textColourId, juce::Colour(0xFF9B9B9Bu));
+    // ── TooltipWindow ─────────────────────────────────────────────
+    setColour(juce::TooltipWindow::backgroundColourId, APP_COLOR_SURFACE_RAISED);
+    setColour(juce::TooltipWindow::outlineColourId, APP_COLOR_BORDER);
+    setColour(juce::TooltipWindow::textColourId, APP_COLOR_TEXT_PRIMARY);
 
     // Keep JUCE's standard tooltip renderer, but give its default text layout
     // the same platform UI face used by the rest of the application.
@@ -203,15 +209,19 @@ void DarkLookAndFeel::drawTickBox(juce::Graphics& g, juce::Component& component,
 
     juce::Rectangle<float> track(trackX, trackY, trackW, trackH);
 
+    const auto trackOff = APP_COLOR_SURFACE_ALT.interpolatedWith(
+        APP_COLOR_TEXT_MUTED, 0.18f);
     if (ticked)
     {
-        g.setColour(juce::Colour(0xFF575757u).withMultipliedAlpha(alpha));
+        g.setColour(APP_COLOR_PRIMARY.withMultipliedAlpha(alpha));
         g.fillRoundedRectangle(track, trackRadius);
     }
     else
     {
-        g.setColour(juce::Colour(0xFF30302Eu).withMultipliedAlpha(alpha));
+        g.setColour(trackOff.withMultipliedAlpha(alpha));
         g.fillRoundedRectangle(track, trackRadius);
+        g.setColour(APP_COLOR_BORDER_HIGHLIGHT.withMultipliedAlpha(alpha));
+        g.drawRoundedRectangle(track.reduced(0.5f), trackRadius, 1.0f);
     }
 
     // Thumb circle
@@ -220,7 +230,8 @@ void DarkLookAndFeel::drawTickBox(juce::Graphics& g, juce::Component& component,
     const float thumbX = ticked ? (trackX + trackW - thumbD - thumbPad) : (trackX + thumbPad);
     const float thumbY = trackY + thumbPad;
 
-    g.setColour((ticked ? juce::Colours::white : juce::Colour(0xFF575757u))
+    g.setColour((ticked ? APP_COLOR_SURFACE_RAISED
+                        : APP_COLOR_SURFACE_RAISED.darker(0.08f))
                     .withMultipliedAlpha(alpha));
     g.fillEllipse(thumbX, thumbY, thumbD, thumbD);
 }
@@ -313,10 +324,15 @@ void DarkLookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& butt
                           .withMultipliedAlpha(button.isEnabled() ? 1.0f : 0.5f);
 
     if (baseColour.getAlpha() > 0 && (shouldDrawButtonAsDown || shouldDrawButtonAsHighlighted))
-        baseColour = baseColour.contrasting(shouldDrawButtonAsDown ? 0.2f : 0.05f);
+    {
+        baseColour = baseColour.interpolatedWith(
+            APP_COLOR_BUTTON_ACTIVE,
+            shouldDrawButtonAsDown ? 0.55f : 0.22f);
+        baseColour = baseColour.withMultipliedAlpha(button.isEnabled() ? 1.0f : 0.5f);
+    }
 
     g.setColour(shouldDrawButtonAsDown
-                    ? findColour(juce::TextButton::buttonOnColourId)
+                    ? button.findColour(juce::TextButton::buttonOnColourId)
                     : baseColour);
 
     const auto flatOnLeft = button.isConnectedOnLeft();
@@ -336,13 +352,16 @@ void DarkLookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& butt
                                  !(flatOnRight || flatOnBottom));
 
         g.fillPath(path);
-
-        g.setColour(button.findColour(juce::ComboBox::outlineColourId));
+        g.setColour(APP_COLOR_BORDER.withAlpha(button.isEnabled() ? 0.75f : 0.35f));
         g.strokePath(path, juce::PathStrokeType(1.0f));
     }
     else
     {
+        // A soft neutral border makes the grey/accent-tinted buttons read as
+        // buttons on both the light and dark surfaces.
         g.fillRoundedRectangle(bounds, cornerSize);
+        g.setColour(APP_COLOR_BORDER.withAlpha(button.isEnabled() ? 0.75f : 0.35f));
+        g.drawRoundedRectangle(bounds.reduced(0.5f), cornerSize, 1.0f);
     }
 }
 

@@ -97,14 +97,7 @@ void SettingsOverlayController::showSettings()
     settings->onThemeChanged = [&owner = owner](int mode, int hue)
     {
       applyUiTheme(mode, hue);
-      owner.refreshEditorChrome();
-      owner.toolbar.repaint();
-      owner.parameterPanel.repaint();
-      owner.layersPanel.repaint();
-      owner.variAudioInspector.repaint();
-      owner.pianoRollView.repaint();
-      owner.pianoRoll.repaint();
-      owner.repaint();
+      owner.refreshEditorTheme();
     };
     owner.addAndMakeVisible(owner.settingsOverlay.get());
     owner.settingsOverlay->setVisible(false);
@@ -228,6 +221,7 @@ void SettingsOverlayController::showSettings()
   // language/theme controls in sync if another panel changed them.
   if (auto *component = owner.settingsOverlay->getSettingsComponent())
     component->loadSettings();
+  owner.settingsOverlay->refreshTheme();
   owner.settingsOverlay->setBounds(owner.getLocalBounds());
   owner.settingsOverlay->setVisible(true);
   owner.settingsOverlay->toFront(true);

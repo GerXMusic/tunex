@@ -38,6 +38,8 @@ public:
     void resized() override;
 
     void refreshLocalisedText();
+    /** Re-applies the palette to every inspector control after a theme change. */
+    void refreshTheme();
     /** Re-reads snap state and slider values now (they are also polled). */
     void refresh() { refreshFromProject(); }
     /** True when that row is showing the mixed placeholder (N8, D-348). */

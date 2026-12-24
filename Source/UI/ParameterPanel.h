@@ -32,6 +32,8 @@ public:
 
     /** Re-applies every caption and tooltip after a language change. */
     void refreshLocalisedText();
+    /** Re-applies the palette to the parameter panel labels/cards. */
+    void refreshTheme();
 
     void setUiBrightness(double brightnessPercent);
     // D-452: global visual height of every note waveform (100 = default).

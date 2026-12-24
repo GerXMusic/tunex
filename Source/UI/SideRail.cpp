@@ -1,5 +1,7 @@
 #include "SideRail.h"
 #include "Components/AppFont.h"
+#include "Workspace/PanelContent.h"
+#include <algorithm>
 
 SideRail::RailButton::RailButton(const juce::String& name, GuiIcon iconToDraw)
     : juce::Button(name), icon(iconToDraw)
@@ -60,13 +62,18 @@ void SideRail::addPanel(const juce::String& id, const juce::String& title,
     item.content = content;
     item.width = drawerWidth;
     item.available = content != nullptr;
-    items.push_back(std::move(item));
-
     if (content != nullptr)
     {
-        content->setVisible(false);
-        addChildComponent(content);
+        item.viewport = std::make_unique<juce::Viewport>();
+        item.viewport->setScrollBarsShown(true, false);
+        item.viewport->setScrollBarThickness(APP_SCROLLBAR_THICKNESS);
+        item.viewport->setScrollOnDragMode(juce::Viewport::ScrollOnDragMode::never);
+        item.viewport->setViewedComponent(content, false);
+        styleCanvasScrollBar(item.viewport->getVerticalScrollBar());
+        item.viewport->setVisible(false);
+        addChildComponent(*item.viewport);
     }
+    items.push_back(std::move(item));
     rebuildButtons();
 }
 
@@ -160,8 +167,8 @@ void SideRail::setOpenId(const juce::String& id)
         return;
 
     if (auto* previous = findItem(openId))
-        if (previous->content != nullptr)
-            previous->content->setVisible(false);
+        if (previous->viewport != nullptr)
+            previous->viewport->setVisible(false);
 
     openId = id;
     // The open drawer's icon is highlighted, so the rail shows which panel is
@@ -170,10 +177,11 @@ void SideRail::setOpenId(const juce::String& id)
         if (buttons[i] != nullptr)
             buttons[i]->setActive(items[i].id == openId);
     if (auto* item = findItem(openId))
-        if (item->content != nullptr)
+        if (item->viewport != nullptr)
         {
             item->content->setVisible(true);
-            item->content->toFront(false);
+            item->viewport->setVisible(true);
+            item->viewport->toFront(false);
         }
     closeButton->setVisible(openId.isNotEmpty());
     if (openId.isNotEmpty())
@@ -265,8 +273,29 @@ void SideRail::resized()
     if (const auto* item = findItem(openId))
     {
         drawerBounds = { railWidth, 0, item->width, getHeight() };
-        if (item->content != nullptr)
-            item->content->setBounds(drawerBounds.withTrimmedTop(headerHeight));
+        auto drawerArea = drawerBounds.withTrimmedTop(headerHeight);
+        if (item->viewport != nullptr && item->content != nullptr)
+        {
+            item->viewport->setBounds(drawerArea);
+            const int viewportHeight = juce::jmax(1, drawerArea.getHeight());
+            int wantedHeight = viewportHeight;
+            if (const auto* panelContent =
+                    dynamic_cast<const PanelContent*>(item->content))
+                wantedHeight = juce::jmax(viewportHeight,
+                                          panelContent->getPreferredHeight());
+            else if (item->content->getHeight() > viewportHeight)
+                wantedHeight = item->content->getHeight();
+            const bool needsBar = wantedHeight > viewportHeight;
+            const int barWidth =
+                needsBar ? item->viewport->getScrollBarThickness() : 0;
+            item->content->setBounds(
+                0, 0, juce::jmax(1, drawerArea.getWidth() - barWidth),
+                wantedHeight);
+        }
+        else if (item->content != nullptr)
+        {
+            item->content->setBounds(drawerArea);
+        }
 
         closeButton->setBounds(drawerBounds.getRight() - 30, 7, 22, 22);
     }
@@ -274,9 +303,17 @@ void SideRail::resized()
     {
         closeButton->setBounds({});
         for (auto& item : items)
-            if (item.content != nullptr)
-                item.content->setBounds({});
+            if (item.viewport != nullptr)
+                item.viewport->setBounds({});
     }
+}
+
+void SideRail::refreshTheme()
+{
+    for (auto& item : items)
+        if (item.viewport != nullptr)
+            refreshCanvasScrollBar(item.viewport->getVerticalScrollBar());
+    repaint();
 }
 
 void SideRail::paint(juce::Graphics& g)
