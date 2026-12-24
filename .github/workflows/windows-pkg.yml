@@ -89,6 +89,8 @@ jobs:
           New-Item -ItemType Directory -Path $vstStage -Force | Out-Null
           Copy-Item 'dist/release/TuneX.vst3' $vstStage -Recurse -Force
           Copy-Item 'README.md','MANUAL.md','packaging/windows/UNINSTALL-Windows.cmd' $vstStage -Force
+          New-Item -ItemType Directory -Path (Join-Path $vstStage 'docs') -Force | Out-Null
+          Copy-Item 'docs/manual' (Join-Path $vstStage 'docs') -Recurse -Force
           Compress-Archive -Path (Join-Path $vstStage '*') -DestinationPath 'dist/TuneX.vst3.zip' -CompressionLevel Optimal
           $stage = 'dist/installer-stage'
           if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
@@ -185,8 +187,14 @@ jobs:
           New-Item -ItemType Directory -Path $bundle -Force | Out-Null
           Copy-Item $env:SETUP (Join-Path $bundle (Split-Path -Leaf $env:SETUP)) -Force
           Copy-Item 'README.md','MANUAL.md','packaging/windows/UNINSTALL-Windows.cmd' $bundle -Force
-          $hashes = Get-ChildItem $bundle -File | Get-FileHash -Algorithm SHA256
-          $lines = $hashes | ForEach-Object { "$($_.Hash)  $((Split-Path -Leaf $_.Path))" }
+          New-Item -ItemType Directory -Path (Join-Path $bundle 'docs') -Force | Out-Null
+          Copy-Item 'docs/manual' (Join-Path $bundle 'docs') -Recurse -Force
+          $bundleRoot = (Resolve-Path $bundle).Path
+          $lines = Get-ChildItem $bundle -File -Recurse | Sort-Object FullName | ForEach-Object {
+            $relativePath = $_.FullName.Substring($bundleRoot.Length + 1).Replace('\', '/')
+            $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+            "$hash  $relativePath"
+          }
           ($lines -join "`n") + "`n" | Set-Content -Path (Join-Path $bundle 'SHA256SUMS.txt') -Encoding ascii
           $zip = "dist/TuneX-$env:VERSION-Windows-x64.zip"
           Compress-Archive -Path (Join-Path $bundle '*') -DestinationPath $zip -CompressionLevel Optimal

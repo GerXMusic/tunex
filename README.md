@@ -1,5 +1,5 @@
 <div align="center">
-  <h1>TuneX 0.6.3</h1>
+  <h1>TuneX</h1>
   <p>Editor monofónico de afinación vocal, estilo VariAudio/Melodyne, como plugin VST3 / ARA 2.<br>
   A monophonic vocal pitch editor with VariAudio/Melodyne-style controls, shipped as a VST3 / ARA 2 plug-in.</p>
 </div>
@@ -8,7 +8,9 @@ TuneX es **gratis y de código abierto** (AGPL-3.0). No se vende. Está pensado
 para voces monofónicas: afinar, mover notas, corregir vibrato, modelar
 formantes, separar sílabas, crear armonías y trabajar con guías MIDI.
 
-- **Manual de uso:** [MANUAL.md](MANUAL.md).
+- **[Manual ilustrado de TuneX](MANUAL.md):** primera edición en REAPER, referencia
+  por herramienta y GIF de los gestos. En el ZIP, abre `docs/manual/index.html`
+  para leerlo en el navegador y reproducir los GIF.
 - **Descargas:** [github.com/GerXMusic/tunex/releases](https://github.com/GerXMusic/tunex/releases).
 - **Código:** [github.com/GerXMusic/tunex](https://github.com/GerXMusic/tunex).
 
@@ -88,10 +90,10 @@ formantes, separar sílabas, crear armonías y trabajar con guías MIDI.
   motor se bloquea mientras el transporte suena (0.5.8).
 - **Armonía a un clic:** tercera, cuarta, quinta, sexta u octava, arriba o
   abajo, según la escala elegida.
-- **Guías MIDI:** importar el MIDI del proyecto, capas por pista, fantasmas y
-  aplicación sobre las notas.
-- **ARA 2:** análisis de todo el proyecto en hosts compatibles. Sin ARA, el
-  plugin funciona como inserto normal con captura.
+- **Guías MIDI:** importar un archivo o recibir MIDI del proyecto mediante el
+  [compañero o el ReaScript](MANUAL.md#importar-y-usar-una-guía).
+- **ARA 2:** lectura directa del audio en hosts compatibles. Consulta la
+  [limitación de captura sin ARA](MANUAL.md#trabajar-sin-ara).
 - **Deshacer/rehacer, guardar y reabrir** con el estado del editor.
 - **Seis idiomas:** español, inglés, japonés, coreano, chino simplificado y
   chino tradicional.
@@ -114,8 +116,8 @@ formantes, separar sílabas, crear armonías y trabajar con guías MIDI.
 
 ### Windows
 
-1. Descarga `TuneX-0.5.20-Windows-x64.zip`, descomprímelo y ejecuta
-   `TuneX-0.5.20-Windows-x64-Setup.exe`.
+1. Descarga el ZIP de Windows x64 de la versión que quieras instalar,
+   descomprímelo y ejecuta el `Setup.exe` incluido.
 2. Si SmartScreen avisa, elige **Más información > Ejecutar de todas formas**
    (el instalador no está firmado).
 3. Reinicia el DAW y vuelve a escanear plugins.
@@ -125,8 +127,8 @@ Desinstalar: **Configuración > Aplicaciones > TuneX**, o el
 
 ### macOS
 
-1. Descarga `TuneX-0.5.20-macOS-arm64.zip`, descomprímelo y abre
-   `TuneX-0.5.20-macOS-arm64.pkg`.
+1. Descarga el ZIP de macOS arm64 de la versión que quieras instalar,
+   descomprímelo y abre el `.pkg` incluido.
 2. Si Gatekeeper lo bloquea, ve a **Ajustes del Sistema > Privacidad y
    seguridad** y pulsa **Abrir igualmente** (el paquete no está notarizado).
 3. Reinicia el DAW y vuelve a escanear plugins.
@@ -145,8 +147,8 @@ y `~/Library/Application Support/GerX/TuneX` (ver el manual).
 - **El conteo y las fronteras de notas pueden variar** entre análisis por el
   modelo GAME (no determinista). El audio de una misma sesión no cambia por
   eso.
-- **El motor Pitchcore no reajusta el tiempo** (ignora `sourceFrame`); para
-  mover o estirar notas usa Clásico o Vocoder.
+- **La edición de tiempo funciona con los tres motores** en 0.6.12; consulta
+  [Tiempo y separación](MANUAL.md#tiempo-y-separación).
 - **El vocoder usa pesos CC BY-NC-SA 4.0**: el proyecto se puede publicar
   gratis, pero no vender ni usar como parte de un producto o servicio de pago.
 - **Los instaladores no están firmados ni notarizados.** Windows SmartScreen y

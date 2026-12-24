@@ -194,7 +194,9 @@ jobs:
           cp "$PKG" "$bundle/"
           cp README.md MANUAL.md packaging/macos/UNINSTALL-macOS.command "$bundle/"
           chmod +x "$bundle/UNINSTALL-macOS.command"
-          (cd "$bundle" && shasum -a 256 * > SHA256SUMS.txt)
+          mkdir -p "$bundle/docs"
+          cp -R docs/manual "$bundle/docs/"
+          (cd "$bundle" && find . -type f ! -name SHA256SUMS.txt -exec shasum -a 256 {} + > SHA256SUMS.txt)
           (cd "$bundle" && zip -r -X "../TuneX-$VERSION-macOS-arm64.zip" .)
           unzip -l "dist/TuneX-$VERSION-macOS-arm64.zip"
           du -h "dist/TuneX-$VERSION-macOS-arm64.zip"

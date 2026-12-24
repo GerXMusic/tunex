@@ -1,0 +1,1123 @@
+<!doctype html>
+<!-- Generado a partir de MANUAL.md con tools/docs/build-manual.py. -->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Guía ilustrada de TuneX: afinación, tiempo, capas y flujo de trabajo con ARA.">
+<title>Manual de TuneX</title>
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #f4f1f8;
+    --surface: #fff;
+    --line: #e3ddec;
+    --ink: #252033;
+    --muted: #60566f;
+    --accent: #5835a3;
+    --accent-light: #efe7fc;
+    --dark: #1a1429;
+    --radius: 22px;
+    font: 16px/1.62 system-ui, "Segoe UI", sans-serif;
+    background: var(--paper);
+    color: var(--ink);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  [hidden] { display: none !important; }
+  a { color: var(--accent); text-underline-offset: .2em; }
+  :focus-visible { outline: 3px solid #8a58d2; outline-offset: 3px; }
+  button, input { font: inherit; }
+  h1, h2, h3 { line-height: 1.16; text-wrap: balance; }
+  h2, h3 { scroll-margin-top: 24px; }
+
+  .skip { position: absolute; left: 16px; top: 16px; z-index: 1; padding: 8px 14px; background: var(--surface); }
+  .skip:not(:focus) { clip-path: inset(50%); }
+  .shell { max-width: 1330px; margin: auto; padding-inline: clamp(16px, 3.1vw, 44px); }
+  .masthead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-block: 20px;
+    font-size: .91rem;
+  }
+  .brand {
+    color: var(--ink);
+    text-decoration: none;
+    font-size: 1.26rem;
+    letter-spacing: .08em;
+    font-weight: 750;
+  }
+  .brand span { color: var(--accent); }
+  .masthead a:last-child { font-weight: 650; }
+
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr);
+    align-items: center;
+    gap: clamp(24px, 4vw, 56px);
+    padding: clamp(24px, 4vw, 56px);
+    border-radius: 28px;
+    background: radial-gradient(ellipse at 4% 0%, #382354, var(--dark) 65%);
+    color: #f9f6ff;
+    box-shadow: 0 12px 40px #26153926;
+  }
+  .hero h1 {
+    margin: .15em 0 .25em;
+    font-size: clamp(2.4rem, 4.55vw, 4.45rem);
+    letter-spacing: -.06em;
+  }
+  .hero-text { display: flex; flex-direction: column; }
+  .hero-text p { color: #e0d6ee; margin: 0 0 18px; }
+  .hero-text p:first-of-type {
+    order: -1;
+    margin-bottom: 4px;
+    color: #d9befd;
+    font-size: .82rem;
+    letter-spacing: .085em;
+    text-transform: uppercase;
+  }
+  .hero-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-top: 4px; }
+  .hero a { color: #f4e8ff; }
+  .hero a.primary {
+    display: inline-block;
+    padding: 10px 16px;
+    background: #f0e4ff;
+    color: #302048;
+    border-radius: 10px;
+    text-decoration: none;
+    font-weight: 700;
+  }
+  .hero a.primary:hover { background: #fff; }
+  .hero-visual { min-width: 0; }
+  .hero-visual figure { margin: 0; }
+  .hero-visual img { width: 100%; }
+  .hero-caption {
+    display: block;
+    margin-top: 9px;
+    color: #dfd1f3;
+    font-size: .78rem;
+    letter-spacing: .045em;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(205px, 240px) minmax(0, 1fr);
+    gap: clamp(18px, 2.6vw, 34px);
+    align-items: start;
+    margin: 28px 0 42px;
+  }
+  .index {
+    position: sticky;
+    top: 20px;
+    max-height: calc(100dvh - 40px);
+    overflow: auto;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 17px 13px 15px;
+  }
+  .index-label {
+    margin: 0 8px 10px;
+    font-size: .78rem;
+    color: var(--muted);
+    letter-spacing: .13em;
+    text-transform: uppercase;
+    font-weight: 750;
+  }
+  .search { margin: 0 7px 10px; }
+  .search input {
+    width: 100%;
+    margin-top: 3px;
+    border: 1px solid #ab9bbd;
+    border-radius: 8px;
+    background: #fbfaff;
+    color: var(--ink);
+    padding: 6px 9px;
+    font-size: .94rem;
+  }
+  .search label, .search p { color: var(--muted); font-size: .81rem; }
+  .search p { margin: 4px 0 0; }
+  .index ul { list-style: none; margin: 0; padding: 0; }
+  .index a {
+    display: flex;
+    gap: 9px;
+    align-items: baseline;
+    border-radius: 7px;
+    padding: 6px 7px;
+    color: var(--ink);
+    text-decoration: none;
+    font-size: .88rem;
+    line-height: 1.34;
+    font-weight: 580;
+  }
+  .index a:hover { background: var(--accent-light); }
+  .index a span { font-size: .76rem; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .index a.back { border-top: 1px solid var(--line); border-radius: 0; margin-top: 10px; color: var(--accent); }
+
+  .chapter, .routes {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: clamp(18px, 3.5vw, 44px);
+    margin-bottom: 20px;
+  }
+  .routes { padding-block: 20px; }
+  .routes p:last-child { margin-bottom: 0; color: var(--muted); font-size: .92rem; }
+  .chapter-number {
+    margin: 0 0 7px;
+    color: var(--accent);
+    font-size: .77rem;
+    font-weight: 750;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+  }
+  .chapter h2 {
+    margin: 0 0 .53em;
+    font-size: clamp(1.75rem, 3.1vw, 2.7rem);
+    letter-spacing: -.041em;
+  }
+  .chapter h3 { margin: 1.65em 0 .6em; font-size: 1.27rem; letter-spacing: -.014em; }
+  .chapter :last-child { margin-bottom: 0; }
+  p { margin: .75em 0 1em; }
+  ol { padding-left: 1.65em; }
+  ul { padding-left: 1.22em; }
+  li + li { margin-top: .43em; }
+  .index li + li { margin: 0; }
+  li::marker { color: var(--accent); font-weight: 690; }
+  strong { font-weight: 720; }
+  code {
+    background: var(--accent-light);
+    border-radius: .25em;
+    padding: .1em .28em;
+    font-size: .86em;
+    overflow-wrap: anywhere;
+  }
+  table {
+    width: 100%;
+    margin-block: 1rem 1.45rem;
+    border: 1px solid var(--line);
+    border-spacing: 0;
+    border-radius: 10px;
+    overflow: hidden;
+    line-height: 1.45;
+    font-size: .94rem;
+    overflow-wrap: anywhere;
+  }
+  th, td { padding: .69em .8em; vertical-align: top; text-align: left; }
+  th { background: #ede6f7; color: #382850; }
+  tr + tr td { border-top: 1px solid var(--line); }
+  tr:nth-child(even) td { background: #fbf9fd; }
+  figure { margin: 1.35rem 0 1.55rem; }
+  figure img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border: 1px solid #392f46;
+    border-radius: 10px;
+    background: #201b2b;
+  }
+  .still { display: inline-block; max-width: 100%; vertical-align: top; border-radius: 10px; }
+  .still:hover img { border-color: #9f79e4; }
+  .demo-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-top: 9px; font-size: .89rem; }
+  .demo-actions button {
+    color: #fff;
+    background: var(--accent);
+    border: 0;
+    border-radius: 8px;
+    padding: 6px 13px;
+    cursor: pointer;
+    font-weight: 675;
+  }
+  .demo-actions button:hover { background: #452682; }
+  figcaption { margin-top: 7px; color: var(--muted); font-size: .92rem; }
+  footer { border-top: 1px solid var(--line); padding-block: 16px 30px; font-size: .88rem; color: var(--muted); }
+  @media (max-width: 800px) {
+    .hero, .layout { grid-template-columns: minmax(0, 1fr); }
+    .hero-visual { max-width: 560px; }
+    .index { position: static; max-height: none; }
+    .index ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 420px) {
+    .masthead { padding-block: 13px; }
+    .chapter, .routes { padding-inline: 15px; }
+    th, td { padding: .57em .55em; }
+  }
+  @media print {
+    :root { background: #fff; color: #171717; font-size: 10pt; }
+    .masthead, .index, .hero-actions, .demo-actions, footer { display: none; }
+    .layout { display: block; }
+    .hero { color: inherit; background: none; padding: 0; box-shadow: none; }
+    .hero p, .hero-text p:first-of-type, .hero-caption { color: #222; }
+    .chapter, .routes { border: 0; padding: 0; }
+    h2, h3 { break-after: avoid; }
+    figure, tr { break-inside: avoid; }
+    figure.demo img[hidden] { display: block !important; }
+    figure.demo img.animated { display: none; }
+    .skip { display: none; }
+  }
+</style>
+</head>
+<body id="inicio">
+<a href="#contenido" class="skip">Saltar al contenido</a>
+<div class="shell">
+  <header class="masthead">
+    <a href="#inicio" class="brand">Tune<span>X</span></a>
+    <a href="../../MANUAL.md">Versión Markdown</a>
+  </header>
+  <div class="hero">
+    <div class="hero-text">
+      <h1 id="manual-de-tunex">Manual de TuneX</h1>
+<p><strong>TuneX 0.6.12 · Guía de usuario en español</strong></p>
+<p>Afina una toma, ajusta el ritmo de una frase o cambia su expresión nota a nota.
+TuneX trabaja sobre grabaciones <strong>monofónicas</strong>: una voz o un instrumento que toca
+una nota a la vez. En un DAW compatible con ARA 2, puedes editar desde el proyecto y
+seguir trabajando con los archivos de audio originales.</p>
+
+      <div class="hero-actions">
+        <a class="primary" href="#tu-primera-edición">Haz tu primera edición</a>
+        <a href="#cómo-leer-el-editor">Ver el mapa del editor</a>
+      </div>
+    </div>
+    <div class="hero-visual">
+      <figure><a class="still" href="media/portada.png" aria-label="Ampliar: Una frase vocal analizada en el editor de TuneX, con las notas en violeta y la curva de afinación en blanco."><img src="media/portada.png" width="875" height="564" alt="Una frase vocal analizada en el editor de TuneX, con las notas en violeta y la curva de afinación en blanco." loading="eager" decoding="async"></a></figure>
+
+      <small class="hero-caption">Una toma vocal en el piano roll de TuneX · captura real</small>
+    </div>
+  </div>
+  <div class="layout">
+    <aside class="index">
+      <nav aria-label="Capítulos del manual">
+        <p class="index-label">En esta guía</p>
+        <div class="search" hidden>
+          <label for="chapter-search">Buscar en los capítulos</label>
+          <input type="search" id="chapter-search" placeholder="Ej. vibrato">
+          <p id="search-status" role="status" hidden></p>
+        </div>
+        <ul>
+          <li><a href="#instalación"><span>01</span>Instalación</a></li>
+<li><a href="#tu-primera-edición"><span>02</span>Tu primera edición</a></li>
+<li><a href="#cómo-leer-el-editor"><span>03</span>Cómo leer el editor</a></li>
+<li><a href="#afinación-y-curvas"><span>04</span>Afinación y curvas</a></li>
+<li><a href="#tiempo-y-separación"><span>05</span>Tiempo y separación</a></li>
+<li><a href="#formantes-amplitud-y-fades"><span>06</span>Formantes, amplitud y fades</a></li>
+<li><a href="#macros"><span>07</span>Macros</a></li>
+<li><a href="#capas-guías-midi-y-armonía"><span>08</span>Capas, guías MIDI y armonía</a></li>
+<li><a href="#motores-y-ajustes"><span>09</span>Motores y ajustes</a></li>
+<li><a href="#guardar-y-entregar"><span>10</span>Guardar y entregar</a></li>
+<li><a href="#atajos-y-gestos"><span>11</span>Atajos y gestos</a></li>
+<li><a href="#resolver-problemas"><span>12</span>Resolver problemas</a></li>
+<li><a href="#créditos-y-licencias"><span>13</span>Créditos y licencias</a></li>
+        </ul>
+        <a href="#inicio" class="back">↑ Volver al inicio</a>
+      </nav>
+    </aside>
+    <main id="contenido">
+      <div class="routes">
+        <table>
+<thead>
+<tr>
+<th>Si quieres…</th>
+<th>Empieza aquí</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Abrir el plugin y probarlo con una voz</td>
+<td><a href="#tu-primera-edici%C3%B3n">Tu primera edición</a></td>
+</tr>
+<tr>
+<td>Entender lo que ves en pantalla</td>
+<td><a href="#c%C3%B3mo-leer-el-editor">Cómo leer el editor</a></td>
+</tr>
+<tr>
+<td>Afinar una nota, conservar su vibrato o dibujar encima</td>
+<td><a href="#afinaci%C3%B3n-y-curvas">Afinación y curvas</a></td>
+</tr>
+<tr>
+<td>Mover un ataque, alargar una vocal o cortar una sílaba</td>
+<td><a href="#tiempo-y-separaci%C3%B3n">Tiempo y separación</a></td>
+</tr>
+<tr>
+<td>Cambiar timbre o volumen</td>
+<td><a href="#formantes-amplitud-y-fades">Formantes, amplitud y fades</a></td>
+</tr>
+<tr>
+<td>Corregir, cuantizar o nivelar varias notas</td>
+<td><a href="#macros">Macros</a></td>
+</tr>
+<tr>
+<td>Afinar con una referencia MIDI o preparar una segunda voz</td>
+<td><a href="#capas-gu%C3%ADas-midi-y-armon%C3%ADa">Capas, guías MIDI y armonía</a></td>
+</tr>
+<tr>
+<td>Elegir motor, guardar o resolver un problema</td>
+<td><a href="#motores-y-ajustes">Motores y ajustes</a> · <a href="#guardar-y-entregar">Guardar y entregar</a> · <a href="#resolver-problemas">Resolver problemas</a></td>
+</tr>
+</tbody>
+</table>
+<p>Las imágenes y los GIF muestran TuneX 0.6.12 en REAPER 7.86 con un fragmento de
+una toma vocal. Las animaciones son silenciosas e incluyen instrucciones en
+texto. En Markdown, pulsa la miniatura de un gesto para abrir su GIF. En la
+copia descargada, <code>docs/manual/index.html</code> abre la edición para navegador y
+permite reproducir y detener los GIF.</p>
+
+      </div>
+      <section class="chapter" aria-labelledby="instalación">
+<p class="chapter-number">Capítulo 01</p>
+<h2 id="instalación">Instalación</h2>
+<p>Descarga el paquete correspondiente desde las
+<a href="https://github.com/GerXMusic/tunex/releases">publicaciones de TuneX</a>. Este manual
+describe la versión <strong>0.6.12</strong>; puedes comprobar la que cargó tu DAW en
+<strong>Ajustes → Acerca de</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>Sistema</th>
+<th>Formato y requisitos</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Windows 10/11, x64</td>
+<td>VST3. Para la distribución de Windows se incluye DirectML; el instalador también incluye el redistribuible de Visual C++ x64.</td>
+</tr>
+<tr>
+<td>macOS 13 o posterior, Apple silicon</td>
+<td>VST3 y Audio Unit. La distribución <code>arm64</code> es para Apple silicon. Usa VST3 para el flujo ARA de este manual.</td>
+</tr>
+</tbody>
+</table>
+<p>El DAW debe admitir <strong>ARA 2</strong> para abrir el audio de la pista o el ítem
+directamente. REAPER usa ARA con VST3. Si tu DAW admite el plugin como inserto
+pero carece de ARA —por ejemplo, el AU en Logic Pro nativo en Apple silicon—,
+consulta <a href="#trabajar-sin-ara">la limitación de captura</a>.</p>
+<h3 id="con-el-instalador">Con el instalador</h3>
+<ul>
+<li><strong>Windows:</strong> extrae el ZIP y abre <code>TuneX-&lt;versión&gt;-Windows-x64-Setup.exe</code>.
+Instala el bundle en <code>C:\Program Files\Common Files\VST3\TuneX.vst3</code> y los
+modelos en <code>C:\ProgramData\GerX\TuneX\models</code>. SmartScreen puede mostrar un
+aviso porque el instalador no está firmado.</li>
+<li><strong>macOS:</strong> extrae el ZIP y abre <code>TuneX-&lt;versión&gt;-macOS-arm64.pkg</code>. El paquete
+instala en tu carpeta de usuario. Si macOS bloquea el paquete oficial por
+falta de notarización, puedes autorizarlo desde <strong>Ajustes del Sistema →
+Privacidad y seguridad → Abrir igualmente</strong>.</li>
+</ul>
+<p>Cierra y vuelve a abrir el DAW al actualizar. Si TuneX no está en la lista de
+efectos, vuelve a escanear los plugins. Un proyecto abierto puede seguir usando
+el módulo anterior hasta reiniciar el DAW.</p>
+<h3 id="instalación-manual">Instalación manual</h3>
+<p>Conserva <code>TuneX.vst3</code> como bundle completo, con su carpeta <code>Contents</code>.
+Para una instalación sin instalador también necesitas el paquete de <strong>modelos</strong>;
+en Windows, instala el redistribuible de Visual C++ x64 si no está presente.</p>
+<table>
+<thead>
+<tr>
+<th>Componente</th>
+<th>Windows</th>
+<th>macOS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VST3</td>
+<td><code>C:\Program Files\Common Files\VST3\TuneX.vst3</code></td>
+<td><code>~/Library/Audio/Plug-Ins/VST3/TuneX.vst3</code></td>
+</tr>
+<tr>
+<td>AU (opcional)</td>
+<td>—</td>
+<td><code>~/Library/Audio/Plug-Ins/Components/TuneX.component</code></td>
+</tr>
+<tr>
+<td>Modelos</td>
+<td><code>%APPDATA%\GerX\TuneX\models</code> o <code>%PROGRAMDATA%\GerX\TuneX\models</code></td>
+<td><code>~/Library/Application Support/GerX/TuneX/models</code></td>
+</tr>
+</tbody>
+</table>
+<p>Evita una carpeta <code>models</code> dentro de otra <code>models</code>. Una instalación anterior
+puede conservar modelos en <code>Keinoaza/TuneX</code>; si el análisis informa que falta
+uno, comprueba qué copia de los modelos está usando el plugin.</p>
+</section>
+
+<section class="chapter" aria-labelledby="tu-primera-edición">
+<p class="chapter-number">Capítulo 02</p>
+<h2 id="tu-primera-edición">Tu primera edición</h2>
+<h3 id="abrir-una-toma-con-ara-en-reaper">Abrir una toma con ARA en REAPER</h3>
+<ol>
+<li>Coloca un clip de voz en una pista vacía. Una frase corta y seca facilita
+distinguir los ataques y el vibrato. Deja el transporte parado.</li>
+<li>En <strong>Options → Preferences → Plug-ins → ARA</strong>, comprueba que esté marcada
+<strong>Enable ARA for plug-ins that support it</strong>. Si cambias esta preferencia,
+reinicia REAPER.</li>
+<li>Abre <strong>FX</strong> en la pista y agrega <strong>VST3: TuneX (GerX)</strong>. Ese es el camino para
+editar los ítems de la pista desde la misma instancia. Si quieres trabajar
+con un solo ítem, abre su cadena <strong>Take FX</strong> y agrega TuneX ahí; elige uno
+de los dos flujos para esa toma.</li>
+<li>Abre la interfaz del efecto. TuneX lee el audio mediante ARA y muestra
+<strong>Analizando audio…</strong> mientras detecta la afinación y los límites. Espera
+hasta ver los segmentos de voz. En otros DAW, abre TuneX mediante el flujo
+ARA que ofrece ese host.</li>
+</ol>
+<figure><a class="still" href="media/reaper-ara.png" aria-label="Ampliar: Recorte de las preferencias de REAPER: la categoría ARA está seleccionada y la casilla para habilitar ARA aparece marcada y resaltada."><img src="media/reaper-ara.png" width="861" height="169" alt="Recorte de las preferencias de REAPER: la categoría ARA está seleccionada y la casilla para habilitar ARA aparece marcada y resaltada." loading="lazy" decoding="async"></a><figcaption>La casilla de habilitar ARA es independiente de la que agrupa las ediciones de las copias.</figcaption></figure>
+<figure><a class="still" href="media/reaper.png" aria-label="Ampliar: Cadena FX de la pista Voz principal en REAPER con VST3: TuneX (GerX) seleccionado y el piano roll abierto."><img src="media/reaper.png" width="1513" height="750" alt="Cadena FX de la pista Voz principal en REAPER con VST3: TuneX (GerX) seleccionado y el piano roll abierto." loading="lazy" decoding="async"></a><figcaption>En la cadena FX de la pista, abre TuneX. Las notas de la voz aparecen al terminar el análisis.</figcaption></figure>
+<h3 id="mover-comparar-y-deshacer">Mover, comparar y deshacer</h3>
+<ol>
+<li>Elige la <strong>herramienta principal</strong> (la flecha, <code>F1</code>). Haz clic en el centro
+de un segmento y arrástralo un poco <strong>hacia arriba</strong>. Su fila cambia; la
+duración y el lugar que ocupa dentro de la frase se mantienen.</li>
+<li>Suelta y espera a que termine la resíntesis. Si solo buscabas corregir una
+nota desafinada, puedes usar <strong>doble clic en el cuerpo</strong> o ajustar el
+deslizador <strong>Afinación</strong> del panel <strong>Nota</strong> para dosificar la corrección.</li>
+<li>Pulsa <strong>Bypass</strong> —a la derecha de la rejilla— y escucha el mismo pasaje
+desde el DAW. En gris ves la nota, la onda y la curva de la fuente. Pulsa
+otra vez para volver a la edición.</li>
+<li>Usa la flecha <strong>Deshacer</strong> de TuneX si prefieres el estado anterior.
+Guarda desde el DAW cuando estés conforme.</li>
+</ol>
+<figure class="demo" data-gif="media/afinar.gif"><img src="media/afinar.png" width="501" height="297" alt="GIF: un arrastre vertical con la herramienta principal sube una nota manteniendo sus dos bordes en el tiempo." loading="lazy" decoding="async"><div class="demo-actions"><button type="button" aria-label="Reproducir GIF: afinar" hidden>Reproducir GIF</button><a href="media/afinar.gif">Abrir GIF</a></div><figcaption>El cuerpo de la nota sirve para cambiar su altura. Un borde lateral se usa para ajustar el tiempo.</figcaption></figure>
+<figure class="demo" data-gif="media/bypass.gif"><img src="media/bypass.png" width="809" height="565" alt="GIF: el botón Bypass alterna entre la fuente gris y la versión editada en violeta." loading="lazy" decoding="async"><div class="demo-actions"><button type="button" aria-label="Reproducir GIF: bypass" hidden>Reproducir GIF</button><a href="media/bypass.gif">Abrir GIF</a></div><figcaption>Bypass compara dos estados conservando las ediciones. Deshacer retira la última acción del historial.</figcaption></figure>
+<h3 id="trabajar-sin-ara">Trabajar sin ARA</h3>
+<p>En un inserto normal, el DAW entrega a TuneX el audio a medida que lo reproduce.
+Ese modo depende de <strong>Capturar</strong> para llevar una pasada de audio al editor.
+En <strong>0.6.12</strong>, la barra del plugin no expone ese botón, así que un inserto
+sin ARA no permite iniciar una captura nueva desde la interfaz. Para editar
+una nueva toma con esta versión, abre el VST3 en un host compatible con ARA.</p>
+</section>
+
+<section class="chapter" aria-labelledby="cómo-leer-el-editor">
+<p class="chapter-number">Capítulo 03</p>
+<h2 id="cómo-leer-el-editor">Cómo leer el editor</h2>
+<figure><a class="still" href="media/editor.png" aria-label="Ampliar: Mapa numerado del editor: modos, herramientas, escala y rejilla, paneles laterales, regla y teclado, nota seleccionada, zoom y minimapa."><img src="media/editor.png" width="1300" height="760" alt="Mapa numerado del editor: modos, herramientas, escala y rejilla, paneles laterales, regla y teclado, nota seleccionada, zoom y minimapa." loading="lazy" decoding="async"></a></figure>
+<table>
+<thead>
+<tr>
+<th>En la imagen</th>
+<th>Para qué sirve</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>1 · Básico / Avanzado</strong></td>
+<td>Avanzado añade Formante, Amplitud y Fade, las macros Separar S y Nivelar y el selector de motor por bloque.</td>
+</tr>
+<tr>
+<td><strong>2 · Herramientas</strong></td>
+<td>Pulsa un icono para usarlo. Deja el puntero encima de un grupo para desplegar sus variantes. El clic derecho en el piano roll también abre una barra de herramientas.</td>
+</tr>
+<tr>
+<td><strong>3 · Escala, tempo, rejilla y acciones</strong></td>
+<td>Define la referencia musical y la división de tiempo. El número de tempo refleja el contexto del proyecto. Junto a la rejilla están Bypass, Deshacer y Rehacer.</td>
+</tr>
+<tr>
+<td><strong>4 · Columna lateral</strong></td>
+<td>Abre <strong>Nota</strong> para ver parámetros, <strong>Motor</strong> para el render o <strong>Capas</strong> para trabajar con otras voces y guías. El engranaje inferior abre <strong>Ajustes</strong>.</td>
+</tr>
+<tr>
+<td><strong>5 · Regla y teclado</strong></td>
+<td>La regla sitúa las notas en el tiempo: haz clic para mover el cursor. El teclado indica la altura y muestra la tónica cuando hay una referencia que dibujar.</td>
+</tr>
+<tr>
+<td><strong>6 · Nota y curva</strong></td>
+<td>El segmento muestra la posición y la duración; la silueta interior representa la forma de onda y la línea clara, la afinación instantánea. El borde blanco identifica la selección.</td>
+</tr>
+<tr>
+<td><strong>7 · Vista</strong></td>
+<td>Zoom, altura visual de la onda y minimapa. El zoom vertical cambia la distancia entre semitonos; <strong>Altura de onda</strong> solo cambia el dibujo dentro de las notas.</td>
+</tr>
+</tbody>
+</table>
+<p>El borde izquierdo de una nota representa su inicio; el derecho, su final. Cuando
+dos segmentos forman parte de la misma frase, la curva puede pasar de uno a otro.
+Una <strong>franja rayada</strong> señala un tramo sibilante detectado. Un salto en la curva
+puede corresponder a una consonante sin tono definido o a silencio.</p>
+<h3 id="seleccionar-y-navegar">Seleccionar y navegar</h3>
+<ul>
+<li><strong>Una nota:</strong> haz clic en el cuerpo con la herramienta principal. Para sumar
+o quitar notas de la selección, usa <code>Ctrl</code> en Windows o <code>⌘</code> en macOS al hacer
+clic. Arrastra desde un espacio vacío para encerrar varias en un recuadro.</li>
+<li><strong>Varias notas:</strong> usa <strong>Seleccionar todo</strong> (<code>Ctrl/⌘ + A</code>) para editar en el
+ámbito actual. Revisa <strong>Objetivo</strong> en el inspector antes de tocar un
+deslizador o lanzar una macro: algunas acciones, sin selección, van a todas
+las notas de su ámbito.</li>
+<li><strong>Encuadrar la frase:</strong> <code>Mayús + F</code> muestra la línea de tiempo completa.
+Rueda sobre la regla para acercarte o alejarte en tiempo; sobre el teclado
+para cambiar el zoom vertical. Arrastra el minimapa o usa <strong>Mano</strong> para
+moverte sin editar.</li>
+<li><strong>Escuchar:</strong> en <strong>Ajustes → General</strong>, activa <strong>Escuchar notas del piano</strong>
+para usar el teclado como referencia y <strong>Audición vocal al seleccionar</strong>
+para oír una muestra breve al elegir una sola nota. Para juzgar el enlace
+entre sílabas, reproduce la frase completa desde el DAW.</li>
+</ul>
+</section>
+
+<section class="chapter" aria-labelledby="afinación-y-curvas">
+<p class="chapter-number">Capítulo 04</p>
+<h2 id="afinación-y-curvas">Afinación y curvas</h2>
+<h3 id="corregir-el-centro-o-cambiar-la-nota">Corregir el centro o cambiar la nota</h3>
+<table>
+<thead>
+<tr>
+<th>Si oyes…</th>
+<th>Haz esto</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>La nota que querías, pero un poco alta o baja</td>
+<td>Selecciónala y mueve <strong>Afinación</strong> en <strong>Nota</strong>. Un valor intermedio conserva parte de la desviación; doble clic en el cuerpo la corrige al 100 %.</td>
+</tr>
+<tr>
+<td>Una altura musical equivocada</td>
+<td>Arrastra el cuerpo arriba o abajo hasta la fila de destino. Usa la cuadrícula como referencia y comprueba la nota con el teclado.</td>
+</tr>
+<tr>
+<td>Un movimiento demasiado rígido al arrastrar</td>
+<td>Mantén <code>Alt/⌥</code> <strong>mientras arrastras</strong> el cuerpo para evitar temporalmente el imán. <code>Mayús + ↑/↓</code> también permite ajustes en cents.</td>
+</tr>
+</tbody>
+</table>
+<p>El control <strong>Escala</strong> de arriba reúne <strong>Tónica</strong>, <strong>Modo</strong> y <strong>Ajustar a escala</strong>.
+Puedes decidir la tonalidad tú mismo y activar el ajuste si quieres que el
+arrastre siga sus grados. La <strong>tónica estimada</strong> es una pista que sale del
+análisis; por sí sola no corrige ninguna nota. Comprueba las notas de paso,
+alteraciones y adornos que quieras conservar.</p>
+<h3 id="vibrato-deriva-inclinación-y-transición">Vibrato, deriva, inclinación y transición</h3>
+<p><strong>Modulación de afinación</strong> cambia el tamaño de la ondulación alrededor del
+centro. A <strong>100 %</strong> mantiene la modulación, cerca de <strong>0 %</strong> la aplana. Baja el
+valor si la nota está en la fila correcta pero su vibrato se abre demasiado.
+<strong>Deriva de afinación</strong> controla la tendencia lenta de la curva, por ejemplo
+si la nota cae gradualmente al sostenerla. Puedes corregir esa deriva y
+conservar la vibración más rápida.</p>
+<figure class="demo" data-gif="media/modulacion.gif"><img src="media/modulacion.png" width="615" height="178" alt="GIF: se reduce Modulación de afinación del 100 al 37 por ciento y la curva se estrecha sin mover el cuerpo." loading="lazy" decoding="async"><div class="demo-actions"><button type="button" aria-label="Reproducir GIF: modulacion" hidden>Reproducir GIF</button><a href="media/modulacion.gif">Abrir GIF</a></div><figcaption>El 37 % permite ver el efecto en el GIF. Ajusta el valor según la frase.</figcaption></figure>
+<ul>
+<li><strong>Inclinación</strong> rota la curva alrededor del centro sin desplazar el cuerpo.
+Usa <strong>Inclinar izquierda</strong> o <strong>Inclinar derecha</strong> para intervenir solo en
+el ataque o el final. En el grupo <strong>Tono</strong> también están los gestos de
+Modulación e Inclinación.</li>
+<li><strong>Transición</strong> suaviza el paso de la nota seleccionada a la siguiente.
+Selecciona la nota de la izquierda y cambia <strong>Transición</strong> en <strong>Nota</strong>, o
+arrastra verticalmente el conector de una unión editable. <strong>Off</strong> deja la
+unión sin ese ajuste. Un hueco o el borde de una región puede dejar el control
+desactivado. Con varias notas seleccionadas se ajustan sus uniones salientes
+válidas.</li>
+</ul>
+<h3 id="lápiz-y-curva-de-nodos">Lápiz y curva de nodos</h3>
+<p><strong>Lápiz</strong> sirve para dibujar un final, rescatar un ataque o rediseñar una
+inflexión solo en el tramo que te interesa.</p>
+<ol>
+<li>Acerca el zoom al pasaje. Pasa el puntero sobre <strong>Curva de nodos</strong> (el
+icono de línea quebrada) y elige <strong>Lápiz</strong>.</li>
+<li>Arrastra con el <strong>botón izquierdo</strong> de izquierda a derecha siguiendo la
+altura deseada. TuneX aplica el trazo donde detecta voz; las consonantes sin
+tono y el silencio quedan fuera. El gesto no añade notas al proyecto.</li>
+<li>Para recuperar un tramo de la curva previa, arrastra con el <strong>botón derecho</strong>
+<strong>sobre la línea dibujada</strong>. Si el puntero queda lejos del trazo, no lo
+alcanza la goma.</li>
+</ol>
+<figure class="demo" data-gif="media/lapiz.gif"><img src="media/lapiz.png" width="528" height="248" alt="GIF: el lápiz redibuja la curva en un tramo vocal y el botón derecho devuelve un tramo a su curva anterior." loading="lazy" decoding="async"><div class="demo-actions"><button type="button" aria-label="Reproducir GIF: lapiz" hidden>Reproducir GIF</button><a href="media/lapiz.gif">Abrir GIF</a></div></figure>
+<p>Para controlar una inflexión con pocos puntos, elige <strong>Curva de nodos</strong>. Pon
+un nodo en un tramo de nota con un clic, arrástralo y añade otro para definir
+la forma. Usa el botón derecho sobre un nodo para quitarlo. Confirma o cancela
+la previsualización con los botones que aparecen en el editor.</p>
+</section>
+
+<section class="chapter" aria-labelledby="tiempo-y-separación">
+<p class="chapter-number">Capítulo 05</p>
+<h2 id="tiempo-y-separación">Tiempo y separación</h2>
+<h3 id="desplazar-o-estirar-sin-cambiar-la-altura">Desplazar o estirar sin cambiar la altura</h3>
+<p>Activa <strong>Tiempo</strong> (<code>F5</code>), en el último grupo de la barra. Si te interesa
+solo el ataque o el final, arrastra el borde correspondiente. El interior
+de la nota también toma su borde más cercano. En una <strong>frontera compartida</strong>,
+la barra ajusta ambas notas: al alargar una, acortas la otra.</p>
+<figure class="demo" data-gif="media/frontera.gif"><img src="media/frontera.png" width="510" height="338" alt="GIF: la barra de Tiempo se desplaza hacia la derecha y ajusta ambas notas contiguas." loading="lazy" decoding="async"><div class="demo-actions"><button type="button" aria-label="Reproducir GIF: frontera" hidden>Reproducir GIF</button><a href="media/frontera.gif">Abrir GIF</a></div><figcaption>Este gesto conserva los bordes exteriores del par.</figcaption></figure>
+<p>Para desplazar un tramo entero, arrastra desde una zona vacía para seleccionar
+las barras que lo delimitan. Luego arrastra una de las barras seleccionadas
+desde fuera del cuerpo de las notas para mover el grupo de límites. Si alguna
+barra es compartida, su movimiento también afecta a la nota vecina.</p>
+<p>Usa <strong>Cuantizar tiempo</strong> si quieres acercar varios límites a una misma división
+rítmica; usa <strong>Tiempo</strong> si necesitas resolver a mano una sílaba específica.
+La edición de tiempo está disponible con Clásico, Pitchcore y Vocoder en
+esta versión.</p>
+<h3 id="separar-unir-o-abrir-un-hueco">Separar, unir o abrir un hueco</h3>
+<table>
+<thead>
+<tr>
+<th>Acción</th>
+<th>Gesto</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Separar</strong></td>
+<td>Elige <strong>Separación</strong> (<code>F6</code>) y haz clic dentro de la nota donde deba quedar el corte. Con la herramienta principal, un doble clic en la franja superior también corta.</td>
+</tr>
+<tr>
+<td><strong>Unir</strong></td>
+<td>En <strong>Separación</strong>, vuelve sobre un corte y haz clic cuando aparezca el cursor de unión. También puedes elegir <strong>Unir anterior</strong> o <strong>Unir siguiente</strong> en <strong>Nota</strong> cuando el vecino sea compatible.</td>
+</tr>
+<tr>
+<td><strong>Separación con espacio</strong></td>
+<td>Despliega el grupo <strong>Tiempo</strong>, elige la variante con espacio y arrastra dentro de una nota para abrir el tramo que quieres silenciar.</td>
+</tr>
+</tbody>
+</table>
+<figure class="demo" data-gif="media/separar.gif"><img src="media/separar.png" width="555" height="214" alt="GIF: un clic divide una vocal en dos segmentos y otro, en el mismo corte con el cursor de unión, vuelve a unirlos." loading="lazy" decoding="async"><div class="demo-actions"><button type="button" aria-label="Reproducir GIF: separar" hidden>Reproducir GIF</button><a href="media/separar.gif">Abrir GIF</a></div></figure>
+<p>Trata por separado los tramos que cumplen funciones distintas: el ataque,
+una vocal sostenida o la salida. Las mitades del corte pueden adoptar centros
+visuales distintos aunque todavía no las hayas afinado. La unión requiere
+segmentos contiguos compatibles; un hueco real o una frontera de región puede
+impedirla.</p>
+</section>
+
+<section class="chapter" aria-labelledby="formantes-amplitud-y-fades">
+<p class="chapter-number">Capítulo 06</p>
+<h2 id="formantes-amplitud-y-fades">Formantes, amplitud y fades</h2>
+<p>Pasa a <strong>Avanzado</strong>. Si la nota ya está bien afinada pero suena con un peso
+distinto del resto de la frase, prueba <strong>Formantes</strong> antes de moverla otra vez.
+Los formantes describen el timbre de la vocal; modificar el control desplaza
+esas resonancias manteniendo el objetivo de afinación.</p>
+<ul>
+<li><strong>Formante (<code>F3</code>):</strong> arrastra verticalmente la franja de formante que aparece
+sobre la nota. La franja empieza centrada y sigue el desplazamiento, así que
+puede quedar por encima o por debajo del cuerpo. También puedes ajustar
+<strong>Formantes</strong> en <strong>Nota</strong>. Empieza con cambios pequeños y compara la
+consonante y la vocal juntas.</li>
+<li><strong>Amplitud (<code>F4</code>):</strong> arrastra verticalmente sobre la nota, o ajusta
+<strong>Amplitud</strong> en <strong>Nota</strong>. El control está en dB. Si el problema solo está en
+un extremo, usa un fade.</li>
+<li><strong>Fade:</strong> pasa el cursor sobre el grupo <strong>Amplitud</strong> y elige <strong>Fade</strong>.
+Desde el borde izquierdo arrastra hacia dentro para una entrada gradual;
+desde el derecho, para una salida. Arrastra el nodo de una rampa existente
+en vertical para curvarla y en horizontal para variar su duración.</li>
+</ul>
+<figure class="demo" data-gif="media/fade.gif"><img src="media/fade.png" width="512" height="222" alt="GIF: el gesto desde el borde izquierdo crea una rampa de ganancia en la entrada del segmento." loading="lazy" decoding="async"><div class="demo-actions"><button type="button" aria-label="Reproducir GIF: fade" hidden>Reproducir GIF</button><a href="media/fade.gif">Abrir GIF</a></div></figure>
+<p><strong>Silenciar</strong> conserva el segmento para <strong>Reactivar</strong> más tarde.
+<strong>Eliminar</strong> retira el segmento editable y deja su tramo en silencio.
+Ambas acciones se deshacen en TuneX. Para recortar solo una consonante,
+prueba con <a href="#macros">Separar S</a> o divídela a mano y ajusta su ganancia antes de
+eliminarla.</p>
+</section>
+
+<section class="chapter" aria-labelledby="macros">
+<p class="chapter-number">Capítulo 07</p>
+<h2 id="macros">Macros</h2>
+<p>Las macros del panel <strong>Nota</strong> aceleran ajustes de varias notas. Selecciona
+primero el pasaje que quieras cambiar y revisa el contador <strong>Objetivo</strong>.
+Si lo dejas sin selección, el ámbito que indica la interfaz puede abarcar
+todo el ítem o la pista activa. Empieza con una frase y escucha el resultado
+en contexto antes de repetir en otras regiones.</p>
+<table>
+<thead>
+<tr>
+<th>Macro</th>
+<th>Dónde y qué hace</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Corregir afinación</strong></td>
+<td>En Básico y Avanzado. Lleva las notas objetivo al semitono o grado de la escala más cercano según el ajuste de escala, con fuerza del 100 %. Usa <strong>Afinación</strong> para conservar parte de la desviación original.</td>
+</tr>
+<tr>
+<td><strong>Cuantizar tiempo</strong></td>
+<td>En Básico y Avanzado. Acerca los límites de las notas a la <strong>rejilla</strong> del editor, con el tempo del proyecto. Ofrece <strong>25, 50, 75 o 100 %</strong>. Elige antes la división arriba (<code>1/4</code>, <code>1/8</code>, tresillos, etc.).</td>
+</tr>
+<tr>
+<td><strong>Separar S</strong></td>
+<td>En Avanzado. Separa un tramo sibilante detectado de la parte vocal. Revisa el rayado y ajusta la ganancia del nuevo segmento si hace falta. Si no detecta un tramo apto, no hay corte.</td>
+</tr>
+<tr>
+<td><strong>Nivelar</strong></td>
+<td>En Avanzado. Acerca los niveles hacia su media en pasos de <strong>10 a 50 %</strong>. Puedes hacerlo en ambos sentidos, <strong>Solo subir notas suaves</strong> o <strong>Solo bajar notas fuertes</strong>.</td>
+</tr>
+</tbody>
+</table>
+<figure><a class="still" href="media/cuantizar.png" aria-label="Ampliar: Menú Cuantizar tiempo en Nota, con las cuatro fuerzas de 25 a 100 por ciento."><img src="media/cuantizar.png" width="726" height="424" alt="Menú Cuantizar tiempo en Nota, con las cuatro fuerzas de 25 a 100 por ciento." loading="lazy" decoding="async"></a><figcaption>Una fuerza baja acerca el ritmo a la rejilla y deja parte del fraseo original.</figcaption></figure>
+</section>
+
+<section class="chapter" aria-labelledby="capas-guías-midi-y-armonía">
+<p class="chapter-number">Capítulo 08</p>
+<h2 id="capas-guías-midi-y-armonía">Capas, guías MIDI y armonía</h2>
+<p><strong>Capas</strong> reúne <strong>Guías MIDI</strong>, <strong>Voces</strong> y <strong>Macros de armonía</strong>. Una guía
+dibujada con contorno punteado es una referencia de altura y posición; los
+segmentos de la grabación siguen siendo las notas editables.</p>
+<h3 id="importar-y-usar-una-guía">Importar y usar una guía</h3>
+<ol>
+<li>En <strong>Capas → Guías MIDI</strong>, pulsa <strong>Importar MIDI</strong> y elige un <code>.mid</code> o
+<code>.midi</code> de referencia. Si el archivo contiene varias pistas o canales con
+notas, puedes elegir la guía correspondiente en la lista.</li>
+<li>Selecciona su fila y comprueba que el contorno punteado coincide <strong>en el
+tiempo</strong> con la toma. El ojo controla la visibilidad de esa capa.
+<strong>Ver guía / Ocultar guía</strong> controla la visualización de guías en el roll.</li>
+<li>Si quieres llevar la voz a la referencia, pulsa <strong>Aplicar a guía</strong>. TuneX
+busca correspondencias temporales y cambia la <strong>altura</strong> de las notas
+emparejadas, manteniendo su modulación y su posición en el tiempo. Revisa
+el número de notas aplicadas y saltadas: puede actuar sobre varios ítems
+del destino, no solo sobre la nota que tengas seleccionada.</li>
+<li>Compara o usa <strong>Deshacer</strong>. Para retirar solo la referencia, selecciona
+su fila y pulsa <strong>Quitar MIDI</strong>. Si ya aplicaste la guía, quitarla no
+deshace el cambio de afinación.</li>
+</ol>
+<figure class="demo" data-gif="media/guia.gif"><img src="media/guia.png" width="730" height="433" alt="GIF: una nota se aparta de su rectángulo punteado y Aplicar a guía vuelve a alinear sus alturas." loading="lazy" decoding="async"><div class="demo-actions"><button type="button" aria-label="Reproducir GIF: guia" hidden>Reproducir GIF</button><a href="media/guia.gif">Abrir GIF</a></div><figcaption>En el ejemplo, el MIDI se obtuvo de la misma toma para mostrar la coincidencia antes y después.</figcaption></figure>
+<p>En REAPER también puedes enviar el MIDI del proyecto con el VST3 compañero
+<strong>TuneX MIDI Guide</strong> (Windows x64) o el
+<a href="https://github.com/GerXMusic/tunex/blob/main/tools/reaper/tunex_send_midi_guide.lua">ReaScript de envío</a>.
+Con el compañero, insértalo en la pista que contiene los ítems MIDI y usa
+<strong>Capturar</strong> con una pasada de reproducción continua desde antes del primer
+ítem hasta después del último. Después abre <strong>Capas</strong> en TuneX. ARA aporta el
+contexto de audio; el archivo, el compañero y el ReaScript son las vías para
+traer MIDI.</p>
+<h3 id="organizar-voces-y-guías">Organizar voces y guías</h3>
+<ul>
+<li>El <strong>ojo</strong> muestra u oculta una capa; la <strong>chincheta</strong> fija su fila arriba.
+Puedes fijar más de una. Haz doble clic en un nombre para asignar un alias.
+Renombrar una voz aquí no cambia el nombre de su pista en el DAW.</li>
+<li>Una guía recibida para otra pista puede quedar como <strong>solo lectura</strong>. Si
+su nombre efectivo coincide con el de <strong>una sola</strong> voz, TuneX puede ofrecer
+<strong>Aplicar → Nombre</strong> para aplicar a esa voz. Si hay dos coincidencias,
+asigna nombres distintos antes de intentarlo.</li>
+<li>Si ves la guía pero no empareja notas, compara el tiempo donde empieza el
+MIDI con el del ítem de audio. Confirma el tempo, la pista de destino y que
+el pasaje ya se analizó. Un MIDI fuera del ítem se puede visualizar sin
+tener notas donde aplicarlo.</li>
+</ul>
+<h3 id="preparar-una-armonía">Preparar una armonía</h3>
+<ol>
+<li>Si quieres conservar la voz principal, crea otra pista con una copia de la
+toma y su propia edición de TuneX. Comprueba que puedes editar la copia
+de forma independiente antes de aplicar el intervalo.</li>
+<li>Configura la <strong>Tónica</strong> y el <strong>Modo</strong> en la barra. Para intervalos
+diatónicos, elige una escala de siete notas, por ejemplo Mayor o Menor.</li>
+<li>En <strong>Capas → Macros de armonía</strong>, pulsa <strong>Subir</strong> o <strong>Bajar</strong> junto a
+<strong>3.ª, 4.ª, 5.ª, 6.ª u 8.ª</strong>. Si no seleccionaste notas, el intervalo
+afecta a todas las notas aptas del ítem activo.</li>
+<li>Escucha la línea en relación con la principal. La macro transpone la
+voz que estás editando; ambas voces sonarán juntas si conservas las dos
+pistas y las reproduces en el DAW.</li>
+</ol>
+<figure><a class="still" href="media/armonia.png" aria-label="Ampliar: Panel Macros de armonía con los cinco intervalos y un botón Subir y Bajar para cada uno."><img src="media/armonia.png" width="302" height="343" alt="Panel Macros de armonía con los cinco intervalos y un botón Subir y Bajar para cada uno." loading="lazy" decoding="async"></a></figure>
+</section>
+
+<section class="chapter" aria-labelledby="motores-y-ajustes">
+<p class="chapter-number">Capítulo 09</p>
+<h2 id="motores-y-ajustes">Motores y ajustes</h2>
+<h3 id="elegir-el-sonido-del-render">Elegir el sonido del render</h3>
+<p>El panel lateral <strong>Motor</strong> decide cómo TuneX convierte las notas editadas en
+audio. El <strong>Motor del proyecto</strong> es el predeterminado. En <strong>Avanzado</strong>,
+selecciona una nota de la frase para ver el <strong>Motor del bloque</strong>. <strong>Seguir
+global</strong> hace que el bloque vuelva a usar el motor del proyecto. El contorno
+coloreado de las notas en el panel Motor ayuda a reconocer el motor efectivo.</p>
+<table>
+<thead>
+<tr>
+<th>Motor</th>
+<th>Cuándo probarlo</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Clásico (PSOLA)</strong></td>
+<td>Para retoques de tono, tiempo o una primera pasada ligera. Trabaja sobre la grabación y suele terminar antes.</td>
+</tr>
+<tr>
+<td><strong>Pitchcore</strong></td>
+<td>Para comparar el carácter del motor propio en un pasaje. También admite ajustes de tiempo en 0.6.12.</td>
+</tr>
+<tr>
+<td><strong>Vocoder</strong></td>
+<td>Para cambios de altura o timbre donde quieras comparar con resíntesis neuronal. Necesita los pesos del modelo y puede tardar más. Consulta su <a href="#cr%C3%A9ditos-y-licencias">licencia</a>.</td>
+</tr>
+</tbody>
+</table>
+<p>Detén o pausa el transporte antes de cambiar de motor, y deja que el nuevo
+render termine. Un bloque agrupa notas de una frase. Si no hay una separación
+suficiente donde pueda cambiar el motor, prueba con el bloque completo o con
+el motor del proyecto.</p>
+<figure><a class="still" href="media/motor.png" aria-label="Ampliar: Panel Motor con Clásico seleccionado como motor del proyecto y Seguir global para el bloque de la nota."><img src="media/motor.png" width="1067" height="436" alt="Panel Motor con Clásico seleccionado como motor del proyecto y Seguir global para el bloque de la nota." loading="lazy" decoding="async"></a></figure>
+<h3 id="configurar-análisis-interfaz-y-audición">Configurar análisis, interfaz y audición</h3>
+<p>El engranaje abre <strong>Ajustes</strong>. La pestaña <strong>Motor</strong> de Ajustes configura el
+<strong>análisis e inferencia</strong>; el panel lateral <strong>Motor</strong> elige el algoritmo de
+resíntesis de la edición.</p>
+<table>
+<thead>
+<tr>
+<th>Pestaña</th>
+<th>Qué puedes cambiar</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>General</strong></td>
+<td>Idioma, cifrado americano (<code>C–D–E</code>) o latino (<code>Do–Re–Mi</code>), audición del teclado y de la voz al seleccionar.</td>
+</tr>
+<tr>
+<td><strong>Motor</strong></td>
+<td>Dispositivo de inferencia (CPU o la aceleración disponible en tu build), GPU si corresponde, detector de tono, referencia La4 y grilla por defecto.</td>
+</tr>
+<tr>
+<td><strong>Temas</strong></td>
+<td>Oscuro, Gris o Claro, color de acento y ajustes de Saturación, Contraste y Brillo. Los faders tienen su punto neutro en 0 %.</td>
+</tr>
+<tr>
+<td><strong>Atajos</strong></td>
+<td>Selecciona un comando para <strong>Asignar…</strong>, <strong>Quitar</strong> o <strong>Restablecer</strong> su combinación.</td>
+</tr>
+<tr>
+<td><strong>Depuración</strong></td>
+<td>Capas de inspección del análisis. Déjalas ocultas durante la edición normal.</td>
+</tr>
+<tr>
+<td><strong>Acerca de</strong></td>
+<td>Versión cargada, descripción, créditos y licencias.</td>
+</tr>
+</tbody>
+</table>
+<figure><a class="still" href="media/ajustes-motor.png" aria-label="Ampliar: Ajustes de Motor: dispositivo de inferencia, GPU, detector, afinación de referencia y grilla."><img src="media/ajustes-motor.png" width="602" height="504" alt="Ajustes de Motor: dispositivo de inferencia, GPU, detector, afinación de referencia y grilla." loading="lazy" decoding="async"></a><figcaption>La referencia La4 es 440 Hz de fábrica. Cámbiala si el resto del proyecto usa otra afinación, por ejemplo 442 Hz. Cambiar la referencia redefine los objetivos de afinación; el detector sigue midiendo la voz grabada.</figcaption></figure>
+<figure><a class="still" href="media/ajustes-temas.png" aria-label="Ampliar: Pestaña Temas con las muestras Oscuro, Gris y Claro y los controles de Saturación, Contraste y Brillo."><img src="media/ajustes-temas.png" width="602" height="504" alt="Pestaña Temas con las muestras Oscuro, Gris y Claro y los controles de Saturación, Contraste y Brillo." loading="lazy" decoding="async"></a></figure>
+</section>
+
+<section class="chapter" aria-labelledby="guardar-y-entregar">
+<p class="chapter-number">Capítulo 10</p>
+<h2 id="guardar-y-entregar">Guardar y entregar</h2>
+<ul>
+<li><strong>Guardar en el DAW</strong> conserva las ediciones y las guías con el proyecto.
+Conserva también sus archivos de audio. Para verificar el guardado, reabre
+el proyecto y comprueba la misma nota y la guía.</li>
+<li><strong>Renderizar para entregar:</strong> desactiva Bypass, comprueba que terminó el
+render de TuneX y usa el render o bounce de tu DAW sobre la pista, el ítem
+o la mezcla que necesitas. Si debes enviar un archivo que suene igual sin
+el plugin, entrega ese render junto a tu sesión editable.</li>
+<li><strong>Exportar notas:</strong> en una pista MIDI necesitas datos de nota. En la app
+independiente, <strong>Archivo → Exportar MIDI…</strong>; en el plugin puedes asignar
+<strong>Exportar MIDI…</strong> en <strong>Ajustes → Atajos</strong> si el DAW no expone un menú.
+El MIDI conserva alturas de nota discretas y duraciones; la curva expresiva,
+los formantes y el timbre pertenecen al WAV renderizado.</li>
+<li><strong>Revertir con precisión:</strong> el clic derecho ofrece <strong>Restablecer → Tono,
+Formante, Amplitud, Tiempo</strong> o <strong>Todas las ediciones</strong>. Para recuperar la
+última acción usa <strong>Deshacer</strong> dentro de TuneX. El historial de TuneX y el
+del DAW son controles distintos.</li>
+</ul>
+<p>Si cortas un ítem de REAPER que ya tiene TuneX, algunas ventanas pueden
+compartir la misma modificación ARA. En ese caso, una edición reaparece al
+abrir cualquiera de los ítems que la comparten. Si necesitas dos versiones
+independientes de la misma toma, crea una copia de audio independiente antes
+de editarlas.</p>
+</section>
+
+<section class="chapter" aria-labelledby="atajos-y-gestos">
+<p class="chapter-number">Capítulo 11</p>
+<h2 id="atajos-y-gestos">Atajos y gestos</h2>
+<p><code>Ctrl/⌘</code> significa <strong>Ctrl en Windows</strong> y <strong>Comando en macOS</strong>. Estos son los
+atajos de fábrica. Da foco a TuneX al usarlos; si el DAW captura una tecla,
+usa la barra de TuneX o prueba otra combinación en <strong>Ajustes → Atajos</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>Tecla o gesto</th>
+<th>Resultado</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>F1</code> / <code>F2</code></td>
+<td>Herramienta principal / Tono.</td>
+</tr>
+<tr>
+<td><code>F3</code> / <code>F4</code></td>
+<td>Formante / Amplitud (en Avanzado).</td>
+</tr>
+<tr>
+<td><code>F5</code> / <code>F6</code></td>
+<td>Tiempo / Separación.</td>
+</tr>
+<tr>
+<td><code>Ctrl/⌘ + A</code></td>
+<td>Seleccionar todo en el ámbito del editor.</td>
+</tr>
+<tr>
+<td><code>Ctrl/⌘ + Z</code></td>
+<td>Deshacer en TuneX.</td>
+</tr>
+<tr>
+<td><code>Ctrl/⌘ + Mayús + Z</code></td>
+<td>Rehacer; en Windows también tienes <code>Ctrl + Y</code>.</td>
+</tr>
+<tr>
+<td><code>Ctrl/⌘ + Mayús + P</code> / <code>Ctrl/⌘ + Mayús + T</code></td>
+<td>Corregir afinación / abrir la fuerza de Cuantizar tiempo.</td>
+</tr>
+<tr>
+<td><code>↑/↓</code> / <code>Mayús + ↑/↓</code></td>
+<td>Mover la selección por pasos de afinación / por cents.</td>
+</tr>
+<tr>
+<td><code>←/→</code></td>
+<td>Ir a la nota anterior o siguiente.</td>
+</tr>
+<tr>
+<td><code>Mayús + F</code></td>
+<td>Encuadrar la línea de tiempo.</td>
+</tr>
+<tr>
+<td>Rueda sobre regla / teclado</td>
+<td>Zoom horizontal / vertical.</td>
+</tr>
+<tr>
+<td><code>Ctrl/⌘</code> + rueda sobre el roll</td>
+<td>Zoom en ambos ejes alrededor del cursor. Añade <code>Mayús</code> para limitarlo al eje vertical.</td>
+</tr>
+<tr>
+<td>Arrastrar con el botón central</td>
+<td>Desplazar la vista cuando el cursor está sobre la cuadrícula.</td>
+</tr>
+<tr>
+<td>Doble clic con la herramienta principal</td>
+<td>En el cuerpo, corrige el centro. En la franja superior, corta. Sobre un corte compatible, une.</td>
+</tr>
+</tbody>
+</table>
+</section>
+
+<section class="chapter" aria-labelledby="resolver-problemas">
+<p class="chapter-number">Capítulo 12</p>
+<h2 id="resolver-problemas">Resolver problemas</h2>
+<table>
+<thead>
+<tr>
+<th>Qué ves u oyes</th>
+<th>Qué comprobar</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>TuneX no aparece en la lista de efectos</strong></td>
+<td>Comprueba la arquitectura del paquete y la carpeta VST3. Reinicia y reescanea el DAW. En Windows, revisa el redistribuible de Visual C++; en macOS, revisa la autorización del paquete oficial.</td>
+</tr>
+<tr>
+<td><strong>El roll está vacío y el DAW no abrió TuneX en modo ARA</strong></td>
+<td>Comprueba el formato VST3, la preferencia ARA y el modo en que insertaste el efecto. Reinicia el DAW tras activar ARA y vuelve a cargar el efecto.</td>
+</tr>
+<tr>
+<td><strong>El roll está vacío después de cargar la toma</strong></td>
+<td>Espera la detección, encuadra con <code>Mayús + F</code> y busca un tramo de voz sostenida en el ítem. Si aparece un aviso de modelos, verifica la ruta de instalación y prueba <strong>CPU</strong> en Ajustes → Motor si el error es de inferencia.</td>
+</tr>
+<tr>
+<td><strong>No puedo cambiar de motor</strong></td>
+<td>Para o pausa el transporte. Para motor por bloque, entra en <strong>Avanzado</strong>, selecciona una nota y comprueba que el bloque admita el cambio.</td>
+</tr>
+<tr>
+<td><strong>El editor muestra el cambio pero al reproducir oigo el original</strong></td>
+<td>Comprueba el Bypass de TuneX y el bypass del DAW. Confirma que estás en el ítem correcto y deja terminar la resíntesis antes de volver a reproducir.</td>
+</tr>
+<tr>
+<td><strong>Al dibujar, la línea se interrumpe</strong></td>
+<td>Acerca el zoom. El lápiz sigue el tramo con voz; en huecos y consonantes sin tono no hay una curva que pintar.</td>
+</tr>
+<tr>
+<td><strong>El MIDI está visible, pero no cambia notas</strong></td>
+<td>Activa la voz de destino y verifica el solape en tiempo. Revisa el texto de notas saltadas o el estado de solo lectura de la guía.</td>
+</tr>
+<tr>
+<td><strong>Las teclas hacen que cambie algo en el DAW</strong></td>
+<td>Haz clic en el editor para darle foco. Prueba el botón equivalente. Si hay un conflicto, reasigna el atajo en TuneX.</td>
+</tr>
+<tr>
+<td><strong>Un nuevo análisis divide algunas sílabas de otra forma</strong></td>
+<td>Volver a detectar las notas puede cambiar ligeramente el número o sus fronteras. Guarda el proyecto para conservar el análisis editado.</td>
+</tr>
+</tbody>
+</table>
+<p>Si necesitas
+<a href="https://github.com/GerXMusic/tunex/issues">reportar un problema</a>, indica la
+versión de <strong>Acerca de</strong>, sistema, DAW, formato, modo ARA o captura, motor y
+pasos para repetirlo. Una captura del estado del editor ayuda a identificar
+qué operación quedó pendiente.</p>
+<h3 id="desinstalar">Desinstalar</h3>
+<ul>
+<li><strong>Windows:</strong> cierra el DAW y usa <strong>Configuración → Aplicaciones → TuneX</strong>
+si se instaló por esa vía. También puedes usar <code>UNINSTALL-Windows.cmd</code>
+incluido en el ZIP. El desinstalador distingue plugin y modelos.</li>
+<li><strong>macOS:</strong> cierra el DAW y abre <code>UNINSTALL-macOS.command</code> incluido en el ZIP,
+o retira los bundles de la <a href="#instalaci%C3%B3n-manual">tabla de instalación</a> y la
+carpeta de modelos si ya no la necesitas.</li>
+</ul>
+</section>
+
+<section class="chapter" aria-labelledby="créditos-y-licencias">
+<p class="chapter-number">Capítulo 13</p>
+<h2 id="créditos-y-licencias">Créditos y licencias</h2>
+<p>TuneX es gratuito y de código abierto bajo <strong>AGPL-3.0</strong>. Germán Aguirre
+(GerX) continúa el trabajo iniciado con <strong>HachiTune</strong> (KCKT0112 y
+colaboradores), desarrollado después en <strong>PitchNet 0.7.2</strong> (Session Loops) y
+<strong>Kinu Tune</strong> (Keinoaza). Los proyectos guardados con el identificador de Kinu
+Tune no cargan automáticamente el nuevo plugin como reemplazo.</p>
+<p>El detector FCPE se distribuye bajo MIT; el código de ARA 2, bajo Apache-2.0;
+JUCE, bajo AGPL. Los pesos de <strong>PC-NSF-HiFiGAN</strong> y los modelos <strong>GAME</strong> tienen
+condiciones <strong>CC BY-NC-SA 4.0</strong>. Consulta los
+<a href="https://github.com/GerXMusic/tunex/blob/main/THIRD_PARTY_NOTICES.txt">avisos y licencias de terceros</a>
+y la <a href="https://github.com/GerXMusic/tunex/blob/main/LICENSE">licencia del código</a>.
+TuneX se distribuye sin garantía. No está afiliado a Celemony, Steinberg,
+Apple ni a los proyectos y autores de los que deriva.</p>
+</section>
+
+    </main>
+  </div>
+  <footer>Manual de TuneX · Documentación en español · <a href="#créditos-y-licencias">Créditos y licencias</a></footer>
+</div>
+<script>
+  const search = document.querySelector("#chapter-search");
+  const status = document.querySelector("#search-status");
+  const normalize = (value) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  const entries = Array.from(document.querySelectorAll(".index li"), (item) => {
+    const label = decodeURIComponent(item.querySelector("a").hash.slice(1));
+    const heading = document.getElementById(label);
+    return [item, normalize(heading.closest("section").textContent)];
+  });
+
+  search.closest(".search").hidden = false;
+  search.addEventListener("input", () => {
+    const terms = normalize(search.value).trim().split(/\s+/);
+    let matches = 0;
+    for (const [item, text] of entries) {
+      item.hidden = !terms.every((term) => text.includes(term));
+      if (!item.hidden) matches++;
+    }
+    status.hidden = !search.value.trim();
+    status.textContent = matches === 0 ? "Sin coincidencias" : matches + (matches === 1 ? " capítulo" : " capítulos");
+  });
+
+  let stopCurrentDemo = null;
+  for (const demo of document.querySelectorAll(".demo")) {
+    const button = demo.querySelector("button");
+    const poster = demo.querySelector("img");
+    const playLabel = button.getAttribute("aria-label");
+    const stop = () => {
+      demo.querySelector(".animated").remove();
+      poster.hidden = false;
+      button.textContent = "Reproducir GIF";
+      button.setAttribute("aria-label", playLabel);
+      stopCurrentDemo = null;
+    };
+    button.hidden = false;
+    button.addEventListener("click", () => {
+      if (stopCurrentDemo === stop) {
+        stop();
+        return;
+      }
+      if (stopCurrentDemo) stopCurrentDemo();
+      const animation = poster.cloneNode();
+      animation.className = "animated";
+      animation.src = demo.dataset.gif;
+      poster.hidden = true;
+      poster.after(animation);
+      button.textContent = "Detener GIF";
+      button.setAttribute("aria-label", playLabel.replace("Reproducir", "Detener"));
+      stopCurrentDemo = stop;
+    });
+  }
+</script>
+</body>
+</html>
