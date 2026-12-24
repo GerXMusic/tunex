@@ -133,8 +133,91 @@ enum class TimelineGridDivision : int
     Quarter = 4,
     Eighth = 8,
     Sixteenth = 16,
-    ThirtySecond = 32
+    ThirtySecond = 32,
+    // 0.6.6: ternary (triplet) subdivisions. Values are distinct ids kept in
+    // the project/config JSON; the note ratio lives in
+    // timelineGridQuarterNotesFor().
+    HalfTriplet = 128,
+    QuarterTriplet = 256,
+    EighthTriplet = 512,
+    SixteenthTriplet = 1024,
+    ThirtySecondTriplet = 2048
 };
+
+inline bool isTimelineGridTriplet(TimelineGridDivision division)
+{
+    switch (division)
+    {
+    case TimelineGridDivision::HalfTriplet:
+    case TimelineGridDivision::QuarterTriplet:
+    case TimelineGridDivision::EighthTriplet:
+    case TimelineGridDivision::SixteenthTriplet:
+    case TimelineGridDivision::ThirtySecondTriplet:
+        return true;
+    default:
+        return false;
+    }
+}
+
+inline double timelineGridQuarterNotesFor(TimelineGridDivision division)
+{
+    constexpr double triplet = 2.0 / 3.0;
+    switch (division)
+    {
+    case TimelineGridDivision::Whole:              return 4.0;
+    case TimelineGridDivision::Half:               return 2.0;
+    case TimelineGridDivision::Quarter:            return 1.0;
+    case TimelineGridDivision::Eighth:             return 0.5;
+    case TimelineGridDivision::Sixteenth:          return 0.25;
+    case TimelineGridDivision::ThirtySecond:       return 0.125;
+    case TimelineGridDivision::HalfTriplet:        return 2.0 * triplet;
+    case TimelineGridDivision::QuarterTriplet:     return 1.0 * triplet;
+    case TimelineGridDivision::EighthTriplet:      return 0.5 * triplet;
+    case TimelineGridDivision::SixteenthTriplet:   return 0.25 * triplet;
+    case TimelineGridDivision::ThirtySecondTriplet:return 0.125 * triplet;
+    }
+    return 1.0;
+}
+
+inline const char* timelineGridDivisionLabel(TimelineGridDivision division)
+{
+    switch (division)
+    {
+    case TimelineGridDivision::Whole:               return "1/1";
+    case TimelineGridDivision::Half:                return "1/2";
+    case TimelineGridDivision::Quarter:             return "1/4";
+    case TimelineGridDivision::Eighth:              return "1/8";
+    case TimelineGridDivision::Sixteenth:           return "1/16";
+    case TimelineGridDivision::ThirtySecond:        return "1/32";
+    case TimelineGridDivision::HalfTriplet:         return "1/2T";
+    case TimelineGridDivision::QuarterTriplet:      return "1/4T";
+    case TimelineGridDivision::EighthTriplet:       return "1/8T";
+    case TimelineGridDivision::SixteenthTriplet:    return "1/16T";
+    case TimelineGridDivision::ThirtySecondTriplet: return "1/32T";
+    }
+    return "1/4";
+}
+
+inline bool isValidTimelineGridDivisionValue(int value)
+{
+    switch (static_cast<TimelineGridDivision>(value))
+    {
+    case TimelineGridDivision::Whole:
+    case TimelineGridDivision::Half:
+    case TimelineGridDivision::Quarter:
+    case TimelineGridDivision::Eighth:
+    case TimelineGridDivision::Sixteenth:
+    case TimelineGridDivision::ThirtySecond:
+    case TimelineGridDivision::HalfTriplet:
+    case TimelineGridDivision::QuarterTriplet:
+    case TimelineGridDivision::EighthTriplet:
+    case TimelineGridDivision::SixteenthTriplet:
+    case TimelineGridDivision::ThirtySecondTriplet:
+        return true;
+    default:
+        return false;
+    }
+}
 
 struct MacroParameters
 {

@@ -15,6 +15,7 @@
 #include "../Source/UI/SettingsComponent.h"
 #include "../Source/UI/SettingsOverlay.h"
 #include "../Source/UI/SettingsShortcuts.h"
+#include "../Source/Models/Project.h"
 #include "../Source/Utils/Core/Localization.h"
 #include "../Source/Domain/NoteNaming.h"
 #include "../Source/Utils/Core/OnnxRuntime.h"
@@ -23,6 +24,7 @@
 #include "TestAssert.h"
 
 #include <onnxruntime_cxx_api.h>
+#include <cmath>
 #include <cstdio>
 #include <functional>
 
@@ -169,26 +171,78 @@ int main(int argc, char **argv) {
   CHECK(component.getInfoLabelBounds().getBottom() <= enginePref.height);
   CHECK(component.getReferencePitchHz() >= 420 &&
         component.getReferencePitchHz() <= 450);
-  CHECK(component.getDefaultGridDivision() == 1 ||
-        component.getDefaultGridDivision() == 2 ||
-        component.getDefaultGridDivision() == 4 ||
-        component.getDefaultGridDivision() == 8 ||
-        component.getDefaultGridDivision() == 16 ||
-        component.getDefaultGridDivision() == 32);
+  CHECK(isValidTimelineGridDivisionValue(
+      component.getDefaultGridDivision()));
   int seenPitch = 0;
   int seenGrid = 0;
   component.onReferencePitchChanged = [&](int hz) { seenPitch = hz; };
   component.onDefaultGridChanged = [&](int grid) { seenGrid = grid; };
-  component.getReferencePitchComboBox().setSelectedId(442, juce::sendNotificationSync);
-  component.getDefaultGridComboBox().setSelectedId(8, juce::sendNotificationSync);
-  CHECK(seenPitch == 442);
-  CHECK(seenGrid == 8);
-  CHECK(component.getReferencePitchHz() == 442);
-  CHECK(manager.getPitchReferenceHz() == 442);
-  CHECK(manager.getDefaultGridDivision() == 8);
+  const int testPitch = initialPitch == 442 ? 443 : 442;
+  const int testGrid = initialGrid == 8 ? 16 : 8;
+  const TimelineGridDivision testTriplet =
+      initialGrid == static_cast<int>(TimelineGridDivision::EighthTriplet)
+          ? TimelineGridDivision::SixteenthTriplet
+          : TimelineGridDivision::EighthTriplet;
+  auto &pitchEditor = component.getReferencePitchEditor();
+  CHECK(pitchEditor.isVisible());
+  pitchEditor.setText(juce::String(testPitch), false);
+  CHECK(component.commitReferencePitch());
+  CHECK(seenPitch == testPitch);
+  CHECK(component.getReferencePitchHz() == testPitch);
+  CHECK(manager.getPitchReferenceHz() == testPitch);
+  CHECK(pitchEditor.getText() == juce::String(testPitch));
+  // Out-of-range input is rejected and restored, never clamped silently.
+  pitchEditor.setText("400", false);
+  CHECK(!component.commitReferencePitch());
+  CHECK(component.getReferencePitchHz() == testPitch);
+  CHECK(pitchEditor.getText() == juce::String(testPitch));
+  pitchEditor.setText("451", false);
+  CHECK(!component.commitReferencePitch());
+  CHECK(component.getReferencePitchHz() == testPitch);
+  const int secondPitch = testPitch == 448 ? 447 : 448;
+  pitchEditor.setText(juce::String(secondPitch), false);
+  CHECK(component.commitReferencePitch());
+  CHECK(seenPitch == secondPitch);
+  CHECK(manager.getPitchReferenceHz() == secondPitch);
+  // Default grid includes ternary subdivisions.
+  component.getDefaultGridComboBox().setSelectedId(testGrid,
+                                                    juce::sendNotificationSync);
+  CHECK(seenGrid == testGrid);
+  CHECK(manager.getDefaultGridDivision() == testGrid);
+  component.getDefaultGridComboBox().setSelectedId(
+      static_cast<int>(testTriplet), juce::sendNotificationSync);
+  CHECK(seenGrid == static_cast<int>(testTriplet));
+  CHECK(manager.getDefaultGridDivision() == static_cast<int>(testTriplet));
+  CHECK(juce::String(timelineGridDivisionLabel(
+            TimelineGridDivision::EighthTriplet)) == juce::String("1/8T"));
+  CHECK(std::abs(timelineGridQuarterNotesFor(
+                     TimelineGridDivision::EighthTriplet) -
+                 1.0 / 3.0) < 1.0e-9);
+  CHECK(std::abs(timelineGridQuarterNotesFor(
+                     TimelineGridDivision::QuarterTriplet) -
+                 2.0 / 3.0) < 1.0e-9);
+  CHECK(std::abs(timelineGridQuarterNotesFor(
+                     TimelineGridDivision::HalfTriplet) -
+                 4.0 / 3.0) < 1.0e-9);
+  CHECK(std::abs(timelineGridQuarterNotesFor(
+                     TimelineGridDivision::SixteenthTriplet) -
+                 1.0 / 6.0) < 1.0e-9);
+  CHECK(std::abs(timelineGridQuarterNotesFor(
+                     TimelineGridDivision::ThirtySecondTriplet) -
+                 1.0 / 12.0) < 1.0e-9);
   // Restore the machine's persisted defaults.
-  component.getReferencePitchComboBox().setSelectedId(initialPitch, juce::sendNotificationSync);
-  component.getDefaultGridComboBox().setSelectedId(initialGrid, juce::sendNotificationSync);
+  pitchEditor.setText(juce::String(initialPitch), false);
+  CHECK(component.commitReferencePitch());
+  component.getDefaultGridComboBox().setSelectedId(initialGrid,
+                                                    juce::sendNotificationSync);
+  CHECK(component.getReferencePitchHz() == initialPitch);
+  CHECK(manager.getPitchReferenceHz() == initialPitch);
+  CHECK(manager.getDefaultGridDivision() == initialGrid);
+  // A repeated commit of the already stored value is a no-op and keeps it.
+  seenPitch = 0;
+  CHECK(component.commitReferencePitch());
+  CHECK(seenPitch == 0);
+  CHECK(component.getReferencePitchHz() == initialPitch);
 
   // Temas: six tabs, theme and accent hue applied to the global palette.
   component.selectTab(2);

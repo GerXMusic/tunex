@@ -88,8 +88,11 @@ public:
 
         const auto iconBox = bounds.withSizeKeepingCentre(
             bounds.getHeight() * 0.58f, bounds.getHeight() * 0.58f);
+        const auto activeInk = currentThemeMode() == 1
+                                   ? APP_COLOR_PRIMARY.darker(0.20f)
+                                   : APP_COLOR_PRIMARY_GLOW;
         drawGuiIcon(g, icon, iconBox,
-                    active ? APP_COLOR_PRIMARY_GLOW
+                    active ? activeInk
                            : (over ? APP_COLOR_TEXT_PRIMARY
                                    : APP_COLOR_RAIL_ICON),
                     1.75f);

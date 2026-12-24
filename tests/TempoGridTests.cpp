@@ -6,6 +6,7 @@
 #include "TestAssert.h"
 
 #include "../Source/Models/HostTempoMap.h"
+#include "../Source/Models/Project.h"
 #include "../Source/UI/PianoRoll/TempoGridView.h"
 
 #include <cmath>
@@ -330,6 +331,48 @@ void testForEachPrimitives()
                         [&](const HostTempoMap::GridLineInfo&) { ++coarse; });
     CHECK(coarse == 2);
 }
+// 0.6.6: ternary subdivisions follow the host bar signature and tempo map.
+void testTripletGridLines()
+{
+    const HostTempoMap threeFour = HostTempoMap::constant(120.0, 3, 4);
+    const double eighthTriplet =
+        timelineGridQuarterNotesFor(TimelineGridDivision::EighthTriplet);
+    // 3/4 at 120 BPM: bar = 3 quarters = 1.5 s. Bar 1 lines at
+    // 0, 1/3, 2/3, 1, 4/3, 5/3, 2, 7/3, 8/3 quarters; beats at 1 and 2.
+    const auto lines = tempoGridLines(threeFour, 0.0, 1.5, eighthTriplet,
+                                      {TempoGridLevel::Subdivision, 1});
+    int bars = 0, beats = 0, subdivisions = 0;
+    bool hasOneThird = false, hasTwoThirds = false, hasLastTriplet = false;
+    for (const auto& line : lines)
+    {
+        if (line.kind == HostTempoMap::GridLineKind::Bar) ++bars;
+        else if (line.kind == HostTempoMap::GridLineKind::Beat) ++beats;
+        else ++subdivisions;
+        if (near(line.hostSeconds, (1.0 / 3.0) * 0.5, 1.0e-9)) hasOneThird = true;
+        if (near(line.hostSeconds, (2.0 / 3.0) * 0.5, 1.0e-9)) hasTwoThirds = true;
+        if (near(line.hostSeconds, (8.0 / 3.0) * 0.5, 1.0e-9)) hasLastTriplet = true;
+    }
+    CHECK(bars == 2);
+    CHECK(beats == 2);
+    CHECK(subdivisions == 6);
+    CHECK(hasOneThird);
+    CHECK(hasTwoThirds);
+    CHECK(hasLastTriplet);
+
+    // Variable tempo: 120 BPM until quarter 4 (2 s), then 60 BPM. Bar 2 (3/4)
+    // starts at quarter 3; the 1/8T line after quarter 4 sits at 4 + 1/3
+    // quarters = 2 s + 1/3 s.
+    const HostTempoMap variable = HostTempoMap::fromEntries(
+        {{0.0, 0.0}, {2.0, 4.0}, {10.0, 12.0}}, {{0.0, 3, 4}});
+    const auto variableLines = tempoGridLines(
+        variable, 2.0, 3.6, eighthTriplet, {TempoGridLevel::Subdivision, 1});
+    const double stretched = 2.0 + 1.0 / 3.0;
+    bool hasStretched = false;
+    for (const auto& line : variableLines)
+        if (near(line.hostSeconds, stretched, 1.0e-9)) hasStretched = true;
+    CHECK(hasStretched);
+}
+
 } // namespace
 
 int main()
@@ -341,6 +384,7 @@ int main()
     testRamp();
     testThinningAndFallback();
     testForEachPrimitives();
+    testTripletGridLines();
 
     std::printf("TempoGridTests: all checks passed\n");
     return 0;

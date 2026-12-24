@@ -7,6 +7,74 @@
 #include "Components/AppFont.h"
 #include <algorithm>
 
+namespace
+{
+// 0.6.6: the action is a left-aligned row label; the shortcut is a separate
+// editable field on the right that captures the next key combination.
+class ShortcutActionButton final : public juce::Button
+{
+public:
+    ShortcutActionButton() : juce::Button(juce::String())
+    {
+        setWantsKeyboardFocus(false);
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    }
+
+    void paintButton(juce::Graphics& g, bool over, bool down) override
+    {
+        const auto bounds = getLocalBounds().toFloat();
+        const bool selected = static_cast<bool>(getProperties()["selected"]);
+        const bool enabled = isEnabled();
+        if (selected || over || down)
+        {
+            g.setColour((selected ? APP_COLOR_BUTTON_ACTIVE
+                                  : APP_COLOR_BUTTON)
+                            .withMultipliedAlpha(enabled ? 1.0f : 0.45f));
+            g.fillRoundedRectangle(bounds, 7.0f);
+        }
+        g.setColour((enabled ? APP_COLOR_TEXT_PRIMARY
+                             : APP_COLOR_TEXT_MUTED.withAlpha(0.55f)));
+        g.setFont(selected ? AppFont::getBoldFont(14.0f)
+                           : AppFont::getFont(14.0f));
+        g.drawText(getButtonText(), getLocalBounds().withTrimmedLeft(12),
+                   juce::Justification::centredLeft, true);
+    }
+};
+
+class ShortcutFieldButton final : public juce::Button
+{
+public:
+    ShortcutFieldButton() : juce::Button(juce::String())
+    {
+        setWantsKeyboardFocus(false);
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    }
+
+    void paintButton(juce::Graphics& g, bool over, bool down) override
+    {
+        const auto bounds = getLocalBounds().toFloat().reduced(0.5f);
+        const bool selected = static_cast<bool>(getProperties()["selected"]);
+        const bool enabled = isEnabled();
+        const auto fill =
+            down ? APP_COLOR_BUTTON_ACTIVE
+                 : (selected ? APP_COLOR_SURFACE_RAISED
+                             : (over ? APP_COLOR_SURFACE_RAISED
+                                     : APP_COLOR_SURFACE));
+        g.setColour(fill.withMultipliedAlpha(enabled ? 1.0f : 0.5f));
+        g.fillRoundedRectangle(bounds, 5.0f);
+        g.setColour((selected ? APP_COLOR_PRIMARY : APP_COLOR_BORDER)
+                        .withMultipliedAlpha(enabled ? (selected ? 0.95f : 0.9f)
+                                                     : 0.45f));
+        g.drawRoundedRectangle(bounds, 5.0f, selected ? 1.5f : 1.0f);
+        g.setColour((enabled ? APP_COLOR_TEXT_PRIMARY
+                             : APP_COLOR_TEXT_MUTED.withAlpha(0.55f)));
+        g.setFont(AppFont::getFont(13.5f));
+        g.drawText(getButtonText(), getLocalBounds().reduced(9, 0),
+                   juce::Justification::centred, true);
+    }
+};
+} // namespace
+
 const std::vector<ShortcutCatalogEntry>& shortcutCatalog()
 {
     static const std::vector<ShortcutCatalogEntry> entries = {
@@ -188,6 +256,7 @@ void SettingsShortcuts::refreshTheme()
     status.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
     refreshCanvasScrollBar(viewport.getVerticalScrollBar());
     refreshLabels();
+    content.repaint();
     repaint();
 }
 
@@ -202,17 +271,7 @@ SettingsShortcuts::SettingsShortcuts(SettingsManager* manager)
         addAndMakeVisible(*button);
     }
     styleTopButtons();
-    assignButton.onClick = [this]
-    {
-        if (selectedRow < 0 || selectedRow >= static_cast<int>(rows.size()) ||
-            !rows[static_cast<size_t>(selectedRow)]->entry.available ||
-            commandManager == nullptr)
-            return;
-        captureCommand = rows[static_cast<size_t>(selectedRow)]->entry.id;
-        status.setText("Presiona una combinacion (Esc cancela, Supr borra)",
-                       juce::dontSendNotification);
-        grabKeyboardFocus();
-    };
+    assignButton.onClick = [this] { beginCaptureForRow(selectedRow); };
     clearButton.onClick = [this] { clearSelected(); };
     restoreButton.onClick = [this] { restoreDefaults(); };
 
@@ -240,6 +299,21 @@ void SettingsShortcuts::setCommandManager(juce::ApplicationCommandManager* manag
     refreshLabels();
 }
 
+void SettingsShortcuts::beginCaptureForRow(int rowIndex)
+{
+    if (rowIndex < 0 || rowIndex >= static_cast<int>(rows.size()) ||
+        !rows[static_cast<size_t>(rowIndex)]->entry.available ||
+        rows[static_cast<size_t>(rowIndex)]->entry.id == 0 ||
+        commandManager == nullptr)
+        return;
+    selectedRow = rowIndex;
+    captureCommand = rows[static_cast<size_t>(rowIndex)]->entry.id;
+    status.setText("Presiona una combinacion (Esc cancela, Supr borra)",
+                   juce::dontSendNotification);
+    refreshLabels();
+    grabKeyboardFocus();
+}
+
 void SettingsShortcuts::rebuildRows()
 {
     rows.clear();
@@ -249,20 +323,18 @@ void SettingsShortcuts::rebuildRows()
     {
         auto row = std::make_unique<Row>();
         row->entry = catalog[i];
-        row->button.setWantsKeyboardFocus(false);
-        row->button.setColour(juce::TextButton::buttonColourId,
-                              APP_COLOR_BUTTON);
-        row->button.setColour(juce::TextButton::buttonOnColourId,
-                              APP_COLOR_BUTTON_ACTIVE);
-        row->button.setColour(juce::TextButton::textColourOffId,
-                              APP_COLOR_TEXT_PRIMARY);
-        row->button.setColour(juce::TextButton::textColourOnId,
-                              APP_COLOR_TEXT_PRIMARY);
-        row->button.onClick = [this, i]
-        {
-            selectRowForTest(static_cast<int>(i));
-        };
-        content.addAndMakeVisible(row->button);
+        auto action = std::make_unique<ShortcutActionButton>();
+        action->onClick = [this, i]
+        { selectRowForTest(static_cast<int>(i)); };
+        content.addAndMakeVisible(*action);
+
+        auto field = std::make_unique<ShortcutFieldButton>();
+        field->onClick = [this, i]
+        { beginCaptureForRow(static_cast<int>(i)); };
+        content.addAndMakeVisible(*field);
+
+        row->actionButton = std::move(action);
+        row->shortcutButton = std::move(field);
         rows.push_back(std::move(row));
     }
     if (!rows.empty())
@@ -296,20 +368,26 @@ void SettingsShortcuts::refreshLabels()
         juce::String label = TR(row.entry.labelKey);
         if (label == row.entry.labelKey || label.isEmpty())
             label = row.entry.fallback;
-        row.button.setButtonText(label + "    [" + getShortcutTextForRow(i) + "]");
-        row.button.setEnabled(commandManager != nullptr &&
-                              row.entry.available && row.entry.id != 0);
+        const bool available = commandManager != nullptr &&
+                               row.entry.available && row.entry.id != 0;
         const bool isSelected = i == selectedRow;
-        row.button.setColour(juce::TextButton::buttonColourId,
-                             isSelected ? APP_COLOR_BUTTON_ACTIVE
-                                        : APP_COLOR_BUTTON);
-        row.button.setColour(juce::TextButton::buttonOnColourId,
-                             APP_COLOR_BUTTON_ACTIVE);
-        row.button.setColour(juce::TextButton::textColourOffId,
-                             APP_COLOR_TEXT_PRIMARY);
-        row.button.setColour(juce::TextButton::textColourOnId,
-                             APP_COLOR_TEXT_PRIMARY);
-        row.button.repaint();
+        if (row.actionButton != nullptr)
+        {
+            row.actionButton->setButtonText(label);
+            row.actionButton->setEnabled(available);
+            row.actionButton->getProperties().set("selected", isSelected);
+            row.actionButton->repaint();
+        }
+        if (row.shortcutButton != nullptr)
+        {
+            juce::String text = getShortcutTextForRow(i);
+            if (isSelected && captureCommand != 0)
+                text = "...";
+            row.shortcutButton->setButtonText(text);
+            row.shortcutButton->setEnabled(available);
+            row.shortcutButton->getProperties().set("selected", isSelected);
+            row.shortcutButton->repaint();
+        }
     }
     const bool valid = selectedRow >= 0 &&
                        selectedRow < static_cast<int>(rows.size()) &&
@@ -462,7 +540,17 @@ void SettingsShortcuts::resized()
     const int width = juce::jmax(120, viewport.getWidth() -
                                           viewport.getScrollBarThickness() - 2);
     content.setSize(width, juce::jmax(1, static_cast<int>(rows.size())) * rowHeight);
+    const int fieldWidth = juce::jlimit(96, 165, width / 3);
+    constexpr int columnGap = 8;
+    const int actionWidth = juce::jmax(40, width - fieldWidth - columnGap);
     for (int i = 0; i < static_cast<int>(rows.size()); ++i)
-        rows[static_cast<size_t>(i)]->button.setBounds(
-            0, i * rowHeight, width, rowHeight - 1);
+    {
+        auto& row = *rows[static_cast<size_t>(i)];
+        const int y = i * rowHeight;
+        if (row.actionButton != nullptr)
+            row.actionButton->setBounds(0, y + 1, actionWidth, rowHeight - 2);
+        if (row.shortcutButton != nullptr)
+            row.shortcutButton->setBounds(actionWidth + columnGap, y + 2,
+                                          fieldWidth, rowHeight - 5);
+    }
 }

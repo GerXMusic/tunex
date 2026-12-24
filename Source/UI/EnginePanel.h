@@ -112,6 +112,17 @@ private:
         bool interactionEnabled = true;
     };
 
+    class InfoButton final : public juce::Button
+    {
+    public:
+        InfoButton() : juce::Button(juce::String())
+        {
+            setWantsKeyboardFocus(false);
+            setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        }
+        void paintButton(juce::Graphics &g, bool over, bool down) override;
+    };
+
     void timerCallback() override;
     void applyModeVisibility();
     void applyNotice();
@@ -121,11 +132,11 @@ private:
     bool aiAvailable = true;
 
     juce::Label engineTitle;
-    juce::Label engineHint;
+    InfoButton engineInfoButton;
     ChoiceList engineChoices;
 
     juce::Label blockTitle;
-    juce::Label blockHint;
+    InfoButton blockInfoButton;
     ChoiceList blockChoices;
     juce::Label blockStatus;
 

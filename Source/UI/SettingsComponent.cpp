@@ -2,6 +2,7 @@
 #include "GpuDeviceList.h"
 #include "SettingsShortcuts.h"
 #include "../Domain/NoteNaming.h"
+#include "../Models/Project.h"
 #include "../Utils/Core/OnnxRuntime.h"
 #include "../Utils/Core/Constants.h"
 #include "../Utils/UI/Theme.h"
@@ -59,7 +60,8 @@ SettingsComponent::SettingsComponent(
     versionLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
     versionLabel.setFont(AppFont::getFont(12.0f));
     versionLabel.setJustificationType(juce::Justification::centredRight);
-    addAndMakeVisible(versionLabel);
+    // 0.6.6: the version belongs to Acerca de only, never to every header.
+    versionLabel.setVisible(false);
   }
 
   titleLabel.setFont(AppFont::getBoldFont(20.0f));
@@ -83,8 +85,8 @@ SettingsComponent::SettingsComponent(
   notationLabel.setText(localisedOr("settings.notation", "Cifrado"), juce::dontSendNotification);
   configureRowLabel(notationLabel);
   addAndMakeVisible(notationLabel);
-  notationComboBox.addItem(localisedOr("settings.notation_anglo", "C-D-E (anglosajon)"), 1);
-  notationComboBox.addItem(localisedOr("settings.notation_solfege", "Do-Re-Mi (latino)"), 2);
+  notationComboBox.addItem(localisedOr("settings.notation_anglo", "Cifrado Americano"), 1);
+  notationComboBox.addItem(localisedOr("settings.notation_solfege", "Cifrado latino"), 2);
   notationComboBox.addListener(this);
   notationComboBox.applyStyle();
   addAndMakeVisible(notationComboBox);
@@ -155,22 +157,43 @@ SettingsComponent::SettingsComponent(
                               juce::dontSendNotification);
   configureRowLabel(referencePitchLabel);
   addAndMakeVisible(referencePitchLabel);
-  for (int hz = 420; hz <= 450; ++hz)
-    referencePitchComboBox.addItem(juce::String(hz) + " Hz", hz);
-  referencePitchComboBox.setSelectedId(440, juce::dontSendNotification);
-  referencePitchComboBox.addListener(this);
-  referencePitchComboBox.applyStyle();
-  addAndMakeVisible(referencePitchComboBox);
+  referencePitchEditor.setMultiLine(false);
+  referencePitchEditor.setReturnKeyStartsNewLine(false);
+  referencePitchEditor.setSelectAllWhenFocused(true);
+  referencePitchEditor.setInputRestrictions(4, "0123456789");
+  referencePitchEditor.setFont(AppFont::getFont(15.0f));
+  referencePitchEditor.setJustification(juce::Justification::centredLeft);
+  referencePitchEditor.setIndents(8, 0);
+  referencePitchEditor.onReturnKey = [this] { commitReferencePitch(); };
+  referencePitchEditor.onFocusLost = [this] { commitReferencePitch(); };
+  styleReferencePitchEditor();
+  addAndMakeVisible(referencePitchEditor);
+  referencePitchUnit.setText("Hz", juce::dontSendNotification);
+  referencePitchUnit.setFont(AppFont::getFont(13.0f));
+  referencePitchUnit.setJustificationType(juce::Justification::centredRight);
+  addAndMakeVisible(referencePitchUnit);
 
   defaultGridLabel.setText(localisedOr("settings.default_grid", "Grilla por defecto"),
                            juce::dontSendNotification);
   configureRowLabel(defaultGridLabel);
   addAndMakeVisible(defaultGridLabel);
-  static const std::pair<const char *, int> grids[] = {
-      {"1/1", 1}, {"1/2", 2}, {"1/4", 4}, {"1/8", 8}, {"1/16", 16}, {"1/32", 32}};
-  for (const auto &grid : grids)
-    defaultGridComboBox.addItem(grid.first, grid.second);
-  defaultGridComboBox.setSelectedId(4, juce::dontSendNotification);
+  static const TimelineGridDivision defaultGrids[] = {
+      TimelineGridDivision::Whole,
+      TimelineGridDivision::Half,
+      TimelineGridDivision::Quarter,
+      TimelineGridDivision::Eighth,
+      TimelineGridDivision::Sixteenth,
+      TimelineGridDivision::ThirtySecond,
+      TimelineGridDivision::HalfTriplet,
+      TimelineGridDivision::QuarterTriplet,
+      TimelineGridDivision::EighthTriplet,
+      TimelineGridDivision::SixteenthTriplet,
+      TimelineGridDivision::ThirtySecondTriplet};
+  for (const auto division : defaultGrids)
+    defaultGridComboBox.addItem(timelineGridDivisionLabel(division),
+                                static_cast<int>(division));
+  defaultGridComboBox.setSelectedId(static_cast<int>(TimelineGridDivision::Quarter),
+                                    juce::dontSendNotification);
   defaultGridComboBox.addListener(this);
   defaultGridComboBox.applyStyle();
   addAndMakeVisible(defaultGridComboBox);
@@ -415,7 +438,7 @@ SettingsComponent::~SettingsComponent()
   for (auto *button : {&themeDarkButton, &themeLightButton})
     button->setLookAndFeel(nullptr);
   for (auto *combo : {&deviceComboBox, &gpuDeviceComboBox, &pitchDetectorComboBox,
-                      &referencePitchComboBox, &defaultGridComboBox,
+                      &defaultGridComboBox,
                       &themeModeComboBox, &accentHueComboBox,
                       &languageComboBox, &notationComboBox,
                       &audioDeviceTypeComboBox, &audioOutputComboBox,
@@ -437,7 +460,6 @@ void SettingsComponent::applyTheme()
   // palette; otherwise labels/combos keep the previous theme's white/black.
   settingsLookAndFeel.refreshThemeColors();
   titleLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
-  versionLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
   for (auto *label : {&languageLabel, &notationLabel, &pianoKeyAuditionLabel,
                       &selectionAuditionLabel, &deviceLabel, &gpuDeviceLabel,
                       &pitchDetectorLabel, &referencePitchLabel,
@@ -454,13 +476,15 @@ void SettingsComponent::applyTheme()
   aboutTitleLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
   aboutTextLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
   for (auto *combo : {&deviceComboBox, &gpuDeviceComboBox, &pitchDetectorComboBox,
-                      &referencePitchComboBox, &defaultGridComboBox,
+                      &defaultGridComboBox,
                       &themeModeComboBox, &accentHueComboBox,
                       &languageComboBox, &notationComboBox,
                       &audioDeviceTypeComboBox, &audioOutputComboBox,
                       &sampleRateComboBox, &bufferSizeComboBox,
                       &outputChannelsComboBox})
     combo->applyStyle();
+  styleReferencePitchEditor();
+  referencePitchUnit.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
   updateTabButtonStyles();
   updateThemeButtonStyles();
   if (shortcutsComponent != nullptr)
@@ -468,22 +492,74 @@ void SettingsComponent::applyTheme()
   repaint();
 }
 
+void SettingsComponent::styleReferencePitchEditor()
+{
+  referencePitchEditor.setColour(juce::TextEditor::backgroundColourId,
+                                 APP_COLOR_SURFACE_RAISED);
+  referencePitchEditor.setColour(juce::TextEditor::textColourId,
+                                 APP_COLOR_TEXT_PRIMARY);
+  referencePitchEditor.setColour(juce::TextEditor::outlineColourId,
+                                 APP_COLOR_BORDER);
+  referencePitchEditor.setColour(juce::TextEditor::focusedOutlineColourId,
+                                 APP_COLOR_PRIMARY);
+  referencePitchEditor.setColour(juce::CaretComponent::caretColourId,
+                                 APP_COLOR_PRIMARY);
+  referencePitchEditor.setColour(juce::TextEditor::highlightColourId,
+                                 APP_COLOR_PRIMARY.withAlpha(0.28f));
+  referencePitchEditor.setColour(juce::TextEditor::highlightedTextColourId,
+                                 APP_COLOR_TEXT_PRIMARY);
+  // TextEditor stores a colour per glyph; refresh it so a theme change (or a
+  // setText before the theme was known) never leaves invisible old ink.
+  referencePitchEditor.applyColourToAllText(APP_COLOR_TEXT_PRIMARY, true);
+}
+
+bool SettingsComponent::commitReferencePitch()
+{
+  const auto raw = referencePitchEditor.getText().trim();
+  bool digitsOnly = raw.isNotEmpty();
+  for (int i = 0; i < raw.length(); ++i)
+    if (raw[i] < '0' || raw[i] > '9')
+      digitsOnly = false;
+  const int value = digitsOnly ? raw.getIntValue() : -1;
+  if (!digitsOnly || value < 420 || value > 450)
+  {
+    referencePitchEditor.setText(juce::String(referencePitchHz),
+                                 juce::dontSendNotification);
+    return false;
+  }
+  const bool changed = value != referencePitchHz;
+  referencePitchHz = value;
+  referencePitchEditor.setText(juce::String(referencePitchHz),
+                               juce::dontSendNotification);
+  if (settingsManager)
+  {
+    settingsManager->setPitchReferenceHz(value);
+    settingsManager->saveConfig();
+  }
+  if (changed && onReferencePitchChanged)
+    onReferencePitchChanged(value);
+  return true;
+}
+
 void SettingsComponent::updateThemeButtonStyles()
 {
-  const auto style = [this](juce::TextButton &button, bool active)
+  // 0.6.6: the two mode choices are solid rounded rectangles with the colour
+  // they represent, not grey buttons with a tint. The text contrast follows
+  // the swatch so both modes stay legible in either active theme.
+  const auto style = [](juce::TextButton &button, bool active,
+                        juce::Colour fill, juce::Colour text)
   {
-    button.setColour(juce::TextButton::buttonColourId, APP_COLOR_BUTTON);
-    button.setColour(juce::TextButton::buttonOnColourId,
-                     active ? APP_COLOR_BUTTON_ACTIVE : APP_COLOR_BUTTON);
-    button.setColour(juce::TextButton::textColourOffId,
-                     APP_COLOR_TEXT_PRIMARY);
-    button.setColour(juce::TextButton::textColourOnId,
-                     APP_COLOR_TEXT_PRIMARY);
+    button.setColour(juce::TextButton::buttonColourId, fill);
+    button.setColour(juce::TextButton::buttonOnColourId, fill);
+    button.setColour(juce::TextButton::textColourOffId, text);
+    button.setColour(juce::TextButton::textColourOnId, text);
     button.getProperties().set("isActiveTab", active);
     button.repaint();
   };
-  style(themeDarkButton, themeMode != 1);
-  style(themeLightButton, themeMode == 1);
+  style(themeDarkButton, themeMode != 1, juce::Colour(0xFF1B1B1Bu),
+        juce::Colour(0xFFEBEBEBu));
+  style(themeLightButton, themeMode == 1, juce::Colour(0xFFECECECu),
+        juce::Colour(0xFF1B1B1Bu));
 }
 
 void SettingsComponent::setThemeSelection(int mode, int hue)
@@ -572,7 +648,8 @@ void SettingsComponent::paint(juce::Graphics &g)
     g.drawRoundedRectangle(card.reduced(0.5f), 8.0f, 0.75f);
   }
 
-  // Theme tab: eight accent samples; clicking one selects it directly.
+  // Theme tab: eight accent samples, rounded rectangles with their real
+  // colour (0.6.6); clicking one selects it directly.
   if (activeTab == SettingsTab::Themes)
   {
     static const juce::uint32 swatches[8] = {
@@ -583,19 +660,15 @@ void SettingsComponent::paint(juce::Graphics &g)
       const auto cell = themeSwatchBounds[static_cast<size_t>(i)];
       if (cell.isEmpty())
         continue;
-      const int size = juce::jmin(cell.getWidth(), cell.getHeight()) - 4;
-      const auto circle = juce::Rectangle<float>(
-          static_cast<float>(cell.getCentreX() - size / 2),
-          static_cast<float>(cell.getCentreY() - size / 2),
-          static_cast<float>(size), static_cast<float>(size));
+      const auto swatch = cell.toFloat().reduced(3.0f, 10.0f);
       g.setColour(juce::Colour(swatches[i]));
-      g.fillEllipse(circle);
+      g.fillRoundedRectangle(swatch, 8.0f);
       g.setColour(APP_COLOR_BORDER);
-      g.drawEllipse(circle, 1.0f);
+      g.drawRoundedRectangle(swatch.reduced(0.5f), 8.0f, 1.0f);
       if (i == accentHue)
       {
         g.setColour(APP_COLOR_TEXT_PRIMARY);
-        g.drawEllipse(circle.expanded(4.0f), 2.2f);
+        g.drawRoundedRectangle(swatch.expanded(2.5f), 10.0f, 2.2f);
       }
     }
   }
@@ -605,8 +678,9 @@ void SettingsComponent::resized()
 {
   auto bounds = getLocalBounds().reduced(16);
 
-  // Six tabs across the top.
-  tabListBounds = bounds.removeFromTop(36);
+  // Six tabs across the top. Leave a small reserved slot at the top-right for
+  // the overlay's close button so it never overlaps the last tab.
+  tabListBounds = bounds.removeFromTop(36).withTrimmedRight(34);
   auto tabArea = tabListBounds.reduced(4, 3);
   const int tabGap = 5;
   const int tabWidth = (tabArea.getWidth() - tabGap * (kTabCount - 1)) / kTabCount;
@@ -621,7 +695,7 @@ void SettingsComponent::resized()
   bounds.removeFromTop(8);
 
   auto titleArea = bounds.removeFromTop(30);
-  versionLabel.setBounds(titleArea.removeFromRight(140));
+  versionLabel.setBounds({});
   titleLabel.setBounds(titleArea);
   bounds.removeFromTop(6);
 
@@ -666,17 +740,32 @@ void SettingsComponent::layoutThemeTab(juce::Rectangle<int> content)
   accentHueLabel.setBounds(content.removeFromTop(28));
   content.removeFromTop(18);
 
-  const int size = 40;
-  const int gap = 16;
+  const int size = 44;
+  const int gap = 14;
   const int total = 8 * size + 7 * gap;
-  auto swatchRow = content.removeFromTop(size + 16);
+  auto swatchRow = content.removeFromTop(size + 12);
   int x = swatchRow.getCentreX() - total / 2;
   for (int i = 0; i < 8; ++i)
   {
     themeSwatchBounds[static_cast<size_t>(i)] =
-        juce::Rectangle<int>(x, swatchRow.getY(), size, size + 16);
+        juce::Rectangle<int>(x, swatchRow.getY(), size, size + 12);
     x += size + gap;
   }
+}
+
+void SettingsComponent::layoutReferencePitchRow(juce::Rectangle<int> &content)
+{
+  const int rowHeight = 28;
+  const int rowGap = 5;
+  const int controlWidth = juce::jlimit(150, 300, content.getWidth() / 3);
+  const int labelWidth = juce::jmax(0, content.getWidth() - controlWidth - 24);
+  auto row = content.removeFromTop(rowHeight);
+  referencePitchLabel.setBounds(row.removeFromLeft(labelWidth));
+  auto control = row.removeFromRight(controlWidth).reduced(0, 2);
+  auto unit = control.removeFromRight(28);
+  referencePitchEditor.setBounds(control);
+  referencePitchUnit.setBounds(unit);
+  content.removeFromTop(rowGap);
 }
 
 void SettingsComponent::layoutRow(juce::Label &label, juce::Component &control,
@@ -688,7 +777,15 @@ void SettingsComponent::layoutRow(juce::Label &label, juce::Component &control,
   const int labelWidth = juce::jmax(0, area.getWidth() - controlWidth - 24);
   auto row = area.removeFromTop(rowHeight);
   label.setBounds(row.removeFromLeft(labelWidth));
-  control.setBounds(row.removeFromRight(controlWidth).reduced(0, 2));
+  auto controlArea = row.removeFromRight(controlWidth).reduced(0, 2);
+  if (dynamic_cast<juce::ToggleButton *>(&control) != nullptr)
+  {
+    // 0.6.6: switches align to the far right edge, like a settings list,
+    // instead of floating at the left edge of a wide control column.
+    constexpr int toggleWidth = 44;
+    controlArea = controlArea.removeFromRight(toggleWidth);
+  }
+  control.setBounds(controlArea);
   area.removeFromTop(rowGap);
 }
 
@@ -707,7 +804,7 @@ void SettingsComponent::layoutRowsForActiveTab(juce::Rectangle<int> content)
     if (gpuDeviceLabel.isVisible())
       layoutRow(gpuDeviceLabel, gpuDeviceComboBox, content);
     layoutRow(pitchDetectorLabel, pitchDetectorComboBox, content);
-    layoutRow(referencePitchLabel, referencePitchComboBox, content);
+    layoutReferencePitchRow(content);
     layoutRow(defaultGridLabel, defaultGridComboBox, content);
     if (!pluginMode && deviceManager != nullptr)
     {
@@ -748,12 +845,10 @@ SettingsComponent::ContentSize SettingsComponent::getMinimumContentSize() const
 
 SettingsComponent::ContentSize SettingsComponent::getPreferredContentSize() const
 {
-  // 0.6.5 (D-531): one fixed outer size for all six tabs. The overlay only
-  // scrolls if the editor window itself is smaller; switching tabs never
-  // resizes the card.
+  // 0.6.6: a compact fixed card for every tab; switching tabs never resizes.
   if (!pluginMode && deviceManager != nullptr)
-    return {820, 620};
-  return {780, 600};
+    return {700, 580};
+  return {640, 500};
 }
 
 void SettingsComponent::comboBoxChanged(juce::ComboBox *comboBox)
@@ -839,17 +934,6 @@ void SettingsComponent::comboBoxChanged(juce::ComboBox *comboBox)
     }
     if (onNotationChanged)
       onNotationChanged(notationSolfege);
-  }
-  else if (comboBox == &referencePitchComboBox)
-  {
-    referencePitchHz = juce::jlimit(420, 450, referencePitchComboBox.getSelectedId());
-    if (settingsManager)
-    {
-      settingsManager->setPitchReferenceHz(referencePitchHz);
-      settingsManager->saveConfig();
-    }
-    if (onReferencePitchChanged)
-      onReferencePitchChanged(referencePitchHz);
   }
   else if (comboBox == &defaultGridComboBox)
   {
@@ -963,8 +1047,8 @@ void SettingsComponent::updateTabVisibility()
               &selectionAuditionToggle}, general);
   setVisible({&deviceLabel, &deviceComboBox, &pitchDetectorLabel,
               &pitchDetectorComboBox, &referencePitchLabel,
-              &referencePitchComboBox, &defaultGridLabel,
-              &defaultGridComboBox, &infoLabel}, engine);
+              &referencePitchEditor, &referencePitchUnit,
+              &defaultGridLabel, &defaultGridComboBox, &infoLabel}, engine);
   gpuDeviceLabel.setVisible(showGpu);
   gpuDeviceComboBox.setVisible(showGpu);
   setVisible({&themeModeLabel, &themeDarkButton, &themeLightButton,
@@ -1049,7 +1133,7 @@ void SettingsComponent::updateAboutText()
 #ifdef TUNEX_VERSION_STRING
   const juce::String version = TUNEX_VERSION_STRING;
 #else
-  const juce::String version = "0.6.4";
+  const juce::String version = "0.6.6";
 #endif
   aboutTitleLabel.setText("TuneX v" + version, juce::dontSendNotification);
   aboutTextLabel.setText(
@@ -1083,8 +1167,8 @@ void SettingsComponent::refreshLocalisedText()
   refreshLanguageRow();
   notationLabel.setText(localisedOr("settings.notation", "Cifrado"), juce::dontSendNotification);
   notationComboBox.clear(juce::dontSendNotification);
-  notationComboBox.addItem(localisedOr("settings.notation_anglo", "C-D-E (anglosajon)"), 1);
-  notationComboBox.addItem(localisedOr("settings.notation_solfege", "Do-Re-Mi (latino)"), 2);
+  notationComboBox.addItem(localisedOr("settings.notation_anglo", "Cifrado Americano"), 1);
+  notationComboBox.addItem(localisedOr("settings.notation_solfege", "Cifrado latino"), 2);
   notationComboBox.setSelectedId(notationSolfege ? 2 : 1, juce::dontSendNotification);
   pianoKeyAuditionLabel.setText(
       localisedOr("settings.piano_key_audition", "Escuchar notas del piano"),
@@ -1098,6 +1182,9 @@ void SettingsComponent::refreshLocalisedText()
   referencePitchLabel.setText(
       localisedOr("settings.reference_pitch", "Afinacion de referencia (La4)"),
       juce::dontSendNotification);
+  referencePitchEditor.setText(juce::String(referencePitchHz),
+                               juce::dontSendNotification);
+  referencePitchEditor.applyColourToAllText(APP_COLOR_TEXT_PRIMARY, true);
   defaultGridLabel.setText(localisedOr("settings.default_grid", "Grilla por defecto"),
                            juce::dontSendNotification);
   infoLabel.setText(infoLabel.getText(), juce::dontSendNotification);
@@ -1270,8 +1357,9 @@ void SettingsComponent::loadSettings()
                                         juce::dontSendNotification);
   notationComboBox.setSelectedId(notationSolfege ? 2 : 1,
                                  juce::dontSendNotification);
-  referencePitchComboBox.setSelectedId(juce::jlimit(420, 450, referencePitchHz),
-                                       juce::dontSendNotification);
+  referencePitchHz = juce::jlimit(420, 450, referencePitchHz);
+  referencePitchEditor.setText(juce::String(referencePitchHz),
+                               juce::dontSendNotification);
   defaultGridComboBox.setSelectedId(defaultGridDivision, juce::dontSendNotification);
   themeModeComboBox.setSelectedId(themeMode == 1 ? 2 : 1, juce::dontSendNotification);
   accentHueComboBox.setSelectedId(accentHue + 1, juce::dontSendNotification);

@@ -298,10 +298,11 @@ void ToolPill::paint(juce::Graphics& g)
 
         if (active)
         {
-            g.setColour(APP_COLOR_PRIMARY.withAlpha(0.20f));
+            const bool light = currentThemeMode() == 1;
+            g.setColour(APP_COLOR_PRIMARY.withAlpha(light ? 0.30f : 0.20f));
             g.fillEllipse(slot.expanded(1.5f));
-            g.setColour(APP_COLOR_PRIMARY);
-            g.drawEllipse(slot.expanded(1.5f), 1.2f);
+            g.setColour(APP_COLOR_PRIMARY.withAlpha(light ? 0.95f : 0.85f));
+            g.drawEllipse(slot.expanded(1.5f), light ? 1.5f : 1.2f);
         }
         else if (hover)
         {
@@ -309,8 +310,11 @@ void ToolPill::paint(juce::Graphics& g)
             g.fillEllipse(slot.expanded(1.5f));
         }
 
+        const auto activeInk = currentThemeMode() == 1
+                                   ? APP_COLOR_PRIMARY.darker(0.20f)
+                                   : APP_COLOR_PRIMARY_GLOW;
         drawGuiIcon(g, iconForTool(tool), slot.reduced(7.0f),
-                    active ? APP_COLOR_PRIMARY_GLOW
+                    active ? activeInk
                            : (hover ? APP_COLOR_TEXT_PRIMARY
                                     : APP_COLOR_RAIL_ICON),
                     1.7f);

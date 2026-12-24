@@ -78,7 +78,8 @@ public:
   // Control accessors for tests and automation.
   juce::ComboBox &getNotationComboBox() { return notationComboBox; }
   juce::ToggleButton &getPianoKeyAuditionToggle() { return pianoKeyAuditionToggle; }
-  juce::ComboBox &getReferencePitchComboBox() { return referencePitchComboBox; }
+  juce::TextEditor &getReferencePitchEditor() { return referencePitchEditor; }
+  bool commitReferencePitch();
   juce::ComboBox &getDefaultGridComboBox() { return defaultGridComboBox; }
   juce::ComboBox &getThemeModeComboBox() { return themeModeComboBox; }
   juce::ComboBox &getAccentHueComboBox() { return accentHueComboBox; }
@@ -168,8 +169,8 @@ private:
       const bool isActiveTab = static_cast<bool>(
           button.getProperties().getWithDefault("isActiveTab", false));
       g.setColour((isActiveTab ? APP_COLOR_PRIMARY : APP_COLOR_BORDER)
-                      .withAlpha(isActiveTab ? 0.75f : 0.75f));
-      g.drawRoundedRectangle(bounds, 8.0f, 1.0f);
+                      .withAlpha(isActiveTab ? 0.95f : 0.75f));
+      g.drawRoundedRectangle(bounds, 8.0f, isActiveTab ? 2.0f : 1.0f);
     }
   };
 
@@ -198,6 +199,8 @@ private:
   void updateTabVisibility();
   void updateThemeButtonStyles();
   void layoutThemeTab(juce::Rectangle<int> content);
+  void layoutReferencePitchRow(juce::Rectangle<int> &content);
+  void styleReferencePitchEditor();
   void setThemeSelection(int mode, int hue);
   bool shouldShowGpuDeviceList() const;
   void rebuildLanguageCombo();
@@ -239,7 +242,8 @@ private:
   juce::Label pitchDetectorLabel;
   StyledComboBox pitchDetectorComboBox;
   juce::Label referencePitchLabel;
-  StyledComboBox referencePitchComboBox;
+  juce::TextEditor referencePitchEditor;
+  juce::Label referencePitchUnit;
   juce::Label defaultGridLabel;
   StyledComboBox defaultGridComboBox;
   juce::Label infoLabel;

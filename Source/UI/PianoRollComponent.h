@@ -942,6 +942,8 @@ private:
     std::size_t notesFingerprint = 0;
     bool showDeltaPitch = false, showBasePitch = false, bypassView = false; // D-502
     float waveformVisualGain = 1.0f; // D-505: la altura de onda entra en la capa
+    bool engineView = false; // 0.6.6: bordes de motor por bloque
+    int globalEngine = 0;    // 0.6.6: el color de esos bordes depende del motor global
     bool operator==(const InactiveLayerKey &o) const
     {
       return scrollX == o.scrollX && scrollY == o.scrollY &&
@@ -952,7 +954,8 @@ private:
              notesFingerprint == o.notesFingerprint &&
              showDeltaPitch == o.showDeltaPitch &&
              showBasePitch == o.showBasePitch && bypassView == o.bypassView &&
-             waveformVisualGain == o.waveformVisualGain;
+             waveformVisualGain == o.waveformVisualGain &&
+             engineView == o.engineView && globalEngine == o.globalEngine;
     }
   };
   // True while a track-wide preview (a macro drag, the quantize dialog) is

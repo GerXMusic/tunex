@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 
 namespace
 {
@@ -173,10 +174,47 @@ double HostTempoMap::snapTimeToGrid(double timeSeconds, double gridQuarterNotes)
     if (!valid || !(gridQuarterNotes > 0.0))
         return timeSeconds;
 
+    // 0.6.6: the visible grid is anchored to every bar start (see
+    // forEachGridLine), so the snap must use the same lines. Rounding
+    // quarter/grid from song zero disagreed with the drawn lines whenever a
+    // bar is not an exact multiple of the grid (3/4 with 1/4T or coarse 1/2).
     const double quarter = quarterForTime(timeSeconds);
-    const double snappedQuarter =
-        std::round(quarter / gridQuarterNotes) * gridQuarterNotes;
-    return timeForQuarter(snappedQuarter);
+    const int baseBar = barIndexAtQuarter(quarter);
+    double bestQuarter = quarter;
+    double bestDistance = std::numeric_limits<double>::infinity();
+    const auto consider = [&](double candidate) {
+        const double distance = std::abs(candidate - quarter);
+        if (distance < bestDistance - 1.0e-12)
+        {
+            bestDistance = distance;
+            bestQuarter = candidate;
+        }
+    };
+    for (int barIndex = baseBar - 1; barIndex <= baseBar + 1; ++barIndex)
+    {
+        const double start = barStartQuarter(barIndex);
+        const auto& signature = signatureAtQuarter(start + kQuarterEpsilon);
+        const double length = barQuartersFor(signature);
+        if (!(length > 0.0))
+            continue;
+        const double local = quarter - start;
+        const double nearestStep = std::round(local / gridQuarterNotes);
+        for (int delta = -1; delta <= 1; ++delta)
+        {
+            const double step = nearestStep + static_cast<double>(delta);
+            if (step < 0.0)
+                continue;
+            const double offset = step * gridQuarterNotes;
+            if (offset > length + kQuarterEpsilon)
+                continue;
+            // A line at the bar end is the next bar's start (same quarter);
+            // allow it so a query just before a boundary snaps to the bar line.
+            consider(start + offset);
+        }
+    }
+    if (!std::isfinite(bestDistance))
+        return timeSeconds;
+    return timeForQuarter(bestQuarter);
 }
 
 double HostTempoMap::bpmAtTime(double timeSeconds) const

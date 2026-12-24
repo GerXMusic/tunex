@@ -117,8 +117,7 @@ public:
   int getDefaultGridDivision() const { return defaultGridDivision; }
   void setDefaultGridDivision(int division)
   {
-    if (division == 1 || division == 2 || division == 4 || division == 8 ||
-        division == 16 || division == 32)
+    if (ProjectDefaults::isValidGridDivision(division))
     {
       defaultGridDivision = division;
       ProjectDefaults::gridDivision() = division;

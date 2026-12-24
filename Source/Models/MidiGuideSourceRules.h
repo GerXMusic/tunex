@@ -67,14 +67,17 @@ inline bool isPerItemReaperId(const juce::String& id)
 inline juce::String trackGroupKeyFor(const GuideSource& guide,
                                     const juce::String& ownerKey = {})
 {
-    if (isVerifiedReaperTrackKey(ownerKey))
-        return ownerKey;
-
-    // A file guide keeps its own file/track/channel identity: two tracks in
-    // the same .mid may share a track name and are still different sources.
+    // 0.6.6: a .mid file imported in the host track's bucket keeps its own
+    // file/track/channel identity. Returning ownerKey first collapsed every
+    // imported track of one project into the selected item's bucket (only the
+    // first track appeared in Layers). The .mid source ids are already unique
+    // per track and channel.
     const juce::String id(guide.id);
     if (id.startsWith("file:"))
         return id;
+
+    if (isVerifiedReaperTrackKey(ownerKey))
+        return ownerKey;
 
     auto key = midiGuideSource::trackKeyFor(guide);
     if (key.isNotEmpty())

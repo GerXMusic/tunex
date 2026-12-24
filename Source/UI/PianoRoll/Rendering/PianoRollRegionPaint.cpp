@@ -93,6 +93,8 @@ void PianoRollComponent::drawInactiveRegionEdits(
   key.showBasePitch = showBasePitch;
   key.bypassView = bypassView;
   key.waveformVisualGain = waveformVisualGain;
+  key.engineView = engineViewActive;
+  key.globalEngine = static_cast<int>(globalSynthesisEngine);
   // N10 (D-350): the notes are live, so the cached layer must follow an edit
   // made in another item (a track-wide gesture, an undo, another editor) even
   // when no republication happened. The fingerprint reads the live Notes.
@@ -152,6 +154,20 @@ void PianoRollComponent::drawInactiveRegionEdits(
       previewNoteRenderer->setGreyscale(bypassView);
       previewNoteRenderer->setOriginalPitchView(bypassView);
       previewNoteRenderer->setWaveformVisualGain(waveformVisualGain);
+      engineBlocks::VisualBlockMap regionEngineMap;
+      if (engineViewActive)
+      {
+        const auto &regionAudio = region.project->getAudioData();
+        const auto &regionSource =
+            regionAudio.originalWaveform.getNumSamples() > 0
+                ? regionAudio.originalWaveform
+                : regionAudio.waveform;
+        regionEngineMap = engineBlocks::buildVisualBlocks(
+            region.project->getNotes(), globalSynthesisEngine, regionSource,
+            static_cast<int>(regionAudio.sampleRate + 0.5), HOP_SIZE);
+      }
+      previewNoteRenderer->setEngineBlockView(
+          engineViewActive, engineViewActive ? &regionEngineMap : nullptr, {});
       previewNoteRenderer->draw(lg, NoteRenderer::Pass::Body, false, getWidth());
 
       PitchCurveRenderer::Params params;
@@ -173,6 +189,7 @@ void PianoRollComponent::drawInactiveRegionEdits(
     }
 
     coordMapper->setScrollX(savedScrollX);
+    previewNoteRenderer->setEngineBlockView(false, nullptr, {});
     previewNoteRenderer->setProject(nullptr);
     previewCurveRenderer->setProject(nullptr);
 

@@ -61,18 +61,9 @@ namespace
 
     TimelineGridDivision normalizeGridDivision(TimelineGridDivision division)
     {
-        switch (division)
-        {
-        case TimelineGridDivision::Whole:
-        case TimelineGridDivision::Half:
-        case TimelineGridDivision::Quarter:
-        case TimelineGridDivision::Eighth:
-        case TimelineGridDivision::Sixteenth:
-        case TimelineGridDivision::ThirtySecond:
+        if (isValidTimelineGridDivisionValue(static_cast<int>(division)))
             return division;
-        default:
-            return TimelineGridDivision::Quarter;
-        }
+        return TimelineGridDivision::Quarter;
     }
 }
 

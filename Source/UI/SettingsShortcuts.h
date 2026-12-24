@@ -55,9 +55,11 @@ private:
     struct Row
     {
         ShortcutCatalogEntry entry;
-        juce::TextButton button;
+        std::unique_ptr<juce::Button> actionButton;
+        std::unique_ptr<juce::Button> shortcutButton;
     };
     void rebuildRows();
+    void beginCaptureForRow(int rowIndex);
     void applyKeyToSelected(const juce::KeyPress& key);
     void clearSelected();
     void restoreDefaults();
@@ -76,5 +78,5 @@ private:
     juce::TextButton clearButton{"Quitar"};
     juce::TextButton restoreButton{"Restablecer"};
     juce::Label status;
-    static constexpr int rowHeight = 28;
+    static constexpr int rowHeight = 30;
 };

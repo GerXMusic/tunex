@@ -20,6 +20,7 @@ inline int &gridDivision()
 inline bool isValidGridDivision(int value)
 {
     return value == 1 || value == 2 || value == 4 || value == 8 ||
-           value == 16 || value == 32;
+           value == 16 || value == 32 || value == 128 || value == 256 ||
+           value == 512 || value == 1024 || value == 2048;
 }
 } // namespace ProjectDefaults

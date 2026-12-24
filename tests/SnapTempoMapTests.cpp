@@ -7,6 +7,7 @@
 #include "TestAssert.h"
 
 #include "../Source/Models/HostTempoMap.h"
+#include "../Source/Models/Project.h"
 #include "../Source/UI/PianoRoll/TimelineGridSnap.h"
 
 #include <cmath>
@@ -85,6 +86,32 @@ void testProjectOffsetWithMap()
     // proyecto 0,2 s = host 2,2 s = quarter 8,4 -> 8 -> host 2,0 -> proyecto 0,0.
     CHECK(near(snapProjectSecondsToHostGrid(two, 2.0, 0.2, 1.0), 0.0));
 }
+// 0.6.6: ternary subdivisions follow the bar signature and the tempo map.
+void testTripletGridAndBarAnchoredSnap()
+{
+    const HostTempoMap threeFour = HostTempoMap::constant(120.0, 3, 4);
+    const double eighthTriplet =
+        timelineGridQuarterNotesFor(TimelineGridDivision::EighthTriplet);
+    CHECK(near(eighthTriplet, 1.0 / 3.0, 1.0e-12));
+
+    // 1/4T = 2/3 quarter: 3/4 bar has lines at 0, 2/3, 4/3, 2, 8/3 and the
+    // next bar starts at 3. Snap must use the bar-anchored line at quarter 3,
+    // not absolute-multiple rounding (which would pick 10/3).
+    const double quarterTriplet =
+        timelineGridQuarterNotesFor(TimelineGridDivision::QuarterTriplet);
+    CHECK(near(threeFour.snapTimeToGrid(1.55, quarterTriplet), 1.5, 1.0e-9));
+    CHECK(near(threeFour.snapTimeToGrid(1.8, quarterTriplet),
+               (3.0 + 2.0 / 3.0) * 0.5, 1.0e-9));
+
+    // Variable tempo: 120 BPM until quarter 4 (2 s), then 60 BPM. Bar 2 (3/4)
+    // starts at quarter 3; the 1/8T line after quarter 4 sits at 4 + 1/3
+    // quarters = 2 s + 1/3 s (the second tempo stretches it, not 1/6 s).
+    const HostTempoMap variable = HostTempoMap::fromEntries(
+        {{0.0, 0.0}, {2.0, 4.0}, {10.0, 12.0}}, {{0.0, 3, 4}});
+    const double stretched = 2.0 + 1.0 / 3.0;
+    CHECK(near(variable.snapTimeToGrid(2.4, eighthTriplet), stretched, 1.0e-9));
+}
+
 } // namespace
 
 int main()
@@ -93,5 +120,6 @@ int main()
     testTwoTempos();
     testThreeFour();
     testProjectOffsetWithMap();
+    testTripletGridAndBarAnchoredSnap();
     return 0;
 }

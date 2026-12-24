@@ -1539,6 +1539,7 @@ void MainComponent::showQuantizeTimeMacroMenu(juce::Component* anchor,
                            juce::Rectangle<int>(screenPoint.x, screenPoint.y, 1,
                                                 1));
   juce::Component::SafePointer<MainComponent> safeThis(this);
+  menu.setLookAndFeel(&DarkLookAndFeel::getInstance());
   menu.showMenuAsync(options, [safeThis](int result)
   {
     if (safeThis == nullptr || result <= 0)
@@ -1577,6 +1578,7 @@ void MainComponent::showLevelingMacroMenu(juce::Component* anchor,
                            juce::Rectangle<int>(screenPoint.x, screenPoint.y, 1,
                                                 1));
   juce::Component::SafePointer<MainComponent> safeThis(this);
+  menu.setLookAndFeel(&DarkLookAndFeel::getInstance());
   menu.showMenuAsync(options, [safeThis](int result)
   {
     if (safeThis == nullptr || result <= 0)
@@ -1789,8 +1791,6 @@ int MainComponent::applyNoteEngineToIndices(const std::vector<int> &indices,
     }
     LOG("engine block: " + message.replace("\n", " | "));
     lastEngineBlockMessage = message.replace("\n", " | ");
-    // D-267 (T4): aviso visual no modal en el rail, mismo dato que el canal.
-    enginePanel.setBlockNotice(message);
   }
 
   if (!changes.empty())

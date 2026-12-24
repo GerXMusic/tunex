@@ -84,13 +84,18 @@ constexpr std::array<TimelineBeatOption, 6> kTimelineBeatOptions {{
     { 12, 8, "12/8" }
 }};
 
-constexpr std::array<TimelineGridOption, 6> kTimelineGridOptions {{
+constexpr std::array<TimelineGridOption, 11> kTimelineGridOptions {{
     { TimelineGridDivision::Whole, "1/1" },
     { TimelineGridDivision::Half, "1/2" },
     { TimelineGridDivision::Quarter, "1/4" },
     { TimelineGridDivision::Eighth, "1/8" },
     { TimelineGridDivision::Sixteenth, "1/16" },
-    { TimelineGridDivision::ThirtySecond, "1/32" }
+    { TimelineGridDivision::ThirtySecond, "1/32" },
+    { TimelineGridDivision::HalfTriplet, "1/2T" },
+    { TimelineGridDivision::QuarterTriplet, "1/4T" },
+    { TimelineGridDivision::EighthTriplet, "1/8T" },
+    { TimelineGridDivision::SixteenthTriplet, "1/16T" },
+    { TimelineGridDivision::ThirtySecondTriplet, "1/32T" }
 }};
 
 int normalizeTimelineBeatDenominator(int denominator)
@@ -114,10 +119,7 @@ juce::String getTimelineBeatLabel(int numerator, int denominator)
 
 juce::String getTimelineGridLabel(TimelineGridDivision division)
 {
-    for (const auto& option : kTimelineGridOptions)
-        if (option.division == division)
-            return option.label;
-    return "1/4";
+    return timelineGridDivisionLabel(division);
 }
 
 juce::String getDragSnapModeLabel(DragSnapMode mode)
@@ -142,10 +144,15 @@ class PitchPopupLookAndFeel final : public juce::LookAndFeel_V4
 public:
     PitchPopupLookAndFeel()
     {
+        refreshThemeColors();
+    }
+
+    void refreshThemeColors()
+    {
         setColour(juce::PopupMenu::backgroundColourId, juce::Colours::transparentBlack);
         setColour(juce::PopupMenu::textColourId, APP_COLOR_TEXT_PRIMARY);
         setColour(juce::PopupMenu::highlightedBackgroundColourId,
-                  juce::Colour(0xFF171717u));
+                  APP_COLOR_BUTTON_ACTIVE);
         setColour(juce::PopupMenu::highlightedTextColourId, APP_COLOR_TEXT_PRIMARY);
     }
 
@@ -157,9 +164,9 @@ public:
         juce::Path shape;
         shape.addRoundedRectangle(area, 9.0f);
 
-        g.setColour(juce::Colour(0xFF30302Eu));
+        g.setColour(APP_COLOR_SURFACE_RAISED);
         g.fillPath(shape);
-        g.setColour(juce::Colour(0xFF3E3E3Eu));
+        g.setColour(APP_COLOR_BORDER);
         g.strokePath(shape, juce::PathStrokeType(1.0f));
     }
 
@@ -174,6 +181,7 @@ public:
 PitchPopupLookAndFeel& getPitchPopupLookAndFeel()
 {
     static PitchPopupLookAndFeel lookAndFeel;
+    lookAndFeel.refreshThemeColors();
     return lookAndFeel;
 }
 
@@ -202,13 +210,13 @@ public:
         const auto area = getLocalBounds().toFloat();
         if (isItemHighlighted())
         {
-            g.setColour(juce::Colour(0xFF171717u));
+            g.setColour(APP_COLOR_BUTTON_ACTIVE);
             g.fillRoundedRectangle(area.reduced(2.0f, 1.0f), 5.0f);
         }
 
         if (isSelected)
         {
-            g.setColour(juce::Colour(0xFFEFEFEFu));
+            g.setColour(APP_COLOR_PRIMARY);
             g.fillEllipse(8.0f, area.getCentreY() - 3.5f, 7.0f, 7.0f);
         }
 
@@ -242,17 +250,17 @@ private:
 ParameterPanel::ParameterPanel()
 {
     addAndMakeVisible(pitchSectionLabel);
-    pitchSectionLabel.setColour(juce::Label::textColourId, juce::Colour(0xFF9B9B9Bu));
+    pitchSectionLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
     pitchSectionLabel.setFont(AppFont::getBoldFont(16.0f));
     addAndMakeVisible(timeSectionLabel);
-    timeSectionLabel.setColour(juce::Label::textColourId, juce::Colour(0xFF9B9B9Bu));
+    timeSectionLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
     timeSectionLabel.setFont(AppFont::getBoldFont(16.0f));
     addAndMakeVisible(synthesisSectionLabel);
-    synthesisSectionLabel.setColour(juce::Label::textColourId, juce::Colour(0xFF9B9B9Bu));
+    synthesisSectionLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
     synthesisSectionLabel.setFont(AppFont::getBoldFont(16.0f));
     addAndMakeVisible(brightnessSectionLabel);
     brightnessSectionLabel.setColour(juce::Label::textColourId,
-                                     juce::Colour(0xFF9B9B9Bu));
+                                     APP_COLOR_TEXT_MUTED);
     brightnessSectionLabel.setFont(AppFont::getBoldFont(16.0f));
 
     // 0.5.9 (D-500): idioma movido a Configuración > General. El botón queda
@@ -292,14 +300,14 @@ ParameterPanel::ParameterPanel()
     // engine is AI Resynthesis and there is more than one device to run it on
     // (see setRenderDeviceOptions).
     addChildComponent(renderDeviceLabel);
-    renderDeviceLabel.setColour(juce::Label::textColourId, juce::Colour(0xFFE6E6E6u));
+    renderDeviceLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
     renderDeviceLabel.setFont(AppFont::getFont(15.0f));
     addChildComponent(renderDeviceButton);
     renderDeviceButton.addListener(this);
 
     // Status line: which engine the running or last render used.
     addAndMakeVisible(renderStatusLabel);
-    renderStatusLabel.setColour(juce::Label::textColourId, juce::Colour(0xFFB4B4B4u));
+    renderStatusLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
     renderStatusLabel.setFont(AppFont::getFont(13.0f));
     renderStatusLabel.setJustificationType(juce::Justification::centredLeft);
     renderStatusLabel.setInterceptsMouseClicks(false, false);
@@ -483,12 +491,38 @@ void ParameterPanel::paint(juce::Graphics& g)
 
 void ParameterPanel::refreshTheme()
 {
-    for (auto *label : {&pitchSectionLabel, &timeSectionLabel, &synthesisSectionLabel,
-                        &brightnessSectionLabel, &languageSectionLabel})
+    // 0.6.6: same palette tokens as the rest of the editor; refreshTheme()
+    // updates every control so light mode never keeps a dark box.
+    for (auto* label : { &pitchSectionLabel, &timeSectionLabel,
+                         &synthesisSectionLabel, &brightnessSectionLabel,
+                         &languageSectionLabel })
         label->setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
     renderDeviceLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
     renderStatusLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
     waveformHeightLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
+    for (auto* label : { &referenceLabel, &timelineBeatLabel,
+                         &timelineTempoLabel, &timelineGridLabel })
+        label->setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
+    for (juce::Slider* slider : { static_cast<juce::Slider*>(&referenceSlider),
+                                  static_cast<juce::Slider*>(&timelineTempoSlider),
+                                  static_cast<juce::Slider*>(&brightnessSlider),
+                                  static_cast<juce::Slider*>(&waveformHeightSlider) })
+    {
+        slider->setColour(juce::Slider::backgroundColourId, APP_COLOR_SURFACE_ALT);
+        slider->setColour(juce::Slider::trackColourId, APP_COLOR_SURFACE_ALT);
+        slider->setColour(juce::Slider::textBoxTextColourId,
+                          APP_COLOR_TEXT_PRIMARY);
+        slider->setColour(juce::Slider::textBoxBackgroundColourId,
+                          juce::Colours::transparentBlack);
+        slider->setColour(juce::Slider::textBoxOutlineColourId,
+                          juce::Colours::transparentBlack);
+        slider->setColour(juce::Slider::thumbColourId, APP_COLOR_PRIMARY);
+    }
+    for (juce::TextButton* button : { static_cast<juce::TextButton*>(&timelineBeatButton),
+                                      static_cast<juce::TextButton*>(&timelineGridButton),
+                                      static_cast<juce::TextButton*>(&dragSnapModeButton),
+                                      static_cast<juce::TextButton*>(&renderDeviceButton) })
+        setupTextButton(*button);
     repaint();
 }
 

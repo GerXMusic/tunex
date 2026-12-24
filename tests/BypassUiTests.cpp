@@ -111,7 +111,7 @@ int main() {
     }
     std::printf("T1 cajon: %d controles alineados en x=12, ancho 276, "
                 "rotulos a la izquierda\n", checked);
-    CHECK(checked >= 6);
+    CHECK(checked >= 5);
   }
 
   // ---------------- T2: bypass restaurado en la barra (0.3.0) --------------

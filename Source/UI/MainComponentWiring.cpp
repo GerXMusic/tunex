@@ -234,21 +234,20 @@ void MainComponent::constructWireCallbacks() {
     parameterPanel.updateGlobalSliders();
     notifyProjectDataChanged();
   };
-  toolbar.onGridDivisionSelected = [this](int index)
+  toolbar.onGridDivisionSelected = [this](int divisionValue)
   {
-    static const TimelineGridDivision divisions[] = {
-        TimelineGridDivision::Quarter, TimelineGridDivision::Eighth,
-        TimelineGridDivision::Sixteenth, TimelineGridDivision::ThirtySecond};
-    if (index < 0 || index >= 4)
+    if (!isValidTimelineGridDivisionValue(divisionValue))
       return;
+    const auto division = static_cast<TimelineGridDivision>(divisionValue);
     if (auto *project = getProject())
     {
-      project->setTimelineGridDivision(divisions[index]);
-      pianoRoll.setTimelineGridDivision(divisions[index]);
+      project->setTimelineGridDivision(division);
+      pianoRoll.setTimelineGridDivision(division);
       notifyProjectDataChanged();
     }
-    toolbar.setGridSummary(index == 0 ? "1/4" : index == 1 ? "1/8"
-                             : index == 2 ? "1/16" : "1/32");
+    toolbar.setGridSummary(timelineGridDivisionLabel(division));
+    parameterPanel.updateGlobalSliders();
+    refreshEditorChrome();
   };
   toolbar.onEngineClicked = [this] { workspace.showRailPanel("engine", true); };
   toolbar.onToggleLoop = [this](bool enabled)

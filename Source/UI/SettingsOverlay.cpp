@@ -14,7 +14,8 @@ SettingsOverlay::SettingsOverlay(SettingsManager *settingsManager,
 
   settingsComponent =
       std::make_unique<SettingsComponent>(settingsManager, audioDeviceManager);
-  viewport.setScrollBarsShown(true, true);
+  viewport.setScrollBarsShown(true, false);
+  viewport.setScrollBarThickness(APP_SCROLLBAR_THICKNESS);
   viewport.setViewedComponent(settingsComponent.get(), false);
   addAndMakeVisible(viewport);
 
@@ -93,9 +94,9 @@ void SettingsOverlay::resized() {
 
   contentBounds = viewportBounds;
 
-  const int buttonSize = 24;
+  const int buttonSize = 22;
   const auto buttonBounds = juce::Rectangle<int>(
-      contentBounds.getRight() - buttonSize - 10, contentBounds.getY() + 8,
+      contentBounds.getRight() - buttonSize - 12, contentBounds.getY() + 23,
       buttonSize, buttonSize);
   if (closeButton.getBounds() != buttonBounds)
     closeButton.setBounds(buttonBounds);

@@ -59,7 +59,7 @@ public:
     {
         if (isEnabled() && (over || down || hasKeyboardFocus(false)))
         {
-            g.setColour(juce::Colour(0xFF171717u));
+            g.setColour(APP_COLOR_BUTTON_ACTIVE);
             g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(2, 1), 5);
         }
         g.setColour(APP_COLOR_TEXT_PRIMARY.withMultipliedAlpha(isEnabled() ? 1.0f : 0.35f));
@@ -274,9 +274,9 @@ public:
         {
             const auto column =
                 toolVariantStrip.getBounds().toFloat().expanded(4.0f, 3.0f);
-            g.setColour(juce::Colour(0xFF15181Cu));
+            g.setColour(APP_COLOR_SURFACE_RAISED);
             g.fillRoundedRectangle(column, 9.0f);
-            g.setColour(APP_COLOR_BORDER_SUBTLE);
+            g.setColour(APP_COLOR_BORDER);
             g.drawRoundedRectangle(column.reduced(0.5f), 9.0f, 1.0f);
         }
 

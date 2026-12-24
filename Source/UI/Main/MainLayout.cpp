@@ -186,14 +186,8 @@ void MainLayout::refreshEditorChrome()
 
   if (project != nullptr)
   {
-    switch (project->getTimelineGridDivision())
-    {
-    case TimelineGridDivision::Eighth:       owner.toolbar.setGridSummary("1/8"); break;
-    case TimelineGridDivision::Sixteenth:    owner.toolbar.setGridSummary("1/16"); break;
-    case TimelineGridDivision::ThirtySecond: owner.toolbar.setGridSummary("1/32"); break;
-    case TimelineGridDivision::Quarter:
-    default:                                 owner.toolbar.setGridSummary("1/4"); break;
-    }
+    owner.toolbar.setGridSummary(
+        timelineGridDivisionLabel(project->getTimelineGridDivision()));
   }
 
   const auto engine = owner.settingsManager != nullptr

@@ -3,6 +3,8 @@
 #include "TestAssert.h"
 
 #include "../Source/Models/MidiGuideImporter.h"
+#include "../Source/Models/DocumentMidiGuides.h"
+#include "../Source/Models/MidiGuideSourceRules.h"
 #include "../Source/Models/Project.h"
 #include "../Source/Models/ProjectSerializer.h"
 
@@ -127,6 +129,57 @@ void testMultiTrackFileSplitsIntoGuides()
     CHECK(fallback.sources[0].trackName == "tune - 1");
     CHECK(fallback.sources[1].trackName == "tune - 2");
     std::printf("multitrack: una guia por pista con notas, sin fila vacia\n");
+}
+
+// 0.6.6: a multi-track .mid imported while the verified REAPER host track is
+// the owner keeps one row per track/channel. Before the fix trackGroupKeyFor
+// returned ownerKey first, collapsing all file guides into one row.
+void testMultiTrackImportKeepsEachGuideRow()
+{
+    juce::MidiFile midi;
+    midi.setTicksPerQuarterNote(480);
+    const char* names[] = {"Main Melody MIDI", "Harmony 1 MIDI", "Harmony 2 MIDI"};
+    for (int t = 0; t < 3; ++t)
+    {
+        juce::MidiMessageSequence track;
+        track.addEvent(juce::MidiMessage::textMetaEvent(3, names[t]), 0.0);
+        track.addEvent(juce::MidiMessage::noteOn(1, 60 + t, (juce::uint8)90), 0.0);
+        track.addEvent(juce::MidiMessage::noteOff(1, 60 + t), 480.0);
+        midi.addTrack(track);
+    }
+    const auto imported =
+        MidiGuideImporter::fromMidiFile(midi, "song", "file:triple");
+    CHECK(imported.ok);
+    CHECK(imported.sources.size() == 3);
+
+    const juce::String hostKey = midiGuideRules::verifiedReaperTrackKey(
+        "{11111111-2222-3333-4444-555555555555}");
+    CHECK(hostKey.isNotEmpty());
+    for (const auto& source : imported.sources)
+        CHECK(midiGuideRules::trackGroupKeyFor(source, hostKey) ==
+              juce::String(source.id));
+
+    // A live/companion guide of that same host track still groups by GUID.
+    GuideSource liveGuide;
+    liveGuide.id = ("reaper:" + hostKey.fromFirstOccurrenceOf(":", false, false))
+                       .toStdString();
+    liveGuide.kind = "reascript";
+    liveGuide.trackName = "Lead";
+    CHECK(midiGuideRules::trackGroupKeyFor(liveGuide, hostKey) == hostKey);
+
+    DocumentMidiGuideStore store;
+    store.bindTrack(hostKey);
+    for (const auto& source : imported.sources)
+        store.upsert(source, "file");
+    const auto snapshot = store.publish();
+    CHECK(snapshot != nullptr);
+    CHECK(snapshot->guideCount() == 3);
+    if (snapshot != nullptr && snapshot->guideCount() == 3)
+    {
+        CHECK(snapshot->guides[0].label == "Main Melody MIDI");
+        CHECK(snapshot->guides[1].label == "Harmony 1 MIDI");
+        CHECK(snapshot->guides[2].label == "Harmony 2 MIDI");
+    }
 }
 
 void testSmpteFileIsRejected()
@@ -262,6 +315,7 @@ int main()
 {
     testMidiFileToQuarters();
     testMultiTrackFileSplitsIntoGuides();
+    testMultiTrackImportKeepsEachGuideRow();
     testMidiFileThroughDisk();
     testSmpteFileIsRejected();
     testJsonSchema();

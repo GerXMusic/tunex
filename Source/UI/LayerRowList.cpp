@@ -376,26 +376,31 @@ void LayerRowList::paintRow(juce::Graphics& g, int index, juce::Rectangle<int> r
 
     // 0.6.5 (D-531): restore the horizontal oval of 0.6.3. 0.6.4 reduced the
     // area to a near-circle. Visible = filled pupil; hidden = struck through.
+    // Eye: in light mode the palette colours sit on a pale selected row, so
+    // darken the ink enough to keep the icon visible (0.6.6).
     {
-        const auto eye = eyeArea.reduced(2, 4).toFloat();
+        const auto eye = eyeArea.reduced(2, 3).toFloat();
         const auto eyeShape = eye.reduced(2.0f, 5.0f);
-        const auto ink = entry.colour.getPerceivedBrightness() > 0.58f
-                             ? entry.colour.darker(0.25f)
-                             : entry.colour;
+        const bool light = currentThemeMode() == 1;
+        const auto ink = light
+                             ? entry.colour.darker(0.52f)
+                             : (entry.colour.getPerceivedBrightness() > 0.58f
+                                    ? entry.colour.darker(0.25f)
+                                    : entry.colour);
         const float alpha =
-            entry.eyeEnabled ? (entry.visible ? 0.95f : 0.45f) : 0.32f;
+            entry.eyeEnabled ? (entry.visible ? 0.95f : 0.55f) : 0.38f;
         g.setColour(ink.withAlpha(alpha));
-        g.drawEllipse(eyeShape, 1.2f);
+        g.drawEllipse(eyeShape, 1.5f);
         if (entry.visible)
         {
-            juce::Rectangle<float> pupil(4.0f, 4.0f);
+            juce::Rectangle<float> pupil(4.2f, 4.2f);
             pupil.setCentre(eyeShape.getCentre());
             g.fillEllipse(pupil);
         }
         else
         {
             g.drawLine(eyeShape.getX(), eyeShape.getBottom(),
-                       eyeShape.getRight(), eyeShape.getY(), 1.2f);
+                       eyeShape.getRight(), eyeShape.getY(), 1.5f);
         }
     }
 }

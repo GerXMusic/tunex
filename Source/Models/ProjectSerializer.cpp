@@ -441,20 +441,10 @@ bool ProjectSerializer::fromJson(Project& project, const juce::var& json) {
     {
         const int gridValue = static_cast<int>(json.getProperty(
             "timelineGridDivision", static_cast<int>(TimelineGridDivision::Quarter)));
-        switch (gridValue)
-        {
-            case static_cast<int>(TimelineGridDivision::Whole):
-            case static_cast<int>(TimelineGridDivision::Half):
-            case static_cast<int>(TimelineGridDivision::Quarter):
-            case static_cast<int>(TimelineGridDivision::Eighth):
-            case static_cast<int>(TimelineGridDivision::Sixteenth):
-            case static_cast<int>(TimelineGridDivision::ThirtySecond):
-                project.setTimelineGridDivision(static_cast<TimelineGridDivision>(gridValue));
-                break;
-            default:
-                project.setTimelineGridDivision(TimelineGridDivision::Quarter);
-                break;
-        }
+        if (isValidTimelineGridDivisionValue(gridValue))
+            project.setTimelineGridDivision(static_cast<TimelineGridDivision>(gridValue));
+        else
+            project.setTimelineGridDivision(TimelineGridDivision::Quarter);
     }
     project.setTimelineSnapCycle(static_cast<bool>(
         json.getProperty("timelineSnapCycle", false)));

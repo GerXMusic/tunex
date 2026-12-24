@@ -933,6 +933,7 @@ void ToolbarComponent::showScaleMenu()
     menu.addItem(301, TR("inspector.snap_scale"), true,
                  isSnapToScale && isSnapToScale());
 
+    menu.setLookAndFeel(&DarkLookAndFeel::getInstance());
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&scaleButton),
                        [this](int result) {
                            if (result >= 100 && result < 112)
@@ -957,14 +958,22 @@ void ToolbarComponent::showScaleMenu()
 void ToolbarComponent::showGridMenu()
 {
     juce::PopupMenu menu;
-    menu.addItem(1, "1/4");
-    menu.addItem(2, "1/8");
-    menu.addItem(3, "1/16");
-    menu.addItem(4, "1/32");
+    static const TimelineGridDivision divisions[] = {
+        TimelineGridDivision::Whole, TimelineGridDivision::Half,
+        TimelineGridDivision::Quarter, TimelineGridDivision::Eighth,
+        TimelineGridDivision::Sixteenth, TimelineGridDivision::ThirtySecond,
+        TimelineGridDivision::HalfTriplet, TimelineGridDivision::QuarterTriplet,
+        TimelineGridDivision::EighthTriplet,
+        TimelineGridDivision::SixteenthTriplet,
+        TimelineGridDivision::ThirtySecondTriplet};
+    for (const auto division : divisions)
+        menu.addItem(static_cast<int>(division),
+                     timelineGridDivisionLabel(division));
+    menu.setLookAndFeel(&DarkLookAndFeel::getInstance());
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&gridButton),
                        [this](int result) {
                            if (result > 0 && onGridDivisionSelected)
-                               onGridDivisionSelected(result - 1);
+                               onGridDivisionSelected(result);
                        });
 }
 

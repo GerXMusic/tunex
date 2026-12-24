@@ -120,22 +120,7 @@ namespace
 
   double gridDivisionToQuarterNotes(TimelineGridDivision division)
   {
-    switch (division)
-    {
-    case TimelineGridDivision::Whole:
-      return 4.0;
-    case TimelineGridDivision::Half:
-      return 2.0;
-    case TimelineGridDivision::Quarter:
-      return 1.0;
-    case TimelineGridDivision::Eighth:
-      return 0.5;
-    case TimelineGridDivision::Sixteenth:
-      return 0.25;
-    case TimelineGridDivision::ThirtySecond:
-      return 0.125;
-    }
-    return 1.0;
+    return timelineGridQuarterNotesFor(division);
   }
 
 }
@@ -615,6 +600,7 @@ std::size_t PianoRollComponent::previewNotesFingerprint(
       mixFloat(note.getPitchDrift());
       mix(static_cast<std::uint32_t>(note.isSelected() ? 1u : 0u));
       mix(static_cast<std::uint32_t>(note.isMuted() ? 2u : 0u));
+      mix(static_cast<std::uint32_t>(static_cast<int>(note.getEngine()) + 1));
     }
   }
   return hash;

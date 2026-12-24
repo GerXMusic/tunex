@@ -1,5 +1,6 @@
 #include "EnginePanel.h"
 #include "Components/AppFont.h"
+#include "Components/DarkLookAndFeel.h"
 #include "EngineColours.h"
 
 namespace
@@ -169,6 +170,22 @@ void EnginePanel::ChoiceList::paint(juce::Graphics& g)
     }
 }
 
+void EnginePanel::InfoButton::paintButton(juce::Graphics &g, bool over, bool down)
+{
+    const auto bounds = getLocalBounds().toFloat().reduced(1.5f);
+    const auto ink = over || down ? APP_COLOR_TEXT_PRIMARY
+                                  : APP_COLOR_TEXT_MUTED;
+    if (over || down)
+    {
+        g.setColour(APP_COLOR_BUTTON_ACTIVE);
+        g.fillEllipse(bounds);
+    }
+    g.setColour(ink);
+    g.drawEllipse(bounds.reduced(0.7f), 1.3f);
+    g.setFont(AppFont::getBoldFont(11.5f));
+    g.drawText("!", bounds, juce::Justification::centred, false);
+}
+
 EnginePanel::EnginePanel(EditorUiMode mode) : editorMode(mode)
 {
     auto setupLabel = [this](juce::Label& label, float size, bool bold,
@@ -181,10 +198,12 @@ EnginePanel::EnginePanel(EditorUiMode mode) : editorMode(mode)
         addAndMakeVisible(label);
     };
     setupLabel(engineTitle, 13.0f, true, APP_COLOR_TEXT_MUTED);
-    setupLabel(engineHint, 12.5f, false, APP_COLOR_TEXT_MUTED);
     setupLabel(blockTitle, 13.0f, true, APP_COLOR_TEXT_MUTED);
-    setupLabel(blockHint, 12.5f, false, APP_COLOR_TEXT_MUTED);
     setupLabel(blockStatus, 12.5f, false, APP_COLOR_TEXT_MUTED);
+    engineInfoButton.setTooltip(TR("engine.global_hint"));
+    blockInfoButton.setTooltip(TR("engine.block_hint"));
+    addAndMakeVisible(engineInfoButton);
+    addAndMakeVisible(blockInfoButton);
     setupLabel(deviceTitle, 13.0f, true, APP_COLOR_TEXT_MUTED);
     deviceTitle.setVisible(false);
     setupLabel(blockNotice, 12.5f, false, APP_COLOR_TEXT_PRIMARY);
@@ -219,6 +238,7 @@ EnginePanel::EnginePanel(EditorUiMode mode) : editorMode(mode)
         for (int i = 0; i < deviceNames.size(); ++i)
             menu.addItem(i + 1, deviceNames[i], true, i == deviceIndex);
         auto* panel = this;
+        menu.setLookAndFeel(&DarkLookAndFeel::getInstance());
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&deviceButton),
                            [panel](int result) {
                                if (result > 0 && panel->onDeviceChanged)
@@ -235,11 +255,13 @@ EnginePanel::EnginePanel(EditorUiMode mode) : editorMode(mode)
 
 void EnginePanel::refreshTheme()
 {
-    for (auto *label : {&engineTitle, &engineHint, &blockTitle, &blockHint,
+    for (auto *label : {&engineTitle, &blockTitle,
                         &blockStatus, &deviceTitle, &blockNotice})
         label->setColour(juce::Label::textColourId,
                          label == &blockNotice ? APP_COLOR_TEXT_PRIMARY
                                                : APP_COLOR_TEXT_MUTED);
+    engineInfoButton.repaint();
+    blockInfoButton.repaint();
     deviceButton.setColour(juce::TextButton::buttonColourId, APP_COLOR_BUTTON);
     deviceButton.setColour(juce::TextButton::buttonOnColourId,
                            APP_COLOR_BUTTON_ACTIVE);
@@ -260,7 +282,7 @@ void EnginePanel::applyModeVisibility()
 {
     const bool advanced = editorMode == EditorUiMode::Advanced;
     blockTitle.setVisible(advanced);
-    blockHint.setVisible(advanced);
+    blockInfoButton.setVisible(advanced);
     blockChoices.setVisible(advanced);
     blockStatus.setVisible(advanced);
     resized();
@@ -270,9 +292,9 @@ void EnginePanel::applyModeVisibility()
 void EnginePanel::refreshLocalisedText()
 {
     engineTitle.setText(TR("engine.global_title"), juce::dontSendNotification);
-    engineHint.setText(TR("engine.global_hint"), juce::dontSendNotification);
+    engineInfoButton.setTooltip(TR("engine.global_hint"));
     blockTitle.setText(TR("engine.block_title"), juce::dontSendNotification);
-    blockHint.setText(TR("engine.block_hint"), juce::dontSendNotification);
+    blockInfoButton.setTooltip(TR("engine.block_hint"));
     deviceTitle.setText(TR("engine.device"), juce::dontSendNotification);
 
     engineChoices.setOptions({TR("inspector.engine_vocoder"),
@@ -414,9 +436,9 @@ void EnginePanel::timerCallback()
 
 juce::Array<juce::Rectangle<int>> EnginePanel::getAlignedControlBounds() const
 {
-    return {engineTitle.getBounds(), engineHint.getBounds(), engineChoices.getBounds(),
+    return {engineTitle.getBounds(), engineChoices.getBounds(),
             deviceTitle.getBounds(), deviceButton.getBounds(), blockTitle.getBounds(),
-            blockHint.getBounds(), blockChoices.getBounds(), blockStatus.getBounds(),
+            blockChoices.getBounds(), blockStatus.getBounds(),
             blockNotice.getBounds()};
 }
 
@@ -426,9 +448,8 @@ bool EnginePanel::areHeadersLeftAligned() const
     {
         return label.getJustificationType().testFlags(juce::Justification::left);
     };
-    return left(engineTitle) && left(engineHint) && left(blockTitle) &&
-           left(blockHint) && left(blockStatus) && left(deviceTitle) &&
-           left(blockNotice);
+    return left(engineTitle) && left(blockTitle) && left(blockStatus) &&
+           left(deviceTitle) && left(blockNotice);
 }
 
 void EnginePanel::paint(juce::Graphics& g)
@@ -473,11 +494,22 @@ void EnginePanel::paint(juce::Graphics& g)
 void EnginePanel::resized()
 {
     auto area = getLocalBounds().reduced(kPad, 8);
+    const auto placeInfo = [](juce::Label& title, juce::Button& info,
+                              juce::Rectangle<int> row)
+    {
+        title.setBounds(row);
+        const int textWidth = juce::GlyphArrangement::getStringWidthInt(
+            title.getFont(), title.getText());
+        const int infoWidth = 16;
+        const int x = juce::jmin(row.getRight() - infoWidth,
+                                 row.getX() + textWidth + 6);
+        info.setBounds(x, row.getCentreY() - infoWidth / 2, infoWidth, infoWidth);
+    };
 
     // Project engine first, compactly: the drawer must read top-down as
     // "what renders" before any secondary option.
-    engineTitle.setBounds(area.removeFromTop(kTitleHeight));
-    engineHint.setBounds(area.removeFromTop(24));
+    placeInfo(engineTitle, engineInfoButton, area.removeFromTop(kTitleHeight));
+    area.removeFromTop(8);
     const int engineRows = 3;
     engineCard = area.removeFromTop(kCardPad * 2 + engineRows * kRowHeight);
     // Tarea 1: mismo margen izquierdo y mismo ancho que los rotulos; el inset
@@ -503,12 +535,18 @@ void EnginePanel::resized()
     if (editorMode == EditorUiMode::Advanced)
     {
         area.removeFromTop(16);
-        blockTitle.setBounds(area.removeFromTop(kTitleHeight));
-        blockHint.setBounds(area.removeFromTop(kHintHeight));
+        placeInfo(blockTitle, blockInfoButton, area.removeFromTop(kTitleHeight));
+        area.removeFromTop(8);
         blockCard = area.removeFromTop(kCardPad * 2 + 4 * kRowHeight);
         blockChoices.setBounds(blockCard.reduced(0, kCardPad));
         area.removeFromTop(6);
         blockStatus.setBounds(area.removeFromTop(40));
+    }
+    else
+    {
+        engineInfoButton.setVisible(true);
+        blockTitle.setBounds({});
+        blockInfoButton.setBounds({});
     }
 
     // D-267 (aviso de motor): panel de texto, nunca un dialogo modal.
