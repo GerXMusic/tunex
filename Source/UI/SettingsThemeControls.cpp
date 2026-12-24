@@ -97,7 +97,7 @@ void SettingsComponent::setupThemeAdjustmentControls()
     addAndMakeVisible(label);
 
     slider.setSliderStyle(juce::Slider::LinearHorizontal);
-    slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 66, 22);
+    slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 80, 22);
     slider.setRange(-100.0, 100.0, 1.0);
     slider.setDoubleClickReturnValue(true, 0.0);
     slider.setValue(0.0, juce::dontSendNotification);
@@ -185,7 +185,7 @@ void SettingsComponent::layoutThemeFader(juce::Label &label,
                                          juce::Rectangle<int> &content)
 {
   auto row = content.removeFromTop(30);
-  label.setBounds(row.removeFromLeft(170));
+  label.setBounds(row.removeFromLeft(80));
   slider.setBounds(row.reduced(0, 2));
   content.removeFromTop(8);
 }

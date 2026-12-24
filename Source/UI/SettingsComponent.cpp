@@ -766,12 +766,14 @@ void SettingsComponent::layoutThemeTab(juce::Rectangle<int> content)
   // 0.6.8 revision: mode samples sit below the "Tema" caption, not beside it.
   themeModeLabel.setBounds(content.removeFromTop(26));
   auto modeRow = content.removeFromTop(cellHeight);
+  // 0.6.11: the value box (80 px) balances the label column (80 px), so the
+  // fader track is centred in the card instead of shifted to the right.
   themeDarkButton.setBounds(modeRow.getX(), modeRow.getY(), cellWidth,
                             cellHeight);
-  themeLightButton.setBounds(modeRow.getX() + cellWidth + 8, modeRow.getY(),
-                             cellWidth, cellHeight);
-  themeGreyButton.setBounds(modeRow.getX() + (cellWidth + 8) * 2,
-                            modeRow.getY(), cellWidth, cellHeight);
+  themeGreyButton.setBounds(modeRow.getX() + cellWidth + 8, modeRow.getY(),
+                            cellWidth, cellHeight);
+  themeLightButton.setBounds(modeRow.getX() + (cellWidth + 8) * 2,
+                             modeRow.getY(), cellWidth, cellHeight);
   content.removeFromTop(12);
   accentHueLabel.setBounds(content.removeFromTop(28));
   content.removeFromTop(4);
@@ -1180,7 +1182,7 @@ void SettingsComponent::updateAboutText()
 #ifdef TUNEX_VERSION_STRING
   const juce::String version = TUNEX_VERSION_STRING;
 #else
-  const juce::String version = "0.6.10";
+  const juce::String version = "0.6.11";
 #endif
   aboutTitleLabel.setText("TuneX v" + version, juce::dontSendNotification);
   aboutTextLabel.setText(
