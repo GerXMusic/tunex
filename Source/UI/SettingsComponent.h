@@ -84,6 +84,10 @@ public:
   juce::ComboBox &getThemeModeComboBox() { return themeModeComboBox; }
   juce::ComboBox &getAccentHueComboBox() { return accentHueComboBox; }
   bool hasTabs() const { return tabButtons[0].isVisible(); }
+  bool isGpuDeviceControlVisible() const
+  {
+    return gpuDeviceLabel.isVisible() || gpuDeviceComboBox.isVisible();
+  }
 
   bool isPluginMode() const { return pluginMode; }
 
@@ -158,19 +162,41 @@ private:
                               bool shouldDrawButtonAsHighlighted,
                               bool shouldDrawButtonAsDown) override
     {
+      if (static_cast<bool>(
+              button.getProperties().getWithDefault("isColourSwatch", false)))
+      {
+        // Theme and accent choices: textless colour rectangles with the same
+        // geometry in both themes; the ring alone marks the selection.
+        const auto cell = button.getLocalBounds().toFloat();
+        const auto swatch = cell.reduced(3.0f, 10.0f);
+        g.setColour(backgroundColour);
+        g.fillRoundedRectangle(swatch, APP_BUTTON_CORNER_RADIUS);
+        g.setColour(APP_COLOR_BORDER);
+        g.drawRoundedRectangle(swatch.reduced(0.5f), APP_BUTTON_CORNER_RADIUS,
+                               1.0f);
+        if (static_cast<bool>(button.getProperties().getWithDefault(
+                "isSwatchActive", false)))
+        {
+          g.setColour(APP_COLOR_TEXT_PRIMARY);
+          g.drawRoundedRectangle(swatch.expanded(2.5f),
+                                 APP_BUTTON_CORNER_RADIUS + 2.0f, 2.2f);
+        }
+        return;
+      }
       auto bounds = button.getLocalBounds().toFloat().reduced(0.5f);
       auto fill = backgroundColour;
-      if (shouldDrawButtonAsDown)
-        fill = fill.brighter(0.08f);
-      else if (shouldDrawButtonAsHighlighted)
-        fill = fill.brighter(0.04f);
+      if (fill.getAlpha() > 0.0f &&
+          (shouldDrawButtonAsDown || shouldDrawButtonAsHighlighted))
+        fill = fill.interpolatedWith(APP_COLOR_BUTTON_ACTIVE,
+                                     shouldDrawButtonAsDown ? 0.55f : 0.22f);
       g.setColour(fill);
-      g.fillRoundedRectangle(bounds, 8.0f);
+      g.fillRoundedRectangle(bounds, APP_BUTTON_CORNER_RADIUS);
       const bool isActiveTab = static_cast<bool>(
           button.getProperties().getWithDefault("isActiveTab", false));
       g.setColour((isActiveTab ? APP_COLOR_PRIMARY : APP_COLOR_BORDER)
                       .withAlpha(isActiveTab ? 0.95f : 0.75f));
-      g.drawRoundedRectangle(bounds, 8.0f, isActiveTab ? 2.0f : 1.0f);
+      g.drawRoundedRectangle(bounds, APP_BUTTON_CORNER_RADIUS,
+                             isActiveTab ? 1.6f : 1.0f);
     }
   };
 

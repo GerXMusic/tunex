@@ -704,7 +704,6 @@ private:
                 bool drawGridLines = true);
   void drawTimeline(juce::Graphics &g);
   void drawLoopTimeline(juce::Graphics &g);
-  void drawEstimatedKeyBadge(juce::Graphics &g);
   void drawNotes(juce::Graphics &g, NoteRenderPass pass);
   // D-309: visual engine blocks (D-258 phrases), rebuilt only when the cheap
   // fingerprint changes. Called from paint and from the public queries.

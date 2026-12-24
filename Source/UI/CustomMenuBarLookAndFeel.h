@@ -10,10 +10,15 @@ class CustomMenuBarLookAndFeel : public juce::LookAndFeel_V4
 public:
     CustomMenuBarLookAndFeel()
     {
+        refreshThemeColors();
+    }
+
+    void refreshThemeColors()
+    {
         setColour(juce::PopupMenu::backgroundColourId, juce::Colours::transparentBlack);
         setColour(juce::PopupMenu::textColourId, APP_COLOR_TEXT_PRIMARY);
         setColour(juce::PopupMenu::headerTextColourId, APP_COLOR_TEXT_PRIMARY);
-        setColour(juce::PopupMenu::highlightedBackgroundColourId, APP_COLOR_PRIMARY.withAlpha(0.25f));
+        setColour(juce::PopupMenu::highlightedBackgroundColourId, APP_COLOR_MENU_HIGHLIGHT);
         setColour(juce::PopupMenu::highlightedTextColourId, APP_COLOR_TEXT_PRIMARY);
     }
 
@@ -52,9 +57,9 @@ public:
 
             if (isHighlighted && isActive)
             {
-                // Pill-shaped highlight
-                g.setColour(APP_COLOR_BUTTON_ACTIVE);
-                g.fillRoundedRectangle(area.toFloat().reduced(4.0f, 1.0f), 6.0f);
+                g.setColour(APP_COLOR_MENU_HIGHLIGHT);
+                g.fillRoundedRectangle(area.toFloat().reduced(4.0f, 1.0f),
+                                       APP_BUTTON_CORNER_RADIUS);
                 textColourToUse = APP_COLOR_TEXT_PRIMARY;
             }
 
@@ -123,10 +128,10 @@ public:
     {
         if (isMenuOpen || isMouseOverItem)
         {
-            // Subtle rounded highlight instead of solid primary block
-            g.setColour(APP_COLOR_BUTTON_ACTIVE);
+            g.setColour(APP_COLOR_MENU_HIGHLIGHT);
             g.fillRoundedRectangle(juce::Rectangle<float>(1.0f, 2.0f,
-                static_cast<float>(width) - 2.0f, static_cast<float>(height) - 4.0f), 5.0f);
+                static_cast<float>(width) - 2.0f, static_cast<float>(height) - 4.0f),
+                APP_BUTTON_CORNER_RADIUS);
         }
 
         g.setColour(APP_COLOR_TEXT_PRIMARY);

@@ -53,6 +53,7 @@ juce::Colour APP_COLOR_WAVEFORM             = juce::Colour(0xFF232830u);  // Wav
 // tests and callers keep the old name; applyUiTheme rewrites them).
 juce::Colour APP_COLOR_BUTTON = juce::Colour(0xFF333333u);
 juce::Colour APP_COLOR_BUTTON_ACTIVE = juce::Colour(0xFF454545u);
+juce::Colour APP_COLOR_MENU_HIGHLIGHT = juce::Colour(0xFF454545u);
 juce::Colour APP_COLOR_TOOLBAR = juce::Colour(0xFF202020u);
 juce::Colour APP_COLOR_TOOLBAR_INSET = juce::Colour(0xFF161616u);
 juce::Colour APP_COLOR_NOTE_BODY_CENTRE = juce::Colour(0xFF5E93D6u);
@@ -112,7 +113,38 @@ juce::Colour withAlphaFrom(juce::Colour base, juce::uint32 alpha)
 {
     return base.withAlpha(static_cast<float>((alpha >> 24) & 0xff) / 255.0f);
 }
+
+struct Accent
+{
+    juce::uint32 primary, glow, secondary, note, selected, hover;
+};
+
+// Persisted ids 0..7 stay fixed (blue, orange, violet, pink, green, red,
+// grey, gold); the picker reorders only the display slots below.
+const Accent kAccents[APP_ACCENT_COUNT] = {
+    {0xFF2E8FD6u, 0xFF8ED2FFu, 0xFF59C3D8u, 0xFF2E6E9Eu, 0xFF78C4F0u, 0xFF3E85B8u},
+    {0xFFD97324u, 0xFFFFC28Au, 0xFFF0A64Au, 0xFF9A5620u, 0xFFF7B776u, 0xFFB86D30u},
+    {0xFF8A68DCu, 0xFFD6C5FFu, 0xFFA88AEEu, 0xFF6248A6u, 0xFFC5B0FFu, 0xFF765CC2u},
+    {0xFFD95694u, 0xFFFFC0D8u, 0xFFED7AAFu, 0xFF923763u, 0xFFFFA9C9u, 0xFFC0608Fu},
+    {0xFF35A363u, 0xFF9EE8BBu, 0xFF64C88Au, 0xFF276B46u, 0xFF8CE0ADu, 0xFF3D8C5Au},
+    {0xFFD14E4Eu, 0xFFFFB4ADu, 0xFFEC7878u, 0xFF8B3333u, 0xFFFFA199u, 0xFFB94B4Bu},
+    {0xFF858F9Du, 0xFFCCD5E0u, 0xFFA3AEBCu, 0xFF596474u, 0xFFC2CCD8u, 0xFF748091u},
+    // 0.6.7: warmer, brighter gold instead of the olive/ochre yellow.
+    {0xFFF0B429u, 0xFFFFE08Au, 0xFFF7C552u, 0xFFA8791Cu, 0xFFFFD66Bu, 0xFFC9942Eu},
+};
+
+constexpr int kAccentDisplayOrder[APP_ACCENT_COUNT] = {6, 5, 1, 7, 4, 0, 2, 3};
 } // namespace
+
+int accentHueForDisplaySlot(int slot)
+{
+    return kAccentDisplayOrder[juce::jlimit(0, APP_ACCENT_COUNT - 1, slot)];
+}
+
+juce::Colour accentSwatchColour(int hue)
+{
+    return juce::Colour(kAccents[juce::jlimit(0, APP_ACCENT_COUNT - 1, hue)].primary);
+}
 
 int currentAccentHue()
 {
@@ -226,21 +258,7 @@ void applyUiTheme(int themeMode, int accentHue)
         APP_COLOR_TOOLBAR_INSET = juce::Colour(0xFF161616u);
     }
 
-    struct Accent
-    {
-        juce::uint32 primary, glow, secondary, note, selected, hover;
-    };
-    static const Accent accents[8] = {
-        {0xFF2E8FD6u, 0xFF8ED2FFu, 0xFF59C3D8u, 0xFF2E6E9Eu, 0xFF78C4F0u, 0xFF3E85B8u},
-        {0xFFD97324u, 0xFFFFC28Au, 0xFFF0A64Au, 0xFF9A5620u, 0xFFF7B776u, 0xFFB86D30u},
-        {0xFF8A68DCu, 0xFFD6C5FFu, 0xFFA88AEEu, 0xFF6248A6u, 0xFFC5B0FFu, 0xFF765CC2u},
-        {0xFFD95694u, 0xFFFFC0D8u, 0xFFED7AAFu, 0xFF923763u, 0xFFFFA9C9u, 0xFFC0608Fu},
-        {0xFF35A363u, 0xFF9EE8BBu, 0xFF64C88Au, 0xFF276B46u, 0xFF8CE0ADu, 0xFF3D8C5Au},
-        {0xFFD14E4Eu, 0xFFFFB4ADu, 0xFFEC7878u, 0xFF8B3333u, 0xFFFFA199u, 0xFFB94B4Bu},
-        {0xFF858F9Du, 0xFFCCD5E0u, 0xFFA3AEBCu, 0xFF596474u, 0xFFC2CCD8u, 0xFF748091u},
-        {0xFFD2A21Fu, 0xFFFFE28Au, 0xFFE8B93Eu, 0xFF8C6A1Bu, 0xFFF7D071u, 0xFFB58A2Au},
-    };
-    const auto& accent = accents[activeAccentHue];
+    const auto& accent = kAccents[activeAccentHue];
     APP_COLOR_PRIMARY = juce::Colour(accent.primary);
     APP_COLOR_PRIMARY_GLOW = juce::Colour(accent.glow);
     APP_COLOR_SECONDARY = juce::Colour(accent.secondary);
@@ -261,22 +279,37 @@ void applyUiTheme(int themeMode, int accentHue)
         neutralButton.interpolatedWith(APP_COLOR_PRIMARY, light ? 0.10f : 0.12f);
     APP_COLOR_BUTTON_ACTIVE =
         neutralActive.interpolatedWith(APP_COLOR_PRIMARY, light ? 0.24f : 0.26f);
+    // 0.6.7: selected menu items must stay unmistakable in light mode.
+    const auto menuNeutral = light ? juce::Colour(0xFF969696u) : neutralActive;
+    APP_COLOR_MENU_HIGHLIGHT =
+        menuNeutral.interpolatedWith(APP_COLOR_PRIMARY, light ? 0.20f : 0.26f);
 
     // Note blobs follow the accent, with a gradient that keeps the waveform
-    // and F0 curve legible on both light and dark canvases. In light mode the
-    // body is kept a little deeper so the white F0 line stands out.
-    APP_COLOR_NOTE_BODY_CENTRE =
-        light ? APP_COLOR_PRIMARY.darker(0.12f)
-              : APP_COLOR_PRIMARY.brighter(0.05f);
-    APP_COLOR_NOTE_BODY_SIDE =
-        APP_COLOR_PRIMARY.darker(light ? 0.48f : 0.48f);
-    APP_COLOR_NOTE_OUTLINE =
-        APP_COLOR_PRIMARY.darker(light ? 0.62f : 0.64f);
-    APP_COLOR_NOTE_HIGHLIGHT =
-        APP_COLOR_NOTE_BODY_CENTRE.getPerceivedBrightness() >
-                (light ? 0.58f : 0.62f)
-            ? juce::Colour(0xFF232323u)
-            : juce::Colour(0xFFF7F7F7u);
+    // and F0 curve legible on both canvases. The F0 line stays light on every
+    // accent (the golden one used to flip it to black); gold gets a warmer,
+    // less muddy edge so it reads as gold instead of brown.
+    if (activeAccentHue == 7)
+    {
+        APP_COLOR_NOTE_BODY_CENTRE =
+            light ? APP_COLOR_PRIMARY.darker(0.14f)
+                  : APP_COLOR_PRIMARY.darker(0.16f);
+        APP_COLOR_NOTE_BODY_SIDE =
+            light ? APP_COLOR_PRIMARY.darker(0.30f)
+                  : APP_COLOR_PRIMARY.darker(0.34f);
+        APP_COLOR_NOTE_OUTLINE =
+            APP_COLOR_PRIMARY.darker(light ? 0.48f : 0.50f);
+    }
+    else
+    {
+        APP_COLOR_NOTE_BODY_CENTRE =
+            light ? APP_COLOR_PRIMARY.darker(0.12f)
+                  : APP_COLOR_PRIMARY.brighter(0.05f);
+        APP_COLOR_NOTE_BODY_SIDE =
+            APP_COLOR_PRIMARY.darker(light ? 0.48f : 0.48f);
+        APP_COLOR_NOTE_OUTLINE =
+            APP_COLOR_PRIMARY.darker(light ? 0.62f : 0.64f);
+    }
+    APP_COLOR_NOTE_HIGHLIGHT = juce::Colour(0xFFF7F7F7u);
     setRegionNoteColours(APP_COLOR_NOTE_BODY_CENTRE, APP_COLOR_NOTE_BODY_SIDE);
 
     // 0.6.5: refresh the shared LookAndFeel so every already-open standard

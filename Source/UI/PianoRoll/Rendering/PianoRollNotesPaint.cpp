@@ -239,8 +239,15 @@ void PianoRollComponent::drawMidiGuideGhosts(juce::Graphics &g)
       return;
 
     const juce::Colour colour = midiGuideColour(layer.colour);
-    const float fillAlpha = layer.active ? 0.10f : 0.06f;
-    const float outlineAlpha = layer.active ? 0.85f : 0.55f;
+    // 0.6.7: in light mode the pastel source colours sat too close to the pale
+    // canvas. Darken them and strengthen the dashed contour/label, keeping
+    // each source's own hue. Dark mode keeps its original readability.
+    const bool lightTheme = currentThemeMode() == 1;
+    const juce::Colour ink = lightTheme ? colour.darker(0.42f) : colour;
+    const float fillAlpha = layer.active ? (lightTheme ? 0.20f : 0.10f)
+                                         : (lightTheme ? 0.12f : 0.06f);
+    const float outlineAlpha = layer.active ? (lightTheme ? 1.0f : 0.85f)
+                                            : (lightTheme ? 0.82f : 0.55f);
 
     for (const auto &ghost : layer.ghosts)
     {
@@ -271,20 +278,26 @@ void PianoRollComponent::drawMidiGuideGhosts(juce::Graphics &g)
                                          juce::jmax(6.0f, pixelsPerSemitone));
       rect = rect.reduced(0.0f, 1.0f);
 
-      g.setColour(colour.withAlpha(fillAlpha));
+      g.setColour(ink.withAlpha(fillAlpha));
       g.fillRoundedRectangle(rect, 3.0f);
 
       juce::Path outline;
       outline.addRoundedRectangle(rect, 3.0f);
       juce::Path dashed;
-      stroke.createDashedStroke(dashed, outline, dashLengths, 2);
-      g.setColour(colour.withAlpha(outlineAlpha));
+      juce::PathStrokeType guideStroke(lightTheme ? 1.5f : 1.2f);
+      guideStroke.createDashedStroke(dashed, outline, dashLengths, 2);
+      g.setColour(ink.withAlpha(outlineAlpha));
       g.fillPath(dashed);
 
       if (width > 26.0f)
       {
-        g.setColour(colour.withAlpha(layer.active ? 0.9f : 0.7f));
-        g.setFont(AppFont::getFont(juce::jmin(11.0f, pixelsPerSemitone * 0.9f)));
+        g.setColour(ink.withAlpha(lightTheme ? 1.0f
+                                             : (layer.active ? 0.9f : 0.7f)));
+        g.setFont(lightTheme
+                      ? AppFont::getBoldFont(
+                            juce::jmin(11.0f, pixelsPerSemitone * 0.9f))
+                      : AppFont::getFont(
+                            juce::jmin(11.0f, pixelsPerSemitone * 0.9f)));
         g.drawText(juce::String(ghost.label),
                    rect.withTrimmedLeft(3.0f).toNearestInt(),
                    juce::Justification::centredLeft, false);
@@ -331,9 +344,12 @@ void PianoRollComponent::drawMidiGuideGhostOutlines(juce::Graphics &g)
   if (active == nullptr || !active->visible || !active->drawn)
     return;
 
-  const juce::Colour ghostColour = midiGuideColour(active->colour);
+  const bool lightTheme = currentThemeMode() == 1;
+  const juce::Colour ghostColour =
+      lightTheme ? midiGuideColour(active->colour).darker(0.42f)
+                 : midiGuideColour(active->colour);
   const float dashLengths[] = {4.0f, 3.0f};
-  juce::PathStrokeType stroke(1.2f);
+  juce::PathStrokeType stroke(lightTheme ? 1.5f : 1.2f);
   const double sampleRate =
       SAMPLE_RATE > 0 ? static_cast<double>(SAMPLE_RATE) : 44100.0;
   const double hopSize = static_cast<double>(HOP_SIZE);
@@ -379,7 +395,7 @@ void PianoRollComponent::drawMidiGuideGhostOutlines(juce::Graphics &g)
     outline.addRoundedRectangle(rect, 3.0f);
     juce::Path dashed;
     stroke.createDashedStroke(dashed, outline, dashLengths, 2);
-    g.setColour(ghostColour.withAlpha(0.85f));
+    g.setColour(ghostColour.withAlpha(lightTheme ? 1.0f : 0.85f));
     g.fillPath(dashed);
   }
 }

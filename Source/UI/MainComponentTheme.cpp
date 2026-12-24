@@ -10,6 +10,7 @@
 
 void MainComponent::refreshEditorTheme()
 {
+  menuBarLookAndFeel.refreshThemeColors();
   refreshEditorChrome();
   toolbar.refreshTheme();
   pianoRoll.refreshTheme();

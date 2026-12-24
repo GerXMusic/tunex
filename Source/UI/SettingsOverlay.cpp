@@ -95,8 +95,10 @@ void SettingsOverlay::resized() {
   contentBounds = viewportBounds;
 
   const int buttonSize = 22;
+  // 0.6.7: the title row lives above the tabs; keep the close X aligned to it.
   const auto buttonBounds = juce::Rectangle<int>(
-      contentBounds.getRight() - buttonSize - 12, contentBounds.getY() + 23,
+      contentBounds.getRight() - buttonSize - 12,
+      contentBounds.getY() + 16 + (30 - buttonSize) / 2,
       buttonSize, buttonSize);
   if (closeButton.getBounds() != buttonBounds)
     closeButton.setBounds(buttonBounds);

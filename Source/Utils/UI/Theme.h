@@ -61,6 +61,7 @@ extern juce::Colour APP_COLOR_TOOL_PILL;
 extern juce::Colour APP_COLOR_TIMELINE_TEXT;
 extern juce::Colour APP_COLOR_BUTTON;
 extern juce::Colour APP_COLOR_BUTTON_ACTIVE;
+extern juce::Colour APP_COLOR_MENU_HIGHLIGHT;
 extern juce::Colour APP_COLOR_TOOLBAR;
 extern juce::Colour APP_COLOR_TOOLBAR_INSET;
 extern juce::Colour APP_COLOR_NOTE_BODY_CENTRE;
@@ -77,6 +78,10 @@ extern juce::Colour APP_COLOR_NOTE_HIGHLIGHT;
 extern juce::Colour APP_COLOR_SCROLLBAR_THUMB;
 extern juce::Colour APP_COLOR_SCROLLBAR_TRACK;
 constexpr int APP_SCROLLBAR_THICKNESS = 8;
+// 0.6.7: one button geometry for every text/selector button in the app:
+// rectangular with softly rounded corners (never a pill).
+inline constexpr float APP_BUTTON_CORNER_RADIUS = 5.0f;
+constexpr int APP_ACCENT_COUNT = 8;
 
 void styleCanvasScrollBar(juce::ScrollBar& scrollBar);
 void refreshCanvasScrollBar(juce::ScrollBar& scrollBar);
@@ -84,8 +89,12 @@ void refreshCanvasScrollBar(juce::ScrollBar& scrollBar);
 void refreshCanvasScrollBars(juce::Component& root);
 
 // 0.6.4: runtime palette. themeMode 0 = dark, 1 = light; accentHue 0..7 =
-// blue, orange, violet, pink, green, red, grey, yellow. Rewrites the global
+// blue, orange, violet, pink, green, red, grey, gold. Rewrites the global
 // colours above; callers repaint the editor afterwards.
 void applyUiTheme(int themeMode, int accentHue);
 int currentAccentHue();
 int currentThemeMode();
+// 0.6.7: the persisted hue ids stay stable. The picker shows them in
+// chromatic order: grey, red, orange, gold, green, blue, violet, pink.
+int accentHueForDisplaySlot(int slot);
+juce::Colour accentSwatchColour(int hue);

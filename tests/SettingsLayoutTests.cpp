@@ -204,6 +204,28 @@ int main(int argc, char **argv) {
   CHECK(component.commitReferencePitch());
   CHECK(seenPitch == secondPitch);
   CHECK(manager.getPitchReferenceHz() == secondPitch);
+  // 0.6.7: grid choices are interleaved by size: 1/1, 1/2, 1/2T, 1/4, ...
+  {
+    static const char *expectedOrder[] = {
+        "1/1", "1/2", "1/2T", "1/4", "1/4T", "1/8",
+        "1/8T", "1/16", "1/16T", "1/32", "1/32T"};
+    auto &gridCombo = component.getDefaultGridComboBox();
+    CHECK(gridCombo.getNumItems() == 11);
+    for (int i = 0; i < 11; ++i)
+      CHECK(gridCombo.getItemText(i) == expectedOrder[i]);
+  }
+  // 0.6.7: accent picker follows chromatic order while ids stay persisted.
+  CHECK(accentHueForDisplaySlot(0) == 6); // grey
+  CHECK(accentHueForDisplaySlot(1) == 5); // red
+  CHECK(accentHueForDisplaySlot(2) == 1); // orange
+  CHECK(accentHueForDisplaySlot(3) == 7); // gold
+  CHECK(accentHueForDisplaySlot(4) == 4); // green
+  CHECK(accentHueForDisplaySlot(5) == 0); // blue
+  CHECK(accentHueForDisplaySlot(6) == 2); // violet
+  CHECK(accentHueForDisplaySlot(7) == 3); // pink
+  CHECK(accentSwatchColour(7).getRed() > 200 &&
+        accentSwatchColour(7).getGreen() > 160 &&
+        accentSwatchColour(7).getBlue() < 100);
   // Default grid includes ternary subdivisions.
   component.getDefaultGridComboBox().setSelectedId(testGrid,
                                                     juce::sendNotificationSync);
@@ -288,6 +310,26 @@ int main(int argc, char **argv) {
   component.setSize(320, 240);
   const auto infoAtTiny = component.getInfoLabelBounds();
   CHECK(infoAtTiny.getBottom() <= component.getLocalBounds().getBottom());
+
+  // 0.6.7 regression: reopening Ajustes on Temas with DirectML selected must
+  // not leak the GPU device row into the Temas card.
+  {
+    const auto savedManagerDevice = manager.getDevice();
+    manager.setDevice("DirectML");
+    manager.saveConfig();
+    component.selectTab(2);
+    component.loadSettings();
+    CHECK(!component.isGpuDeviceControlVisible());
+    component.selectTab(1);
+    CHECK(component.isGpuDeviceControlVisible());
+    // Restore the widget to its initial availability-normalised device and
+    // put the persisted manager config back exactly as it was.
+    manager.setDevice(deviceBefore);
+    manager.saveConfig();
+    component.loadSettings();
+    manager.setDevice(savedManagerDevice);
+    manager.saveConfig();
+  }
 
   // Back to General and its preferred size for the overlay checks.
   component.selectTab(0);

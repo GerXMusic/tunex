@@ -330,22 +330,16 @@ void ToolbarComponent::paint(juce::Graphics& g)
                     0, 0, themedLogo.getWidth(), themedLogo.getHeight());
     }
 
-    // Basic / Advanced: two independent buttons, each with its own frame.
+    // Basic / Advanced: the same rectangular rounded button used everywhere.
     auto drawModeButton = [&](juce::Rectangle<int> bounds, bool active)
     {
-        g.setColour(APP_COLOR_BUTTON);
-        g.fillRoundedRectangle(bounds.toFloat(), 7.0f);
-        if (active)
-        {
-            g.setColour(APP_COLOR_BUTTON_ACTIVE);
-            g.fillRoundedRectangle(bounds.toFloat().reduced(2.0f), 5.5f);
-            g.setColour(APP_COLOR_PRIMARY);
-            g.fillRoundedRectangle(bounds.toFloat().reduced(2.0f).removeFromBottom(2.0f),
-                                   1.0f);
-        }
-        g.setColour(active ? APP_COLOR_PRIMARY.withAlpha(0.70f)
+        const auto area = bounds.toFloat();
+        g.setColour(active ? APP_COLOR_BUTTON_ACTIVE : APP_COLOR_BUTTON);
+        g.fillRoundedRectangle(area, APP_BUTTON_CORNER_RADIUS);
+        g.setColour(active ? APP_COLOR_PRIMARY.withAlpha(0.80f)
                            : APP_COLOR_BORDER);
-        g.drawRoundedRectangle(bounds.toFloat().reduced(0.5f), 7.0f, 1.0f);
+        g.drawRoundedRectangle(area.reduced(0.5f), APP_BUTTON_CORNER_RADIUS,
+                               active ? 1.5f : 1.0f);
     };
     drawModeButton(basicModeBounds, uiMode == EditorUiMode::Basic);
     drawModeButton(advancedModeBounds, uiMode == EditorUiMode::Advanced);
@@ -801,12 +795,12 @@ void ToolbarComponent::BypassIconButton::paintButton(juce::Graphics& g, bool ove
     if (active)
     {
         g.setColour(APP_COLOR_PRIMARY);
-        g.fillRoundedRectangle(bounds, 4.0f);
+        g.fillRoundedRectangle(bounds, APP_BUTTON_CORNER_RADIUS);
     }
     else if (over || down)
     {
         g.setColour(APP_COLOR_BUTTON_ACTIVE.withAlpha(down ? 0.95f : 0.65f));
-        g.fillRoundedRectangle(bounds, 4.0f);
+        g.fillRoundedRectangle(bounds, APP_BUTTON_CORNER_RADIUS);
     }
 
     // Glifo centrado: el eje vertical del tallo, la barra y la flecha es el
@@ -960,11 +954,11 @@ void ToolbarComponent::showGridMenu()
     juce::PopupMenu menu;
     static const TimelineGridDivision divisions[] = {
         TimelineGridDivision::Whole, TimelineGridDivision::Half,
-        TimelineGridDivision::Quarter, TimelineGridDivision::Eighth,
-        TimelineGridDivision::Sixteenth, TimelineGridDivision::ThirtySecond,
-        TimelineGridDivision::HalfTriplet, TimelineGridDivision::QuarterTriplet,
-        TimelineGridDivision::EighthTriplet,
+        TimelineGridDivision::HalfTriplet, TimelineGridDivision::Quarter,
+        TimelineGridDivision::QuarterTriplet, TimelineGridDivision::Eighth,
+        TimelineGridDivision::EighthTriplet, TimelineGridDivision::Sixteenth,
         TimelineGridDivision::SixteenthTriplet,
+        TimelineGridDivision::ThirtySecond,
         TimelineGridDivision::ThirtySecondTriplet};
     for (const auto division : divisions)
         menu.addItem(static_cast<int>(division),

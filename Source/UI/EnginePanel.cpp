@@ -7,7 +7,7 @@ namespace
 {
 constexpr int kPad = 12;
 constexpr int kRowHeight = 32;
-constexpr int kTitleHeight = 22;
+constexpr int kTitleHeight = 28;
 constexpr int kHintHeight = 32;
 constexpr int kCardPad = 10;
 
@@ -197,8 +197,8 @@ EnginePanel::EnginePanel(EditorUiMode mode) : editorMode(mode)
         label.setJustificationType(juce::Justification::centredLeft);
         addAndMakeVisible(label);
     };
-    setupLabel(engineTitle, 13.0f, true, APP_COLOR_TEXT_MUTED);
-    setupLabel(blockTitle, 13.0f, true, APP_COLOR_TEXT_MUTED);
+    setupLabel(engineTitle, 16.0f, true, APP_COLOR_TEXT_MUTED);
+    setupLabel(blockTitle, 16.0f, true, APP_COLOR_TEXT_MUTED);
     setupLabel(blockStatus, 12.5f, false, APP_COLOR_TEXT_MUTED);
     engineInfoButton.setTooltip(TR("engine.global_hint"));
     blockInfoButton.setTooltip(TR("engine.block_hint"));
@@ -498,12 +498,11 @@ void EnginePanel::resized()
                               juce::Rectangle<int> row)
     {
         title.setBounds(row);
-        const int textWidth = juce::GlyphArrangement::getStringWidthInt(
-            title.getFont(), title.getText());
-        const int infoWidth = 16;
-        const int x = juce::jmin(row.getRight() - infoWidth,
-                                 row.getX() + textWidth + 6);
-        info.setBounds(x, row.getCentreY() - infoWidth / 2, infoWidth, infoWidth);
+        // 0.6.7: larger titles and the help icon anchored at the right edge.
+        const int infoWidth = 18;
+        info.setBounds(row.getRight() - infoWidth,
+                       row.getCentreY() - infoWidth / 2,
+                       infoWidth, infoWidth);
     };
 
     // Project engine first, compactly: the drawer must read top-down as

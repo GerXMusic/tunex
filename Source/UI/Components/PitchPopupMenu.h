@@ -23,7 +23,7 @@ public:
                   juce::Colours::transparentBlack);
         setColour(juce::PopupMenu::textColourId, APP_COLOR_TEXT_PRIMARY);
         setColour(juce::PopupMenu::highlightedBackgroundColourId,
-                  APP_COLOR_BUTTON_ACTIVE);
+                  APP_COLOR_MENU_HIGHLIGHT);
         setColour(juce::PopupMenu::highlightedTextColourId,
                   APP_COLOR_TEXT_PRIMARY);
     }
@@ -83,8 +83,8 @@ public:
         const auto area = getLocalBounds().toFloat();
         if (isItemHighlighted())
         {
-            g.setColour(APP_COLOR_BUTTON_ACTIVE);
-            g.fillRoundedRectangle(area.reduced(2.0f, 1.0f), 5.0f);
+            g.setColour(APP_COLOR_MENU_HIGHLIGHT);
+            g.fillRoundedRectangle(area.reduced(2.0f, 1.0f), APP_BUTTON_CORNER_RADIUS);
         }
 
         if (isSelected)

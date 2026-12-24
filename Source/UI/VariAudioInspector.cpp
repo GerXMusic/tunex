@@ -862,11 +862,8 @@ void VariAudioInspector::paintContent(juce::Graphics& g)
         g.drawHorizontalLine(placeholderRows[i]->getY(), placeholders.getX() + 1.0f,
                              placeholders.getRight() - 1.0f);
 
-    auto macros = macrosCardBounds.toFloat();
-    g.setColour(rowsBoxColour().withAlpha(0.55f));
-    g.fillRoundedRectangle(macros, 4.0f);
-    g.setColour(rowsBoxBorder().withAlpha(0.65f));
-    g.drawRoundedRectangle(macros.reduced(0.5f), 4.0f, 1.0f);
+    // 0.6.7: the macro buttons sit directly on the card; no extra frame or
+    // background rectangle behind them.
 }
 
 int VariAudioInspector::getContentHeight() const

@@ -65,7 +65,7 @@ void Button::paintButton (juce::Graphics &g, bool shouldDrawButtonAsHighlighted,
         if ((shouldDrawButtonAsDown || shouldDrawButtonAsHighlighted))
             baseColour = baseColour.contrasting (shouldDrawButtonAsDown ? 0.2f : 0.05f);
         g.setColour(shouldDrawButtonAsDown ? findColour(juce::TextButton::buttonOnColourId) : baseColour);
-        g.fillRoundedRectangle(0, 0, getWidth(), getHeight(), getWidth() > 40 ? 13.f : 3.5f);
+        g.fillRoundedRectangle(0, 0, getWidth(), getHeight(), APP_BUTTON_CORNER_RADIUS);
     }
     g.setFont(getLookAndFeel().getTextButtonFont(*this, getHeight()));
     g.setColour(isEnabled() ? findColour(shouldDrawButtonAsHighlighted ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId) : APP_COLOR_TEXT_MUTED.withAlpha(0.6f));
@@ -126,9 +126,9 @@ void ToggleButton::paintButton (juce::Graphics &g, bool shouldDrawButtonAsHighli
         const auto base = APP_COLOR_BUTTON.interpolatedWith(
             APP_COLOR_BUTTON_ACTIVE, shouldDrawButtonAsHighlighted ? 0.45f : 0.0f);
         g.setColour(base);
-        g.fillRoundedRectangle(0, 0, getWidth(), getHeight(), getWidth() > 40 ? 13.f : 3.5f);
+        g.fillRoundedRectangle(0, 0, getWidth(), getHeight(), APP_BUTTON_CORNER_RADIUS);
         g.setColour(APP_COLOR_BORDER);
-        g.drawRoundedRectangle(0.5f, 0.5f, getWidth() - 1.0f, getHeight() - 1.0f, getWidth() > 40 ? 13.f : 3.5f, 1.0f);
+        g.drawRoundedRectangle(0.5f, 0.5f, getWidth() - 1.0f, getHeight() - 1.0f, APP_BUTTON_CORNER_RADIUS, 1.0f);
     }
     g.setFont(AppFont::getFont(14.f));
     g.setColour(APP_COLOR_TEXT_PRIMARY.withMultipliedAlpha(isEnabled() ? 1.0f : 0.55f));

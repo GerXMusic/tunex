@@ -30,7 +30,7 @@ public:
             g.setColour((selected ? APP_COLOR_BUTTON_ACTIVE
                                   : APP_COLOR_BUTTON)
                             .withMultipliedAlpha(enabled ? 1.0f : 0.45f));
-            g.fillRoundedRectangle(bounds, 7.0f);
+            g.fillRoundedRectangle(bounds, APP_BUTTON_CORNER_RADIUS);
         }
         g.setColour((enabled ? APP_COLOR_TEXT_PRIMARY
                              : APP_COLOR_TEXT_MUTED.withAlpha(0.55f)));
@@ -61,11 +61,12 @@ public:
                              : (over ? APP_COLOR_SURFACE_RAISED
                                      : APP_COLOR_SURFACE));
         g.setColour(fill.withMultipliedAlpha(enabled ? 1.0f : 0.5f));
-        g.fillRoundedRectangle(bounds, 5.0f);
+        g.fillRoundedRectangle(bounds, APP_BUTTON_CORNER_RADIUS);
         g.setColour((selected ? APP_COLOR_PRIMARY : APP_COLOR_BORDER)
                         .withMultipliedAlpha(enabled ? (selected ? 0.95f : 0.9f)
                                                      : 0.45f));
-        g.drawRoundedRectangle(bounds, 5.0f, selected ? 1.5f : 1.0f);
+        g.drawRoundedRectangle(bounds, APP_BUTTON_CORNER_RADIUS,
+                               selected ? 1.5f : 1.0f);
         g.setColour((enabled ? APP_COLOR_TEXT_PRIMARY
                              : APP_COLOR_TEXT_MUTED.withAlpha(0.55f)));
         g.setFont(AppFont::getFont(13.5f));

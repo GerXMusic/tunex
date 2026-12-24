@@ -180,14 +180,14 @@ SettingsComponent::SettingsComponent(
   static const TimelineGridDivision defaultGrids[] = {
       TimelineGridDivision::Whole,
       TimelineGridDivision::Half,
-      TimelineGridDivision::Quarter,
-      TimelineGridDivision::Eighth,
-      TimelineGridDivision::Sixteenth,
-      TimelineGridDivision::ThirtySecond,
       TimelineGridDivision::HalfTriplet,
+      TimelineGridDivision::Quarter,
       TimelineGridDivision::QuarterTriplet,
+      TimelineGridDivision::Eighth,
       TimelineGridDivision::EighthTriplet,
+      TimelineGridDivision::Sixteenth,
       TimelineGridDivision::SixteenthTriplet,
+      TimelineGridDivision::ThirtySecond,
       TimelineGridDivision::ThirtySecondTriplet};
   for (const auto division : defaultGrids)
     defaultGridComboBox.addItem(timelineGridDivisionLabel(division),
@@ -215,6 +215,7 @@ SettingsComponent::SettingsComponent(
     button->setWantsKeyboardFocus(false);
     button->setMouseCursor(juce::MouseCursor::PointingHandCursor);
     button->setLookAndFeel(&settingsLookAndFeel);
+    button->getProperties().set("isColourSwatch", true);
     addAndMakeVisible(*button);
   }
   themeDarkButton.onClick = [this] { setThemeSelection(0, accentHue); };
@@ -229,14 +230,16 @@ SettingsComponent::SettingsComponent(
   accentHueLabel.setText(localisedOr("settings.accent_hue", "Color de acento"), juce::dontSendNotification);
   configureRowLabel(accentHueLabel);
   addAndMakeVisible(accentHueLabel);
-  for (int i = 0; i < 8; ++i)
+  for (int slot = 0; slot < APP_ACCENT_COUNT; ++slot)
   {
+    const int hue = accentHueForDisplaySlot(slot);
     static const char *hueKeys[] = {
         "hue.azul", "hue.naranja", "hue.violeta", "hue.rosa",
         "hue.verde", "hue.rojo", "hue.gris", "hue.amarillo"};
     static const char *hueFallbacks[] = {
-        "Azul", "Naranja", "Violeta", "Rosa", "Verde", "Rojo", "Gris", "Amarillo"};
-    accentHueComboBox.addItem(localisedOr(hueKeys[i], hueFallbacks[i]), i + 1);
+        "Azul", "Naranja", "Violeta", "Rosa", "Verde", "Rojo", "Gris", "Dorado"};
+    accentHueComboBox.addItem(localisedOr(hueKeys[hue], hueFallbacks[hue]),
+                              hue + 1);
   }
   accentHueComboBox.addListener(this);
   accentHueComboBox.applyStyle();
@@ -547,19 +550,21 @@ void SettingsComponent::updateThemeButtonStyles()
   // they represent, not grey buttons with a tint. The text contrast follows
   // the swatch so both modes stay legible in either active theme.
   const auto style = [](juce::TextButton &button, bool active,
-                        juce::Colour fill, juce::Colour text)
+                        juce::Colour fill)
   {
     button.setColour(juce::TextButton::buttonColourId, fill);
     button.setColour(juce::TextButton::buttonOnColourId, fill);
-    button.setColour(juce::TextButton::textColourOffId, text);
-    button.setColour(juce::TextButton::textColourOnId, text);
-    button.getProperties().set("isActiveTab", active);
+    button.setColour(juce::TextButton::textColourOffId,
+                     juce::Colours::transparentBlack);
+    button.setColour(juce::TextButton::textColourOnId,
+                     juce::Colours::transparentBlack);
+    button.setButtonText({});
+    button.getProperties().set("isColourSwatch", true);
+    button.getProperties().set("isSwatchActive", active);
     button.repaint();
   };
-  style(themeDarkButton, themeMode != 1, juce::Colour(0xFF1B1B1Bu),
-        juce::Colour(0xFFEBEBEBu));
-  style(themeLightButton, themeMode == 1, juce::Colour(0xFFECECECu),
-        juce::Colour(0xFF1B1B1Bu));
+  style(themeDarkButton, themeMode != 1, juce::Colour(0xFF1B1B1Bu));
+  style(themeLightButton, themeMode == 1, juce::Colour(0xFFECECECu));
 }
 
 void SettingsComponent::setThemeSelection(int mode, int hue)
@@ -585,10 +590,10 @@ void SettingsComponent::mouseDown(const juce::MouseEvent &e)
 {
   if (activeTab != SettingsTab::Themes)
     return;
-  for (int i = 0; i < 8; ++i)
-    if (themeSwatchBounds[static_cast<size_t>(i)].contains(e.getPosition()))
+  for (int slot = 0; slot < APP_ACCENT_COUNT; ++slot)
+    if (themeSwatchBounds[static_cast<size_t>(slot)].contains(e.getPosition()))
     {
-      setThemeSelection(themeMode, i);
+      setThemeSelection(themeMode, accentHueForDisplaySlot(slot));
       return;
     }
 }
@@ -648,27 +653,27 @@ void SettingsComponent::paint(juce::Graphics &g)
     g.drawRoundedRectangle(card.reduced(0.5f), 8.0f, 0.75f);
   }
 
-  // Theme tab: eight accent samples, rounded rectangles with their real
-  // colour (0.6.6); clicking one selects it directly.
+  // Theme tab: eight accent samples in chromatic display order, textless
+  // rectangles with their real colour; the ring marks the persisted hue.
   if (activeTab == SettingsTab::Themes)
   {
-    static const juce::uint32 swatches[8] = {
-        0xFF2E8FD6u, 0xFFD97324u, 0xFF8A68DCu, 0xFFD95694u,
-        0xFF35A363u, 0xFFD14E4Eu, 0xFF858F9Du, 0xFFD2A21Fu};
-    for (int i = 0; i < 8; ++i)
+    for (int slot = 0; slot < APP_ACCENT_COUNT; ++slot)
     {
-      const auto cell = themeSwatchBounds[static_cast<size_t>(i)];
+      const auto cell = themeSwatchBounds[static_cast<size_t>(slot)];
       if (cell.isEmpty())
         continue;
+      const int hue = accentHueForDisplaySlot(slot);
       const auto swatch = cell.toFloat().reduced(3.0f, 10.0f);
-      g.setColour(juce::Colour(swatches[i]));
-      g.fillRoundedRectangle(swatch, 8.0f);
+      g.setColour(accentSwatchColour(hue));
+      g.fillRoundedRectangle(swatch, APP_BUTTON_CORNER_RADIUS);
       g.setColour(APP_COLOR_BORDER);
-      g.drawRoundedRectangle(swatch.reduced(0.5f), 8.0f, 1.0f);
-      if (i == accentHue)
+      g.drawRoundedRectangle(swatch.reduced(0.5f), APP_BUTTON_CORNER_RADIUS,
+                             1.0f);
+      if (hue == accentHue)
       {
         g.setColour(APP_COLOR_TEXT_PRIMARY);
-        g.drawRoundedRectangle(swatch.expanded(2.5f), 10.0f, 2.2f);
+        g.drawRoundedRectangle(swatch.expanded(2.5f),
+                               APP_BUTTON_CORNER_RADIUS + 2.0f, 2.2f);
       }
     }
   }
@@ -677,6 +682,12 @@ void SettingsComponent::paint(juce::Graphics &g)
 void SettingsComponent::resized()
 {
   auto bounds = getLocalBounds().reduced(16);
+
+  // 0.6.7: title row first (close X lives at its right), then the six tabs.
+  auto titleArea = bounds.removeFromTop(30);
+  versionLabel.setBounds({});
+  titleLabel.setBounds(titleArea.withTrimmedRight(34));
+  bounds.removeFromTop(6);
 
   // Six tabs across the top. Leave a small reserved slot at the top-right for
   // the overlay's close button so it never overlaps the last tab.
@@ -693,11 +704,6 @@ void SettingsComponent::resized()
       tabArea.removeFromLeft(tabGap);
   }
   bounds.removeFromTop(8);
-
-  auto titleArea = bounds.removeFromTop(30);
-  versionLabel.setBounds({});
-  titleLabel.setBounds(titleArea);
-  bounds.removeFromTop(6);
 
   cardBounds = bounds;
   auto content = cardBounds.reduced(16, 12);
@@ -730,24 +736,25 @@ void SettingsComponent::resized()
 void SettingsComponent::layoutThemeTab(juce::Rectangle<int> content)
 {
   themeSwatchBounds.fill({});
-  auto row = content.removeFromTop(32);
+  // Mode choices use the same 44x56 cell and inset swatch rectangle as the
+  // eight accent samples (textless colour rectangles).
+  auto row = content.removeFromTop(56);
   themeModeLabel.setBounds(row.removeFromLeft(170));
   row.removeFromLeft(12);
-  themeDarkButton.setBounds(row.removeFromLeft(118).reduced(0, 2));
-  row.removeFromLeft(8);
-  themeLightButton.setBounds(row.removeFromLeft(118).reduced(0, 2));
-  content.removeFromTop(26);
+  themeDarkButton.setBounds(row.removeFromLeft(44));
+  themeLightButton.setBounds(row.removeFromLeft(44));
+  content.removeFromTop(10);
   accentHueLabel.setBounds(content.removeFromTop(28));
   content.removeFromTop(18);
 
   const int size = 44;
   const int gap = 14;
-  const int total = 8 * size + 7 * gap;
+  const int total = APP_ACCENT_COUNT * size + (APP_ACCENT_COUNT - 1) * gap;
   auto swatchRow = content.removeFromTop(size + 12);
   int x = swatchRow.getCentreX() - total / 2;
-  for (int i = 0; i < 8; ++i)
+  for (int slot = 0; slot < APP_ACCENT_COUNT; ++slot)
   {
-    themeSwatchBounds[static_cast<size_t>(i)] =
+    themeSwatchBounds[static_cast<size_t>(slot)] =
         juce::Rectangle<int>(x, swatchRow.getY(), size, size + 12);
     x += size + gap;
   }
@@ -801,7 +808,7 @@ void SettingsComponent::layoutRowsForActiveTab(juce::Rectangle<int> content)
     break;
   case SettingsTab::Engine:
     layoutRow(deviceLabel, deviceComboBox, content);
-    if (gpuDeviceLabel.isVisible())
+    if (gpuDeviceLabel.isVisible() && gpuDeviceComboBox.isVisible())
       layoutRow(gpuDeviceLabel, gpuDeviceComboBox, content);
     layoutRow(pitchDetectorLabel, pitchDetectorComboBox, content);
     layoutReferencePitchRow(content);
@@ -1133,7 +1140,7 @@ void SettingsComponent::updateAboutText()
 #ifdef TUNEX_VERSION_STRING
   const juce::String version = TUNEX_VERSION_STRING;
 #else
-  const juce::String version = "0.6.6";
+  const juce::String version = "0.6.7";
 #endif
   aboutTitleLabel.setText("TuneX v" + version, juce::dontSendNotification);
   aboutTextLabel.setText(
@@ -1190,8 +1197,10 @@ void SettingsComponent::refreshLocalisedText()
   infoLabel.setText(infoLabel.getText(), juce::dontSendNotification);
 
   themeModeLabel.setText(localisedOr("settings.theme_mode", "Tema"), juce::dontSendNotification);
-  themeDarkButton.setButtonText(localisedOr("settings.theme_dark", "Oscuro"));
-  themeLightButton.setButtonText(localisedOr("settings.theme_light", "Claro"));
+  themeDarkButton.setButtonText({});
+  themeLightButton.setButtonText({});
+  themeDarkButton.setTooltip(localisedOr("settings.theme_dark", "Oscuro"));
+  themeLightButton.setTooltip(localisedOr("settings.theme_light", "Claro"));
   themeModeComboBox.clear(juce::dontSendNotification);
   themeModeComboBox.addItem(localisedOr("settings.theme_dark", "Oscuro"), 1);
   themeModeComboBox.addItem(localisedOr("settings.theme_light", "Claro"), 2);
@@ -1203,9 +1212,13 @@ void SettingsComponent::refreshLocalisedText()
       "hue.azul", "hue.naranja", "hue.violeta", "hue.rosa",
       "hue.verde", "hue.rojo", "hue.gris", "hue.amarillo"};
   static const char *hueFallbacks[] = {
-      "Azul", "Naranja", "Violeta", "Rosa", "Verde", "Rojo", "Gris", "Amarillo"};
-  for (int i = 0; i < 8; ++i)
-    accentHueComboBox.addItem(localisedOr(hueKeys[i], hueFallbacks[i]), i + 1);
+      "Azul", "Naranja", "Violeta", "Rosa", "Verde", "Rojo", "Gris", "Dorado"};
+  for (int slot = 0; slot < APP_ACCENT_COUNT; ++slot)
+  {
+    const int hue = accentHueForDisplaySlot(slot);
+    accentHueComboBox.addItem(localisedOr(hueKeys[hue], hueFallbacks[hue]),
+                              hue + 1);
+  }
   accentHueComboBox.setSelectedId(accentHue + 1, juce::dontSendNotification);
 
   segmentsDebugToggle.setButtonText("");
@@ -1345,8 +1358,11 @@ void SettingsComponent::loadSettings()
   if (showGpu)
     updateGPUDeviceList(currentDevice);
   gpuDeviceComboBox.setSelectedId(gpuDeviceId + 1, juce::dontSendNotification);
-  gpuDeviceLabel.setVisible(showGpu);
-  gpuDeviceComboBox.setVisible(showGpu);
+  // 0.6.7: reopening Ajustes reloads preferences while keeping the active tab;
+  // the GPU row belongs only to Motor, never to Temas/General/etc.
+  const bool showGpuOnActiveTab = showGpu && activeTab == SettingsTab::Engine;
+  gpuDeviceLabel.setVisible(showGpuOnActiveTab);
+  gpuDeviceComboBox.setVisible(showGpuOnActiveTab);
 
   pitchDetectorComboBox.setSelectedId(
       pitchDetectorType == PitchDetectorType::RMVPE ? 1 : 2,
@@ -1382,6 +1398,9 @@ void SettingsComponent::loadSettings()
 
   if (!pluginMode && deviceManager != nullptr)
     updateAudioOutputDevices(true);
+  updateTabVisibility();
+  if (getWidth() > 0 && getHeight() > 0)
+    resized();
 }
 
 void SettingsComponent::saveSettings()

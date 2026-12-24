@@ -18,7 +18,8 @@ void SideRail::RailButton::paintButton(juce::Graphics& g, bool over, bool down)
     if (active)
     {
         g.setColour(APP_COLOR_RAIL_ACTIVE);
-        g.fillRoundedRectangle(bounds.reduced(5.0f, 3.0f), 7.0f);
+        g.fillRoundedRectangle(bounds.reduced(5.0f, 3.0f),
+                               APP_BUTTON_CORNER_RADIUS);
         // Melodyne/SynthV active marker: a short blue bar on the outer edge.
         g.setColour(APP_COLOR_PRIMARY);
         g.fillRoundedRectangle(bounds.getX() + 1.0f, bounds.getY() + bounds.getHeight() * 0.28f,
@@ -27,7 +28,8 @@ void SideRail::RailButton::paintButton(juce::Graphics& g, bool over, bool down)
     else if (over || down)
     {
         g.setColour(APP_COLOR_RAIL_ACTIVE.withAlpha(down ? 0.95f : 0.65f));
-        g.fillRoundedRectangle(bounds.reduced(5.0f, 3.0f), 7.0f);
+        g.fillRoundedRectangle(bounds.reduced(5.0f, 3.0f),
+                               APP_BUTTON_CORNER_RADIUS);
     }
 
     drawGuiIcon(g, icon, iconBox,

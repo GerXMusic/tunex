@@ -11,7 +11,7 @@ void DarkLookAndFeel::refreshThemeColors()
     setColour(juce::PopupMenu::backgroundColourId, juce::Colours::transparentBlack);
     setColour(juce::PopupMenu::textColourId, APP_COLOR_TEXT_PRIMARY);
     setColour(juce::PopupMenu::highlightedBackgroundColourId,
-              APP_COLOR_BUTTON_ACTIVE.withAlpha(0.75f));
+              APP_COLOR_MENU_HIGHLIGHT);
     setColour(juce::PopupMenu::highlightedTextColourId, APP_COLOR_TEXT_PRIMARY);
 
     // ── ComboBox ──────────────────────────────────────────────────
@@ -129,10 +129,10 @@ void DarkLookAndFeel::drawPopupMenuItem(juce::Graphics& g, const juce::Rectangle
     auto rowBounds = area.reduced(margin, 1).toFloat();
     auto corner = 5.0f;
 
-    // Highlight — soft pill-shaped tinted background
+    // Highlight — solid theme-aware row so selection is unmistakable in light mode.
     if (isHighlighted && isActive)
     {
-        g.setColour(APP_COLOR_PRIMARY.withAlpha(0.14f));
+        g.setColour(APP_COLOR_MENU_HIGHLIGHT);
         g.fillRoundedRectangle(rowBounds, corner);
         g.setColour(APP_COLOR_TEXT_PRIMARY);
     }
@@ -316,7 +316,7 @@ void DarkLookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& butt
                                             bool shouldDrawButtonAsHighlighted,
                                             bool shouldDrawButtonAsDown)
 {
-    auto cornerSize = button.getHeight() < 20 ? 6.0f : 13.0f;
+    auto cornerSize = APP_BUTTON_CORNER_RADIUS;
     auto bounds = button.getLocalBounds().toFloat().reduced(0.5f, 0.5f);
 
     auto baseColour = backgroundColour

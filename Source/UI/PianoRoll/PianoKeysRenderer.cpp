@@ -29,8 +29,9 @@ void PianoKeysRenderer::draw(juce::Graphics &g,
   g.setColour(APP_COLOR_SURFACE_ALT);
   g.fillRect(keyArea);
 
-  // 0.4.1 (V4): the estimated tonic is its own accent and never defaults to C.
-  const juce::Colour estimatedTonicColour = APP_COLOR_ACCENT_WARM;
+  // 0.6.7: both the manual root and the estimated tonic follow the theme's
+  // accent (0.4.1's fixed warm gold no longer overrides the chosen colour).
+  const juce::Colour estimatedTonicColour = APP_COLOR_PRIMARY;
   const juce::Colour manualRootColour = APP_COLOR_PRIMARY;
 
   const float pixelsPerSemitone = coordMapper->getPixelsPerSemitone();

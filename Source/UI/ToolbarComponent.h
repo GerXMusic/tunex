@@ -31,7 +31,7 @@ public:
     void paint(juce::Graphics &g) override
     {
         auto bounds = getLocalBounds().toFloat().reduced(2.0f);
-        auto corner = 6.0f;
+        auto corner = APP_BUTTON_CORNER_RADIUS;
 
         if (isActive)
         {

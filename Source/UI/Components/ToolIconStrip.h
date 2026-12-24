@@ -76,14 +76,15 @@ public:
         if (active)
         {
             g.setColour(APP_COLOR_PRIMARY.withAlpha(0.20f));
-            g.fillRoundedRectangle(bounds, 7.0f);
+            g.fillRoundedRectangle(bounds, APP_BUTTON_CORNER_RADIUS);
             g.setColour(APP_COLOR_PRIMARY.withAlpha(0.85f));
-            g.drawRoundedRectangle(bounds.reduced(0.5f), 7.0f, 1.0f);
+            g.drawRoundedRectangle(bounds.reduced(0.5f),
+                                   APP_BUTTON_CORNER_RADIUS, 1.0f);
         }
         else if (over || down)
         {
             g.setColour(APP_COLOR_RAIL_ACTIVE.withAlpha(down ? 0.95f : 0.7f));
-            g.fillRoundedRectangle(bounds, 7.0f);
+            g.fillRoundedRectangle(bounds, APP_BUTTON_CORNER_RADIUS);
         }
 
         const auto iconBox = bounds.withSizeKeepingCentre(

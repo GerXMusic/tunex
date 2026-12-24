@@ -143,7 +143,7 @@ public:
         setColour(juce::PopupMenu::backgroundColourId, juce::Colours::transparentBlack);
         setColour(juce::PopupMenu::textColourId, APP_COLOR_TEXT_PRIMARY);
         setColour(juce::PopupMenu::highlightedBackgroundColourId,
-                  APP_COLOR_BUTTON_ACTIVE);
+                  APP_COLOR_MENU_HIGHLIGHT);
         setColour(juce::PopupMenu::highlightedTextColourId,
                   APP_COLOR_TEXT_PRIMARY);
 
@@ -231,8 +231,8 @@ public:
         const auto itemArea = area.toFloat();
         if (isHighlighted && isActive)
         {
-            g.setColour(APP_COLOR_BUTTON_ACTIVE);
-            g.fillRoundedRectangle(itemArea.reduced(2.0f, 1.0f), 5.0f);
+            g.setColour(APP_COLOR_MENU_HIGHLIGHT);
+            g.fillRoundedRectangle(itemArea.reduced(2.0f, 1.0f), APP_BUTTON_CORNER_RADIUS);
         }
 
         if (isTicked)
@@ -387,9 +387,10 @@ public:
                                             : colour;
 
         g.setColour(adjusted);
-        g.fillRoundedRectangle(getLocalBounds().toFloat(), 5.0f);
+        g.fillRoundedRectangle(getLocalBounds().toFloat(), APP_BUTTON_CORNER_RADIUS);
         g.setColour(APP_COLOR_BORDER);
-        g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.5f), 5.0f, 1.0f);
+        g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.5f),
+                               APP_BUTTON_CORNER_RADIUS, 1.0f);
         g.setColour(APP_COLOR_TEXT_PRIMARY
                         .withMultipliedAlpha(isEnabled() ? 1.0f : 0.5f));
         g.setFont(AppFont::getFont(13.0f));
@@ -430,9 +431,9 @@ public:
 
         const auto bounds = getLocalBounds().toFloat();
         g.setColour(colour);
-        g.fillRoundedRectangle(bounds, 5.0f);
+        g.fillRoundedRectangle(bounds, APP_BUTTON_CORNER_RADIUS);
         g.setColour(APP_COLOR_BORDER);
-        g.drawRoundedRectangle(bounds.reduced(0.5f), 5.0f, 1.0f);
+        g.drawRoundedRectangle(bounds.reduced(0.5f), APP_BUTTON_CORNER_RADIUS, 1.0f);
 
         const float alpha = isEnabled() ? 1.0f : 0.5f;
 

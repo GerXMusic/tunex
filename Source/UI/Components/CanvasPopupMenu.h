@@ -59,8 +59,9 @@ public:
     {
         if (isEnabled() && (over || down || hasKeyboardFocus(false)))
         {
-            g.setColour(APP_COLOR_BUTTON_ACTIVE);
-            g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(2, 1), 5);
+            g.setColour(APP_COLOR_MENU_HIGHLIGHT);
+            g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(2, 1),
+                                   APP_BUTTON_CORNER_RADIUS);
         }
         g.setColour(APP_COLOR_TEXT_PRIMARY.withMultipliedAlpha(isEnabled() ? 1.0f : 0.35f));
         g.setFont(AppFont::getFont(14));

@@ -87,14 +87,14 @@ constexpr std::array<TimelineBeatOption, 6> kTimelineBeatOptions {{
 constexpr std::array<TimelineGridOption, 11> kTimelineGridOptions {{
     { TimelineGridDivision::Whole, "1/1" },
     { TimelineGridDivision::Half, "1/2" },
-    { TimelineGridDivision::Quarter, "1/4" },
-    { TimelineGridDivision::Eighth, "1/8" },
-    { TimelineGridDivision::Sixteenth, "1/16" },
-    { TimelineGridDivision::ThirtySecond, "1/32" },
     { TimelineGridDivision::HalfTriplet, "1/2T" },
+    { TimelineGridDivision::Quarter, "1/4" },
     { TimelineGridDivision::QuarterTriplet, "1/4T" },
+    { TimelineGridDivision::Eighth, "1/8" },
     { TimelineGridDivision::EighthTriplet, "1/8T" },
+    { TimelineGridDivision::Sixteenth, "1/16" },
     { TimelineGridDivision::SixteenthTriplet, "1/16T" },
+    { TimelineGridDivision::ThirtySecond, "1/32" },
     { TimelineGridDivision::ThirtySecondTriplet, "1/32T" }
 }};
 
@@ -152,7 +152,7 @@ public:
         setColour(juce::PopupMenu::backgroundColourId, juce::Colours::transparentBlack);
         setColour(juce::PopupMenu::textColourId, APP_COLOR_TEXT_PRIMARY);
         setColour(juce::PopupMenu::highlightedBackgroundColourId,
-                  APP_COLOR_BUTTON_ACTIVE);
+                  APP_COLOR_MENU_HIGHLIGHT);
         setColour(juce::PopupMenu::highlightedTextColourId, APP_COLOR_TEXT_PRIMARY);
     }
 
@@ -210,8 +210,8 @@ public:
         const auto area = getLocalBounds().toFloat();
         if (isItemHighlighted())
         {
-            g.setColour(APP_COLOR_BUTTON_ACTIVE);
-            g.fillRoundedRectangle(area.reduced(2.0f, 1.0f), 5.0f);
+            g.setColour(APP_COLOR_MENU_HIGHLIGHT);
+            g.fillRoundedRectangle(area.reduced(2.0f, 1.0f), APP_BUTTON_CORNER_RADIUS);
         }
 
         if (isSelected)
