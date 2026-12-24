@@ -484,7 +484,7 @@
   "progress.capture_limit": "已達到 5 分鐘擷取上限。停止播放以分析，其餘部分請在新錄音中錄製。",
   "progress.capture_timeline_jump": "時間軸跳轉後擷取已暫停。停止播放以分析此錄音。",
   "settings.about": "關於",
-  "settings.about_lineage": "來源：HachiTune（KCKT0112 及貢獻者）-> PitchNet 0.7.2（Session Loops）-> Kinu Tune（Keinoaza）-> TuneX（Germán Aguirre / GerX）。\n\n免費開源單聲部音高編輯器，AGPL-3.0。pitchcore 引擎（經典 PSOLA、頻譜、神經網路）；FCPE 偵測器（MIT）；PC-NSF-HiFiGAN 聲碼器（CC BY-NC-SA 4.0，權重另附）。ARA2（Apache-2.0）與 JUCE（AGPL）。\n\nCopyright (C) 2026 Keinoaza, Germán Aguirre (GerX), Session Loops 及 HachiTune 貢獻者。\n\nTuneX 與 Session Loops、HachiTune、OpenVPI、Steinberg、Celemony 或 Apple 無關。不提供任何擔保。",
+  "settings.about_lineage": "TuneX 是一個免費的開源編輯器，用於調整單聲部錄音的音高與時間，例如人聲或一次只演奏一個音的樂器。它可以校正每個音符的音高、移動或改變其長度，並手動繪製音高曲線。編輯時可使用 MIDI 指南作為參考。在支援 ARA2 的音訊應用程式中，這些編輯會直接套用到專案。\n\n歷史與致謝：TuneX 延續 HachiTune（KCKT0112 及貢獻者）的工作，之後歷經 PitchNet 0.7.2（Session Loops）與 Kinu Tune（Keinoaza）的開發。目前的開發由 Germán Aguirre（GerX）負責。\n\n技術與授權：依據 AGPL-3.0 授權散布。pitchcore 引擎提供經典（PSOLA）、頻譜與神經網路處理。TuneX 使用 FCPE 偵測器（MIT）、ARA2（Apache-2.0）與 JUCE（AGPL）。PC-NSF-HiFiGAN 聲碼器的權重依據 CC BY-NC-SA 4.0 授權另行散布。\n\n© 2026 Keinoaza、Germán Aguirre（GerX）、Session Loops 及 HachiTune 貢獻者。TuneX 與 Session Loops、HachiTune、OpenVPI、Steinberg、Celemony、Apple 無關。不提供任何擔保。",
   "settings.accent_hue": "強調色",
   "settings.debug": "除錯",
   "settings.default_grid": "預設格線",

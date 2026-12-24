@@ -484,7 +484,7 @@
   "progress.capture_limit": "5分のキャプチャ上限に達しました。再生を停止して解析し、残りは新しいテイクで録音してください。",
   "progress.capture_timeline_jump": "タイムラインが移動したためキャプチャを一時停止しました。再生を停止してこのテイクを解析してください。",
   "settings.about": "情報",
-  "settings.about_lineage": "起源: HachiTune (KCKT0112 と貢献者) -> PitchNet 0.7.2 (Session Loops) -> Kinu Tune (Keinoaza) -> TuneX (Germán Aguirre / GerX).\n\n無料のオープンソース単音声ピッチエディター、AGPL-3.0。pitchcore エンジン（クラシック PSOLA、スペクトル、ニューラル）、FCPE 検出器（MIT）、PC-NSF-HiFiGAN ボコーダー（CC BY-NC-SA 4.0、重みは別配布）。ARA2（Apache-2.0）と JUCE（AGPL）。\n\nCopyright (C) 2026 Keinoaza, Germán Aguirre (GerX), Session Loops, HachiTune 貢献者。\n\nTuneX は Session Loops、HachiTune、OpenVPI、Steinberg、Celemony、Apple とは無関係です。保証はありません。",
+  "settings.about_lineage": "TuneX は、ボーカルや単音を演奏する楽器など、単旋律の録音のピッチとタイミングを調整するための無料のオープンソースエディターです。ノートごとのピッチ補正、タイミングの移動や長さの変更、ピッチカーブの手動編集ができます。MIDI ガイドを編集の参考にできます。ARA2 対応のオーディオアプリケーションでは、これらの編集がプロジェクトに直接反映されます。\n\n歴史とクレジット：TuneX は HachiTune（KCKT0112 と貢献者）の仕事を受け継ぎ、PitchNet 0.7.2（Session Loops）と Kinu Tune（Keinoaza）を経て開発されています。現在の開発は Germán Aguirre（GerX）が担当しています。\n\n技術とライセンス：AGPL-3.0 ライセンスで配布されます。pitchcore エンジンはクラシック（PSOLA）、スペクトル、ニューラル処理を提供します。TuneX は FCPE 検出器（MIT）、ARA2（Apache-2.0）、JUCE（AGPL）を使用しています。PC-NSF-HiFiGAN ボコーダーの重みは CC BY-NC-SA 4.0 ライセンスで別途配布されます。\n\n© 2026 Keinoaza、Germán Aguirre（GerX）、Session Loops、HachiTune 貢献者。TuneX は Session Loops、HachiTune、OpenVPI、Steinberg、Celemony、Apple とは関係ありません。保証なしで配布されます。",
   "settings.accent_hue": "アクセントカラー",
   "settings.debug": "デバッグ",
   "settings.default_grid": "既定のグリッド",

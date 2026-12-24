@@ -171,6 +171,37 @@ float srgbToLinear(float channel)
     return best;
   }
 
+  juce::Colour blendToward(juce::Colour from, juce::Colour toward,
+                           float amount)
+  {
+    return from.interpolatedWith(toward, amount);
+  }
+
+  juce::Colour reachableContrast(juce::Colour from, juce::Colour target,
+                                 juce::Colour background, float minRatio)
+  {
+    if (contrastRatio(target, background) < minRatio)
+      return target;
+    float low = 0.0f;
+    float high = 1.0f;
+    juce::Colour best = target;
+    for (int i = 0; i < 16; ++i)
+    {
+      const float mid = (low + high) * 0.5f;
+      const auto candidate = blendToward(from, target, mid);
+      if (contrastRatio(candidate, background) >= minRatio)
+      {
+        best = candidate;
+        high = mid;
+      }
+      else
+      {
+        low = mid;
+      }
+    }
+    return best;
+  }
+
   struct Accent
   {
     juce::uint32 primary, glow, secondary, note, selected, hover;
@@ -182,7 +213,8 @@ const Accent kAccents[APP_ACCENT_COUNT] = {
     {0xFF2E8FD6u, 0xFF8ED2FFu, 0xFF59C3D8u, 0xFF2E6E9Eu, 0xFF78C4F0u, 0xFF3E85B8u},
     {0xFFD97324u, 0xFFFFC28Au, 0xFFF0A64Au, 0xFF9A5620u, 0xFFF7B776u, 0xFFB86D30u},
     {0xFF8A68DCu, 0xFFD6C5FFu, 0xFFA88AEEu, 0xFF6248A6u, 0xFFC5B0FFu, 0xFF765CC2u},
-    {0xFFD95694u, 0xFFFFC0D8u, 0xFFED7AAFu, 0xFF923763u, 0xFFFFA9C9u, 0xFFC0608Fu},
+// 0.6.12: sakura pink (less magenta than the previous hue 3).
+    {0xFFE88EA6u, 0xFFFFD3DFu, 0xFFF4A9BCu, 0xFFAD5B73u, 0xFFFFC0D2u, 0xFFD17E96u},
     {0xFF35A363u, 0xFF9EE8BBu, 0xFF64C88Au, 0xFF276B46u, 0xFF8CE0ADu, 0xFF3D8C5Au},
     {0xFFD14E4Eu, 0xFFFFB4ADu, 0xFFEC7878u, 0xFF8B3333u, 0xFFFFA199u, 0xFFB94B4Bu},
     {0xFF858F9Du, 0xFFCCD5E0u, 0xFFA3AEBCu, 0xFF596474u, 0xFFC2CCD8u, 0xFF748091u},
@@ -271,6 +303,40 @@ int currentThemeMode()
     return activeThemeMode;
 }
 
+juce::Colour activeIconInkColour()
+{
+    // 0.6.12: on the mid-grey theme a darkened accent read as a black glyph
+    // beside the light inactive icons. Use the light accent glow there, just
+    // like the dark theme; only the light theme needs the dark contrast ink.
+    return currentThemeMode() == 1 ? APP_COLOR_ACCENT_INK
+                                   : APP_COLOR_PRIMARY_GLOW;
+}
+
+juce::Colour ensureReadableColour(juce::Colour colour, juce::Colour background,
+                                  float minContrast, bool preferLighter)
+{
+    minContrast = juce::jmax(1.0f, minContrast);
+    if (contrastRatio(colour, background) >= minContrast)
+        return colour;
+
+    const auto lighter =
+        reachableContrast(colour, juce::Colours::white, background, minContrast);
+    const auto darker =
+        reachableContrast(colour, juce::Colours::black, background, minContrast);
+    const bool lighterOk = contrastRatio(lighter, background) >= minContrast;
+    const bool darkerOk = contrastRatio(darker, background) >= minContrast;
+    if (lighterOk && darkerOk)
+        return preferLighter ? lighter : darker;
+    if (lighterOk)
+        return lighter;
+    if (darkerOk)
+        return darker;
+    return contrastRatio(lighter, background) >=
+                   contrastRatio(darker, background)
+               ? lighter
+               : darker;
+}
+
 void applyUiTheme(int themeMode, int accentHue, int saturation,
                   int contrast, int brightness)
 {
@@ -338,9 +404,12 @@ void applyUiTheme(int themeMode, int accentHue, int saturation,
         APP_COLOR_SURFACE = juce::Colour(0xFF5D5D5Du);
         APP_COLOR_SURFACE_ALT = juce::Colour(0xFF484848u);
         APP_COLOR_SURFACE_RAISED = juce::Colour(0xFF666666u);
-        APP_COLOR_BORDER = juce::Colour(0xFF7A7A7Au);
-        APP_COLOR_BORDER_SUBTLE = juce::Colour(0xFF696969u);
-        APP_COLOR_BORDER_HIGHLIGHT = juce::Colour(0xFF989898u);
+        // 0.6.12: stronger gray hierarchy: visible borders, darker neutral
+        // buttons with light text, and almost no accent tint in the fills so
+        // they never turn muddy brown beside the orange accent.
+        APP_COLOR_BORDER = juce::Colour(0xFF949494u);
+        APP_COLOR_BORDER_SUBTLE = juce::Colour(0xFF7A7A7Au);
+        APP_COLOR_BORDER_HIGHLIGHT = juce::Colour(0xFFB2B2B2u);
         APP_COLOR_GRID = juce::Colour(0xFF6A6A6Au);
         APP_COLOR_GRID_BAR = juce::Colour(0xFF868686u);
         APP_COLOR_TIMELINE = juce::Colour(0xFF5E5E5Eu);
@@ -440,24 +509,24 @@ void applyUiTheme(int themeMode, int accentHue, int saturation,
     // 0.6.5 (D-531): derived UI controls. On white, buttons are neutral grey
     // with a slight tint of the chosen accent; the same rule works in dark.
     const auto neutralButton = light ? juce::Colour(0xFFD6D6D6u)
-                              : grey ? juce::Colour(0xFF686868u)
+                              : grey ? juce::Colour(0xFF3A3A3Au)
                                      : juce::Colour(0xFF333333u);
     const auto neutralActive = light ? juce::Colour(0xFFC5C5C5u)
-                              : grey ? juce::Colour(0xFF787878u)
+                              : grey ? juce::Colour(0xFF585858u)
                                      : juce::Colour(0xFF454545u);
-    const float buttonTint = light ? 0.10f : (grey ? 0.14f : 0.12f);
-    const float activeTint = light ? 0.24f : (grey ? 0.22f : 0.26f);
+    const float buttonTint = light ? 0.10f : (grey ? 0.0f : 0.12f);
+    const float activeTint = light ? 0.24f : (grey ? 0.10f : 0.26f);
     APP_COLOR_BUTTON =
         neutralButton.interpolatedWith(APP_COLOR_PRIMARY, buttonTint);
     APP_COLOR_BUTTON_ACTIVE =
         neutralActive.interpolatedWith(APP_COLOR_PRIMARY, activeTint);
     // 0.6.7: selected menu items must stay unmistakable in light mode.
     const auto menuNeutral = light ? juce::Colour(0xFF969696u)
-                            : grey ? juce::Colour(0xFF707070u)
+                            : grey ? juce::Colour(0xFF4A4A4Au)
                                    : neutralActive;
     APP_COLOR_MENU_HIGHLIGHT =
         menuNeutral.interpolatedWith(APP_COLOR_PRIMARY,
-                                     light ? 0.20f : 0.24f);
+                                     light ? 0.20f : (grey ? 0.16f : 0.24f));
 
     // Note blobs follow the accent, with a gradient that keeps the waveform
     // and F0 curve legible on both canvases. The F0 line stays light on every

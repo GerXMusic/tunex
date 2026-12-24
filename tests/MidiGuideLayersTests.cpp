@@ -19,6 +19,7 @@
 #include "../Source/Models/MidiGuideLayers.h"
 #include "../Source/UI/MidiGuidePanel.h"
 #include "../Source/UI/PianoRollComponent.h"
+#include "../Source/Utils/UI/Theme.h"
 
 #include <cmath>
 #include <cstdio>
@@ -369,6 +370,43 @@ void testCanvasPaintsEveryVisibleSource()
     CHECK(pitchRange.first > pitchRange.second); // all hidden: no steer
 }
 
+void testGreyThemeGuideContrast()
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    applyUiTheme(2, 1, 0, 0, 0);
+    CHECK(currentThemeMode() == 2);
+
+    Project project;
+    setLength(project, 130.0);
+    PianoRollComponent roll;
+    roll.setSize(kWidth, kHeight);
+    roll.setProject(&project);
+    roll.setTimelineDisplayOffset(0.0);
+    roll.setPixelsPerSecond(kPps);
+    roll.setPixelsPerSemitone(kPpsSemitone);
+    roll.setScrollY(kScrollY);
+    roll.setScrollX(0.0);
+
+    const auto snapshot = threeSources();
+    auto layers = buildMidiGuideLayers(snapshot, 0, true, tempo());
+    roll.setMidiGuideLayers(layers);
+    const auto image = paintToImage(roll);
+
+    const auto boxA = ghostBox(layerById(layers, "reaper:{A}:take"));
+    const auto rawBlue = midiGuideColour(juce::String(kBlue));
+    // 0.6.12: on the mid-grey canvas the raw pastel sits too close to the
+    // background; the painted outline must use the lifted readable ink.
+    const auto readable = ensureReadableColour(
+        rawBlue, APP_COLOR_CANVAS_ROW_WHITE, 4.5f, true);
+    const int readablePixels = countNear(image, boxA, readable, 12);
+    const int rawPixels = countNear(image, boxA, rawBlue, 12);
+    std::printf("grey_guides readable=%d raw=%d\n", readablePixels, rawPixels);
+    CHECK(readable != rawBlue);
+    CHECK(readablePixels > 0);
+
+    applyUiTheme(0, 0, 0, 0, 0);
+}
+
 void testPanelRowsOwnerAndEye()
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -441,6 +479,7 @@ int main()
     testBuildLayersOrderFlagsAndVisibility();
     testDrawCapIsEight();
     testCanvasPaintsEveryVisibleSource();
+    testGreyThemeGuideContrast();
     testPanelRowsOwnerAndEye();
 
     std::printf("MidiGuideLayersTests passed (V3: N capas, painted == in_view)\n");

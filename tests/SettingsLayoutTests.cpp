@@ -70,7 +70,11 @@ void checkLayoutAt(SettingsComponent &component, const char *where) {  const aut
     const bool isChrome =
         dynamic_cast<juce::TextButton *>(child) != nullptr ||
         (label != nullptr && label->getText() == TR("settings.title"));
-    if (!isChrome)
+    // 0.6.12: the non-interactive Hz suffix is intentionally drawn inside the
+    // reference field; it is checked separately against the field bounds.
+    const bool isUnitOverlay =
+        label != nullptr && label->getText() == "Hz";
+    if (!isChrome && !isUnitOverlay)
       rowItems.push_back(area);
   }
 
@@ -174,6 +178,18 @@ int main(int argc, char **argv) {
   checkLayoutAt(component, "motor preferido");
   CHECK(!component.getInfoLabelBounds().isEmpty());
   CHECK(component.getInfoLabelBounds().getBottom() <= enginePref.height);
+  // 0.6.12: reference tuning field matches the combo boxes on both edges,
+  // with the Hz suffix painted inside its right side.
+  {
+    const auto &pitchField = component.getReferencePitchEditor().getBounds();
+    const auto &gridCombo = component.getDefaultGridComboBox().getBounds();
+    const auto unit = component.getReferencePitchUnitBounds();
+    CHECK(pitchField.getX() == gridCombo.getX());
+    CHECK(pitchField.getRight() == gridCombo.getRight());
+    CHECK(pitchField.getWidth() == gridCombo.getWidth());
+    CHECK(pitchField.contains(unit));
+    CHECK(unit.getRight() <= pitchField.getRight() - 8);
+  }
   CHECK(component.getReferencePitchHz() >= 420 &&
         component.getReferencePitchHz() <= 450);
   CHECK(isValidTimelineGridDivisionValue(
@@ -231,6 +247,15 @@ int main(int argc, char **argv) {
   CHECK(accentSwatchColour(7).getRed() > 200 &&
         accentSwatchColour(7).getGreen() > 160 &&
         accentSwatchColour(7).getBlue() < 100);
+  // 0.6.12: pink accent is a sakura rose, not magenta: green rises and the
+  // blue-green difference stays moderate.
+  {
+    const auto pink = accentSwatchColour(3);
+    CHECK(pink.getRed() > 210 && pink.getRed() > pink.getBlue());
+    CHECK(pink.getGreen() > 120);
+    CHECK(pink.getBlue() - pink.getGreen() < 50);
+    CHECK(pink.getHue() > 0.92f);
+  }
   // Default grid includes ternary subdivisions.
   component.getDefaultGridComboBox().setSelectedId(testGrid,
                                                     juce::sendNotificationSync);
@@ -288,6 +313,37 @@ int main(int argc, char **argv) {
   CHECK(APP_COLOR_BACKGROUND.getRed() == 0x55);
   CHECK(APP_COLOR_BACKGROUND.getGreen() == 0x55);
   CHECK(APP_COLOR_BACKGROUND.getBlue() == 0x55);
+  // 0.6.12: grey theme contrast: dark neutral buttons with light text, and a
+  // light accent icon/marker on every hue so tools do not flip to black.
+  {
+    auto contrast = [](juce::Colour a, juce::Colour b) {
+      auto lin = [](float c) {
+        return c <= 0.04045f ? c / 12.92f
+                             : std::pow((c + 0.055f) / 1.055f, 2.4f);
+      };
+      const float la = 0.2126f * lin(a.getFloatRed()) +
+                       0.7152f * lin(a.getFloatGreen()) +
+                       0.0722f * lin(a.getFloatBlue());
+      const float lb = 0.2126f * lin(b.getFloatRed()) +
+                       0.7152f * lin(b.getFloatGreen()) +
+                       0.0722f * lin(b.getFloatBlue());
+      return (juce::jmax(la, lb) + 0.05f) / (juce::jmin(la, lb) + 0.05f);
+    };
+    CHECK(contrast(APP_COLOR_BUTTON, APP_COLOR_SURFACE) >= 1.6f);
+    CHECK(contrast(APP_COLOR_TEXT_PRIMARY, APP_COLOR_BUTTON) >= 7.0f);
+    for (int hue = 0; hue < APP_ACCENT_COUNT; ++hue)
+    {
+      applyUiTheme(2, hue, 0, 0, 0);
+      CHECK(currentThemeMode() == 2);
+      CHECK(activeIconInkColour() == APP_COLOR_PRIMARY_GLOW);
+      CHECK(contrast(activeIconInkColour(), APP_COLOR_RAIL_ACTIVE) >= 2.95f);
+    }
+    applyUiTheme(2, 1, 0, 0, 0);
+    CHECK(currentAccentHue() == 1);
+    const auto lifted = ensureReadableColour(
+        juce::Colour(0xFF4E9BD6u), APP_COLOR_CANVAS_ROW_WHITE, 4.5f, true);
+    CHECK(contrast(lifted, APP_COLOR_CANVAS_ROW_WHITE) >= 4.5f);
+  }
   component.getThemeModeComboBox().setSelectedId(2, juce::sendNotificationSync);
   // 0.6.8: theme samples are 5:3 landscape rectangles (wider than tall), and
   // three grading faders are centred at zero and modify theme + accent live.
@@ -346,7 +402,8 @@ int main(int argc, char **argv) {
   checkLayoutAt(component, "depuracion");
   CHECK(!component.getInfoLabelBounds().isEmpty() == false);
 
-  // About: version and lineage are shown.
+  // About: version and lineage are shown; the longer copy must fit whole in
+  // all six languages at both the preferred and minimum card sizes.
   component.selectTab(5);
   component.setSize(760, 520);
   checkLayoutAt(component, "acerca de");
@@ -354,6 +411,28 @@ int main(int argc, char **argv) {
   CHECK(component.getAboutText().containsIgnoreCase("PitchNet"));
   CHECK(component.getAboutText().containsIgnoreCase("Keinoaza"));
   CHECK(component.getAboutText().containsIgnoreCase("TuneX"));
+  CHECK(component.getAboutText().containsIgnoreCase("AGPL-3.0"));
+  {
+    const auto savedLanguage =
+        Localization::getInstance().getPersistedLanguageCode();
+    for (const char *lang : {"es", "en", "ja", "ko", "zh", "zh-TW"})
+    {
+      component.applyLanguageSelection(lang);
+      for (const auto size : {preferred, minimum})
+      {
+        component.setSize(size.width, size.height);
+        component.selectTab(5);
+        const auto area = component.getAboutTextBounds();
+        CHECK(SettingsComponent::measureWrappedTextHeight(
+                  component.getAboutText(), component.getAboutTextFont(),
+                  area.getWidth()) <= area.getHeight());
+      }
+    }
+    component.applyLanguageSelection(savedLanguage.isEmpty()
+                                         ? "auto"
+                                         : savedLanguage);
+    component.setSize(preferred.width, preferred.height);
+  }
 
   // Shortcuts: editable catalog with assign/clear/restore (no command manager
   // in this test -> rows still listed and buttons disabled).
@@ -424,12 +503,13 @@ int main(int argc, char **argv) {
     const auto lastTab = content->getLastTabBounds();
     const auto tabCentre =
         overlay.getLocalPoint(content, lastTab.getCentre());
+    const auto lastTabRight =
+        overlay.getLocalPoint(content, lastTab.getTopRight()).x;
     const auto close = overlay.getCloseButtonBounds();
     CHECK(close.getCentreX() >= tabCentre.x);
-    CHECK(close.getCentreX() ==
-          overlay.getWidth() - (overlay.getWidth() - content->getWidth()) / 2 -
-              12 - 11);
     CHECK(close.getBottom() <= tabCentre.y - 10);
+    // 0.6.12: the X right edge matches the About tab right edge.
+    CHECK(close.getRight() == lastTabRight);
   }
 
   // Growing and shrinking again must not ratchet the content down.

@@ -89,6 +89,10 @@ public:
   juce::ComboBox &getNotationComboBox() { return notationComboBox; }
   juce::ToggleButton &getPianoKeyAuditionToggle() { return pianoKeyAuditionToggle; }
   juce::TextEditor &getReferencePitchEditor() { return referencePitchEditor; }
+  juce::Rectangle<int> getReferencePitchUnitBounds() const
+  {
+    return referencePitchUnit.getBounds();
+  }
   bool commitReferencePitch();
   juce::ComboBox &getDefaultGridComboBox() { return defaultGridComboBox; }
   juce::ComboBox &getThemeModeComboBox() { return themeModeComboBox; }
@@ -149,6 +153,7 @@ public:
   juce::Rectangle<int> getInfoLabelBounds() const { return infoLabel.getBounds(); }
   juce::Rectangle<int> getAboutTextBounds() const { return aboutTextLabel.getBounds(); }
   juce::String getAboutText() const { return aboutTextLabel.getText(); }
+  juce::Font getAboutTextFont() const { return aboutTextLabel.getFont(); }
 
 private:
   class SettingsLookAndFeel : public DarkLookAndFeel
@@ -255,6 +260,7 @@ private:
                  juce::Rectangle<int> &area);
   void layoutRowsForActiveTab(juce::Rectangle<int> content);
   void updateAboutText();
+  void updateAboutTextFont();
   void updateInfoTextLayout();
 
   bool pluginMode = false;

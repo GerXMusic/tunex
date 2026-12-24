@@ -310,9 +310,7 @@ void ToolPill::paint(juce::Graphics& g)
             g.fillEllipse(slot.expanded(1.5f));
         }
 
-        const auto activeInk = currentThemeMode() != 0
-                                   ? APP_COLOR_ACCENT_INK
-                                   : APP_COLOR_PRIMARY_GLOW;
+        const auto activeInk = activeIconInkColour();
         drawGuiIcon(g, iconForTool(tool), slot.reduced(7.0f),
                     active ? activeInk
                            : (hover ? APP_COLOR_TEXT_PRIMARY

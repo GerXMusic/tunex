@@ -93,6 +93,13 @@ void refreshCanvasScrollBars(juce::Component& root);
 // [-100, 100]; all zero returns @p colour unchanged. The result keeps alpha.
 juce::Colour adjustThemeColour(juce::Colour colour, int saturation,
                               int contrast, int brightness);
+// 0.6.12: returns a colour close to @p colour that reaches @p minContrast
+// against @p background, mixing toward white or black as little as possible.
+juce::Colour ensureReadableColour(juce::Colour colour, juce::Colour background,
+                                  float minContrast, bool preferLighter = true);
+// Icon/marker ink for the active tool on rail cells. Light theme uses the dark
+// contrast ink; dark and grey themes use the light accent glow.
+juce::Colour activeIconInkColour();
 
 // 0.6.4: runtime palette. themeMode 0 = dark, 1 = light; accentHue 0..7 =
 // blue, orange, violet, pink, green, red, grey, gold. Rewrites the global

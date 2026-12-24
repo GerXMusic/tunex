@@ -243,11 +243,22 @@ void PianoRollComponent::drawMidiGuideGhosts(juce::Graphics &g)
     // canvas. Darken them and strengthen the dashed contour/label, keeping
     // each source's own hue. Dark mode keeps its original readability.
     const bool lightTheme = currentThemeMode() == 1;
-    const juce::Colour ink = lightTheme ? colour.darker(0.42f) : colour;
-    const float fillAlpha = layer.active ? (lightTheme ? 0.20f : 0.10f)
-                                         : (lightTheme ? 0.12f : 0.06f);
-    const float outlineAlpha = layer.active ? (lightTheme ? 1.0f : 0.85f)
-                                            : (lightTheme ? 0.82f : 0.55f);
+    const bool greyTheme = currentThemeMode() == 2;
+    // 0.6.12: on the mid-grey canvas neither the pastel nor its darkened
+    // version had enough contrast. Lift the outline/label colour to a
+    // readable pastel and keep a darker tinted fill so each source stays
+    // distinguishable at a glance.
+    const juce::Colour ink =
+        lightTheme ? colour.darker(0.42f)
+                   : (greyTheme ? ensureReadableColour(colour,
+                                                       APP_COLOR_CANVAS_ROW_WHITE,
+                                                       4.5f, true)
+                                : colour);
+    const juce::Colour fillInk = greyTheme ? colour.darker(0.45f) : ink;
+    const float fillAlpha = layer.active ? (lightTheme ? 0.20f : (greyTheme ? 0.34f : 0.10f))
+                                         : (lightTheme ? 0.12f : (greyTheme ? 0.20f : 0.06f));
+    const float outlineAlpha = layer.active ? (lightTheme ? 1.0f : (greyTheme ? 1.0f : 0.85f))
+                                            : (lightTheme ? 0.82f : (greyTheme ? 0.78f : 0.55f));
 
     for (const auto &ghost : layer.ghosts)
     {
@@ -278,22 +289,23 @@ void PianoRollComponent::drawMidiGuideGhosts(juce::Graphics &g)
                                          juce::jmax(6.0f, pixelsPerSemitone));
       rect = rect.reduced(0.0f, 1.0f);
 
-      g.setColour(ink.withAlpha(fillAlpha));
+      g.setColour(fillInk.withAlpha(fillAlpha));
       g.fillRoundedRectangle(rect, 3.0f);
 
       juce::Path outline;
       outline.addRoundedRectangle(rect, 3.0f);
       juce::Path dashed;
-      juce::PathStrokeType guideStroke(lightTheme ? 1.5f : 1.2f);
+      juce::PathStrokeType guideStroke((lightTheme || greyTheme) ? 1.5f : 1.2f);
       guideStroke.createDashedStroke(dashed, outline, dashLengths, 2);
       g.setColour(ink.withAlpha(outlineAlpha));
       g.fillPath(dashed);
 
       if (width > 26.0f)
       {
-        g.setColour(ink.withAlpha(lightTheme ? 1.0f
-                                             : (layer.active ? 0.9f : 0.7f)));
-        g.setFont(lightTheme
+        g.setColour(ink.withAlpha((lightTheme || greyTheme)
+                                      ? 1.0f
+                                      : (layer.active ? 0.9f : 0.7f)));
+        g.setFont((lightTheme || greyTheme)
                       ? AppFont::getBoldFont(
                             juce::jmin(11.0f, pixelsPerSemitone * 0.9f))
                       : AppFont::getFont(
@@ -345,11 +357,16 @@ void PianoRollComponent::drawMidiGuideGhostOutlines(juce::Graphics &g)
     return;
 
   const bool lightTheme = currentThemeMode() == 1;
+  const bool greyTheme = currentThemeMode() == 2;
+  const auto activeBase = midiGuideColour(active->colour);
   const juce::Colour ghostColour =
-      lightTheme ? midiGuideColour(active->colour).darker(0.42f)
-                 : midiGuideColour(active->colour);
+      lightTheme ? activeBase.darker(0.42f)
+                 : (greyTheme ? ensureReadableColour(
+                                    activeBase, APP_COLOR_CANVAS_ROW_WHITE,
+                                    4.5f, true)
+                              : activeBase);
   const float dashLengths[] = {4.0f, 3.0f};
-  juce::PathStrokeType stroke(lightTheme ? 1.5f : 1.2f);
+  juce::PathStrokeType stroke((lightTheme || greyTheme) ? 1.5f : 1.2f);
   const double sampleRate =
       SAMPLE_RATE > 0 ? static_cast<double>(SAMPLE_RATE) : 44100.0;
   const double hopSize = static_cast<double>(HOP_SIZE);
@@ -395,7 +412,7 @@ void PianoRollComponent::drawMidiGuideGhostOutlines(juce::Graphics &g)
     outline.addRoundedRectangle(rect, 3.0f);
     juce::Path dashed;
     stroke.createDashedStroke(dashed, outline, dashLengths, 2);
-    g.setColour(ghostColour.withAlpha(lightTheme ? 1.0f : 0.85f));
+    g.setColour(ghostColour.withAlpha((lightTheme || greyTheme) ? 1.0f : 0.85f));
     g.fillPath(dashed);
   }
 }

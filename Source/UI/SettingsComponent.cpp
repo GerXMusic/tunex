@@ -172,6 +172,8 @@ SettingsComponent::SettingsComponent(
   referencePitchUnit.setFont(AppFont::getFont(13.0f));
   referencePitchUnit.setJustificationType(juce::Justification::centredRight);
   referencePitchUnit.setInterceptsMouseClicks(false, false);
+  referencePitchUnit.setColour(juce::Label::backgroundColourId,
+                               juce::Colours::transparentBlack);
   addAndMakeVisible(referencePitchUnit);
 
   defaultGridLabel.setText(localisedOr("settings.default_grid", "Grilla por defecto"),
@@ -741,6 +743,7 @@ void SettingsComponent::resized()
     aboutTitleLabel.setBounds(content.removeFromTop(28));
     content.removeFromTop(8);
     aboutTextLabel.setBounds(content);
+    updateAboutTextFont();
     return;
   }
   if (activeTab == SettingsTab::Themes)
@@ -801,19 +804,16 @@ void SettingsComponent::layoutReferencePitchRow(juce::Rectangle<int> &content)
 {
   const int rowHeight = 28;
   const int rowGap = 5;
-  // 0.6.9: the reference-pitch field matches the combo-box width; its Hz unit
-  // occupies the extra suffix space to the right of that same column.
+  // 0.6.12: the reference-pitch field has the same width and edges as the
+  // combo boxes; the Hz suffix is painted inside the field on its right side.
   const int fieldWidth =
       juce::jlimit(150, 300, juce::jmax(220, content.getWidth() / 3));
-  constexpr int unitWidth = 28;
-  const int totalControlWidth = fieldWidth + unitWidth;
-  const int labelWidth =
-      juce::jmax(0, content.getWidth() - totalControlWidth - 24);
+  const int labelWidth = juce::jmax(0, content.getWidth() - fieldWidth - 24);
   auto row = content.removeFromTop(rowHeight);
   referencePitchLabel.setBounds(row.removeFromLeft(labelWidth));
-  auto control = row.removeFromRight(totalControlWidth).reduced(0, 2);
-  referencePitchEditor.setBounds(control.removeFromLeft(fieldWidth));
-  referencePitchUnit.setBounds(control);
+  auto field = row.removeFromRight(fieldWidth).reduced(0, 2);
+  referencePitchEditor.setBounds(field);
+  referencePitchUnit.setBounds(field.withTrimmedRight(8).removeFromRight(22));
   content.removeFromTop(rowGap);
 }
 
@@ -1182,22 +1182,54 @@ void SettingsComponent::updateAboutText()
 #ifdef TUNEX_VERSION_STRING
   const juce::String version = TUNEX_VERSION_STRING;
 #else
-  const juce::String version = "0.6.11";
+  const juce::String version = "0.6.12";
 #endif
   aboutTitleLabel.setText("TuneX v" + version, juce::dontSendNotification);
   aboutTextLabel.setText(
       localisedOr("settings.about_lineage",
-                  "Origen: HachiTune (KCKT0112 y colaboradores) -> PitchNet 0.7.2 "
-                  "(Session Loops) -> Kinu Tune (Keinoaza) -> TuneX (German Aguirre / GerX).\n\n"
-                  "Editor monofonico de afinacion gratuito y de codigo abierto, "
-                  "licencia AGPL-3.0. Motor pitchcore (PSOLA clasico, espectral y neuronal); "
-                  "detector FCPE (MIT); vocoder PC-NSF-HiFiGAN (CC BY-NC-SA 4.0, pesos aparte). "
-                  "ARA2 (Apache-2.0) y JUCE (AGPL).\n\n"
-                  "Copyright (C) 2026 Keinoaza, German Aguirre (GerX), Session Loops y "
-                  "colaboradores de HachiTune.\n\n"
-                  "TuneX no esta afiliado a Session Loops, HachiTune, OpenVPI, Steinberg, "
-                  "Celemony ni Apple. Sin garantia."),
+                  "TuneX es un editor gratuito y de código abierto para afinar y "
+                  "ajustar el tiempo de grabaciones monofónicas, como una voz o un "
+                  "instrumento que toca una nota a la vez. Permite corregir la "
+                  "afinación de cada nota, mover y cambiar su duración y dibujar a "
+                  "mano la curva de afinación. Las guías MIDI sirven como referencia "
+                  "durante la edición. En aplicaciones de audio compatibles con ARA2, "
+                  "estos ajustes se aplican directamente en el proyecto.\n\n"
+                  "Historia y créditos: TuneX continúa el trabajo iniciado con "
+                  "HachiTune (KCKT0112 y colaboradores) y desarrollado después en "
+                  "PitchNet 0.7.2 (Session Loops) y Kinu Tune (Keinoaza). El "
+                  "desarrollo actual está a cargo de Germán Aguirre (GerX).\n\n"
+                  "Tecnología y licencias: se distribuye bajo la licencia AGPL-3.0. "
+                  "El motor pitchcore ofrece procesamiento clásico (PSOLA), espectral "
+                  "y neuronal. TuneX utiliza el detector FCPE (MIT), ARA2 "
+                  "(Apache-2.0) y JUCE (AGPL). Los pesos del vocoder PC-NSF-HiFiGAN "
+                  "se distribuyen por separado bajo la licencia CC BY-NC-SA 4.0.\n\n"
+                  "© 2026 Keinoaza, Germán Aguirre (GerX), Session Loops y "
+                  "colaboradores de HachiTune. TuneX no está afiliado a Session "
+                  "Loops, HachiTune, OpenVPI, Steinberg, Celemony ni Apple. Se "
+                  "distribuye sin garantía."),
       juce::dontSendNotification);
+  updateAboutTextFont();
+}
+
+void SettingsComponent::updateAboutTextFont()
+{
+  const auto area = aboutTextLabel.getBounds();
+  if (area.getWidth() <= 0 || area.getHeight() <= 0)
+    return;
+  const auto &text = aboutTextLabel.getText();
+  // 0.6.12: the longer About copy lives at the fixed card size; pick the
+  // largest legible size that still fits whole in every language and size.
+  for (float size = 14.5f; size >= 11.5f; size -= 0.5f)
+  {
+    const auto font = AppFont::getFont(size);
+    if (measureWrappedTextHeight(text, font, area.getWidth()) <=
+        area.getHeight())
+    {
+      aboutTextLabel.setFont(font);
+      return;
+    }
+  }
+  aboutTextLabel.setFont(AppFont::getFont(11.5f));
 }
 
 void SettingsComponent::refreshLocalisedText()

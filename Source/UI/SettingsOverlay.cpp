@@ -96,9 +96,15 @@ void SettingsOverlay::resized() {
 
   // 0.6.8: close X sits in the title row, aligned to the right edge above
   // the last tab (Acerca de) instead of beside the tabs.
+  // 0.6.12: match that right edge exactly so the X and the last tab line up;
+  // in a host too small for the card keep the old viewport-relative margin.
   const int buttonSize = 22;
+  int closeRight = contentBounds.getRight() - 12;
+  if (settingsComponent->getWidth() <= viewportWidth)
+    closeRight = contentBounds.getX() +
+                 settingsComponent->getLastTabBounds().getRight();
   const auto buttonBounds = juce::Rectangle<int>(
-      contentBounds.getRight() - buttonSize - 12,
+      closeRight - buttonSize,
       contentBounds.getY() + 16 + (30 - buttonSize) / 2,
       buttonSize, buttonSize);
   if (closeButton.getBounds() != buttonBounds)

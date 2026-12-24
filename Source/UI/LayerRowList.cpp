@@ -335,9 +335,15 @@ void LayerRowList::paintRow(juce::Graphics& g, int index, juce::Rectangle<int> r
     auto eyeArea = row.removeFromRight(eyeAreaWidth);
     auto pinArea = row.removeFromRight(pinAreaWidth);
     auto swatchArea = row.removeFromLeft(swatchAreaWidth);
+    const bool greyTheme = currentThemeMode() == 2;
+    const auto rowBackground =
+        index == selected ? APP_COLOR_BUTTON_ACTIVE : APP_COLOR_DRAWER;
+    const auto guideInk =
+        greyTheme ? ensureReadableColour(entry.colour, rowBackground, 3.0f, true)
+                  : entry.colour;
     const auto swatch = juce::Rectangle<int>(
         swatchArea.getX() + 4, row.getY() + 8, 4, row.getHeight() - 16);
-    g.setColour(entry.colour.withAlpha(entry.visible ? 0.95f : 0.30f));
+    g.setColour(guideInk.withAlpha(entry.visible ? 0.95f : 0.30f));
     g.fillRoundedRectangle(swatch.toFloat(), 2.0f);
 
     // Selected rows keep the crisp primary text colour in both themes; the
@@ -382,11 +388,18 @@ void LayerRowList::paintRow(juce::Graphics& g, int index, juce::Rectangle<int> r
         const auto eye = eyeArea.reduced(2, 3).toFloat();
         const auto eyeShape = eye.reduced(2.0f, 5.0f);
         const bool light = currentThemeMode() == 1;
+        // 0.6.12: the grey theme lifts palette pastels to readable ink too,
+        // matching the MIDI ghost colours on the canvas.
         const auto ink = light
                              ? entry.colour.darker(0.52f)
-                             : (entry.colour.getPerceivedBrightness() > 0.58f
-                                    ? entry.colour.darker(0.25f)
-                                    : entry.colour);
+                             : (greyTheme ? ensureReadableColour(
+                                                entry.colour, rowBackground,
+                                                3.0f, true)
+                                          : (entry.colour
+                                                         .getPerceivedBrightness() >
+                                                     0.58f
+                                                 ? entry.colour.darker(0.25f)
+                                                 : entry.colour));
         const float alpha =
             entry.eyeEnabled ? (entry.visible ? 0.95f : 0.55f) : 0.38f;
         g.setColour(ink.withAlpha(alpha));
