@@ -15,9 +15,11 @@
 #
 # -ExpectedSha compares the SHA-256 of the installed TuneX.vst3 with the
 # binary that was tested before packaging (empty = do not compare).
+# -CheckManual checks the illustrated manual in new installers.
 param(
     [Parameter(Mandatory = $true)][string] $Setup,
-    [string] $ExpectedSha = ""
+    [string] $ExpectedSha = "",
+    [switch] $CheckManual
 )
 
 $ErrorActionPreference = "Stop"
@@ -39,7 +41,7 @@ Copy-Item $Setup (Join-Path $stage "setup.exe")
 Copy-Item "$work/host-build/Release/vst3_instantiate.exe" $stage
 
 @'
-param([string] $ExpectedSha = "")
+param([string] $ExpectedSha = "", [switch] $CheckManual)
 
 $ErrorActionPreference = "Stop"
 $failures = @()
@@ -74,6 +76,12 @@ foreach ($path in $dll, "$dllDir\onnxruntime.dll", "$models\fcpe.onnx", "$models
                   "$models\mel_filterbank.bin", "$models\pc_nsf_hifigan.onnx", "$models\GAME", $uninstaller,
                   "$appDir\LICENSE", "$appDir\THIRD_PARTY_NOTICES.txt", "$appDir\licenses", $uninstallKey) {
     if (-not (Test-Path $path)) { $failures += "missing after install: $path" }
+}
+if ($CheckManual) {
+    foreach ($relativePath in 'README.md', 'MANUAL.md', 'docs\manual\index.html', 'docs\manual\media\afinar.gif') {
+        $path = Join-Path $appDir $relativePath
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { $failures += "missing after install: $path" }
+    }
 }
 $msvcp = Join-Path $env:SystemRoot "System32\msvcp140.dll"
 if (Test-Path $msvcp) { Write-Host "After: System32\msvcp140.dll $((Get-Item $msvcp).VersionInfo.FileVersion)" }
@@ -142,6 +150,7 @@ Write-Host "::endgroup::"
 $dockerArgs = @('--rm', '--isolation=process', '-v', "${stage}:C:\tunex", $image,
                 'powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'C:\tunex\in-container.ps1')
 if ($ExpectedSha) { $dockerArgs += @('-ExpectedSha', $ExpectedSha) }
+if ($CheckManual) { $dockerArgs += '-CheckManual' }
 docker run @dockerArgs | Out-Host
 $code = $LASTEXITCODE
 Write-Host "Clean machine install -> exit code $code"

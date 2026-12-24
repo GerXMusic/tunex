@@ -77,6 +77,8 @@ jobs:
           ditto "$AU_PATH" "$rel/TuneX.component"
           ditto Resources/models "$rel/models"
           cp LICENSE THIRD_PARTY_NOTICES.txt MODIFICATIONS.md README.md MANUAL.md "$rel/"
+          mkdir -p "$rel/docs"
+          cp -R docs/manual "$rel/docs/"
           cp packaging/macos/UNINSTALL-macOS.command "$rel/"
           chmod +x "$rel/UNINSTALL-macOS.command"
           cp -R licenses "$rel/licenses"
@@ -128,9 +130,12 @@ jobs:
           echo "AU=$au" >> "$GITHUB_ENV"
           for p in "$vst3" "$au" "$models/fcpe.onnx" "$models/cent_table.bin" \
                    "$models/mel_filterbank.bin" "$models/pc_nsf_hifigan.onnx" "$models/GAME" \
-                   "$app/LICENSE" "$app/THIRD_PARTY_NOTICES.txt" "$app/licenses"; do
+                   "$app/LICENSE" "$app/THIRD_PARTY_NOTICES.txt" "$app/licenses" \
+                   "$app/README.md" "$app/MANUAL.md"; do
             [ -e "$p" ] || { echo "missing after install: $p" >&2; exit 1; }
           done
+          diff -qr "$RELEASE_DIR/docs/manual" "$app/docs/manual"
+          echo "Installed manual matches the staged HTML and media."
           # D-300: ni el bundle sembrado ni el backup pueden sobrevivir.
           for stale in "$vst3/Contents/MacOS/TuneX.old.vst3" \
                        "$vst3/Contents/Resources/STALE.txt" \

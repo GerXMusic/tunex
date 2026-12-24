@@ -176,7 +176,7 @@ jobs:
 
       - name: Check the installer on a clean Windows
         shell: pwsh
-        run: ./tools/windows/check-installer.ps1 -Setup "$env:SETUP" -ExpectedSha "$env:VST3_SHA"
+        run: ./tools/windows/check-installer.ps1 -Setup "$env:SETUP" -ExpectedSha "$env:VST3_SHA" -CheckManual
 
       - name: Zip the Windows installer with README, manual and uninstaller
         shell: pwsh

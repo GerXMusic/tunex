@@ -3,9 +3,7 @@
 # Part of TuneX, a modified version of PitchNet. Licensed under the GNU
 # Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 #
-# Builds the macOS installer from an unpacked macOS release folder (the one
-# that goes into TuneX-<version>-macOS-arm64.zip), so the installer holds
-# exactly the files of the zip:
+# Builds the macOS installer from a release staging folder:
 #
 #   packaging/macos/build-pkg.sh <release folder> <version> <output .pkg>
 #
@@ -16,8 +14,7 @@
 #   ~/Library/Audio/Plug-Ins/VST3/TuneX.vst3
 #   ~/Library/Audio/Plug-Ins/Components/TuneX.component (can be left out)
 #   ~/Library/Application Support/GerX/TuneX/models, with the licence
-#   texts of the zip next to it (LICENSE, THIRD_PARTY_NOTICES.txt,
-#   MODIFICATIONS.md, licenses/)
+#   texts and illustrated manual next to it.
 # Files installed by Installer are not quarantined, so the plug-ins need no
 # "Open Anyway" or xattr step; only the unsigned .pkg itself does.
 set -euo pipefail
@@ -32,6 +29,9 @@ out=$3
 here=$(cd "$(dirname "$0")" && pwd)
 
 docs=(LICENSE THIRD_PARTY_NOTICES.txt MODIFICATIONS.md README.md MANUAL.md UNINSTALL-macOS.command licenses)
+if [ -d "$src/docs/manual" ]; then
+    docs+=(docs/manual)
+fi
 for item in "TuneX.vst3" "TuneX.component" models "${docs[@]}"; do
     [ -e "$src/$item" ] || { echo "missing: $src/$item" >&2; exit 1; }
 done
@@ -47,6 +47,7 @@ component() {
     mkdir -p "$work/root-$name"
     local item
     for item in "$@"; do
+        mkdir -p "$(dirname "$work/root-$name/$item")"
         ditto --noextattr --noqtn --noacl "$src/$item" "$work/root-$name/$item"
     done
     # Installer "relocates" a bundle to wherever a bundle with the same

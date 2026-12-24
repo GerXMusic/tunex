@@ -2,9 +2,8 @@
 ; Part of TuneX, a modified version of PitchNet. Licensed under the GNU
 ; Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 ;
-; Windows installer. It is built from an unpacked Windows release folder (the
-; one that goes into TuneX-<version>-Windows-x64.zip), so it holds exactly
-; the files of the zip. .github/workflows/windows-installer.yml runs:
+; Windows installer. The staging folder contains the VST3 from the verified
+; plug-in zip together with the models and licence texts. windows-pkg.yml runs:
 ;
 ;   ISCC /DAppVersion=<version> /DStageDir=<release folder> /DRedist=<vc_redist.x64.exe> packaging\windows\TuneX.iss
 ;
@@ -82,6 +81,7 @@ Source: "{#StageDir}\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreve
 Source: "{#StageDir}\MODIFICATIONS.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\MANUAL.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\docs\manual\*"; DestDir: "{app}\docs\manual"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "{#StageDir}\UNINSTALL-Windows.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Redist}"; DestDir: "{tmp}"; DestName: "vc_redist.x64.exe"; Flags: deleteafterinstall

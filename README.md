@@ -14,6 +14,18 @@ formantes, separar sílabas, crear armonías y trabajar con guías MIDI.
 - **Descargas:** [github.com/GerXMusic/tunex/releases](https://github.com/GerXMusic/tunex/releases).
 - **Código:** [github.com/GerXMusic/tunex](https://github.com/GerXMusic/tunex).
 
+## Novedades 0.6.12
+
+- **Manual ilustrado:** guía inicial para REAPER, mapa del editor y ocho GIF de
+  edición. La versión HTML funciona sin conexión y viene con los instaladores.
+- **Capas reunidas:** Guías MIDI, Voces y Macros de armonía en un panel. La
+  importación MIDI distingue pistas y canales; puedes fijar filas y ponerles
+  alias.
+- **Ajustes por pestañas:** temas Oscuro, Gris y Claro, ocho acentos, contraste,
+  brillo, saturación y atajos editables. Textos revisados en seis idiomas.
+- **Referencias de edición:** La4 en Hz, grilla con tresillos y mejor lectura de
+  las curvas, guías y colores del motor. La versión se consulta en **Acerca de**.
+
 ## Novedades 0.6.3
 
 - **Ediciones ARA compartidas entre items.** Cuando un item con TuneX se corta

@@ -58,6 +58,12 @@ Cierra y vuelve a abrir el DAW al actualizar. Si TuneX no está en la lista de
 efectos, vuelve a escanear los plugins. Un proyecto abierto puede seguir usando
 el módulo anterior hasta reiniciar el DAW.
 
+Los instaladores incluyen la edición para navegador. También puedes abrirla
+después de instalar:
+
+- **Windows:** `C:\Program Files\GerX\TuneX\docs\manual\index.html`.
+- **macOS:** `~/Library/Application Support/GerX/TuneX/docs/manual/index.html`.
+
 ### Instalación manual
 
 Conserva `TuneX.vst3` como bundle completo, con su carpeta `Contents`.
