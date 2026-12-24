@@ -564,16 +564,10 @@ void PitchNetAudioProcessor::setMainComponent(IMainView *mc) {
       mc->showAnalysisProgress(0.0);
       restoredPersistentProject = true;
     } else if (activeRegionKey.isNotEmpty()) {
-      // 0.6.3: before attaching the new editor, adopt the shared archive if
-      // another processor instance published edits while this one was closed.
-      auto sharedModification = activeModification;
-      if (sharedModification == nullptr) {
-        const auto state = araRegions.find(activeRegionKey);
-        if (state != araRegions.end())
-          sharedModification = state->second.modification;
-      }
-      if (sharedModification != nullptr)
-        syncAraRegionWithSharedArchive(activeRegionKey, sharedModification);
+      // The shared archive is synchronized later by setActiveAraRegion() once
+      // setupARAMode() has bound this processor as the controller's editor
+      // processor. Restoring here would dispatch any hydration request to the
+      // previous editor/owner and leave this new editor on the progress overlay.
       auto activeIt = araRegions.find(activeRegionKey);
       if (activeIt != araRegions.end() && activeIt->second.project) {
         auto displaced =
