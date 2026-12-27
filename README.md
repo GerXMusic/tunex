@@ -14,6 +14,20 @@ formantes, separar sílabas, crear armonías y trabajar con guías MIDI.
 - **Descargas:** [github.com/GerXMusic/tunex/releases](https://github.com/GerXMusic/tunex/releases).
 - **Código:** [github.com/GerXMusic/tunex](https://github.com/GerXMusic/tunex).
 
+## Novedades 0.7.0
+
+- **Mantenimiento sin cambios de audio:** limpieza interna de código y archivos
+  sin uso, sin tocar el render, las leyes de compatibilidad ni el formato de
+  proyecto. La versión se consulta en **Ajustes → Acerca de**.
+- **Barra superior más limpia:** solo controles visibles y mensaje de estado no
+  modal para análisis, grabación y avisos; el aviso de análisis se limpia al
+  terminar.
+- **PSOLA y Pitchcore sin vocoder:** editar con el motor clásico o Pitchcore ya
+  no carga los pesos neuronales; el vocoder solo se usa cuando el plan tiene
+  bloques de Vocoder.
+- **Acerca de:** `TuneX v0.7.0` con el texto localizado; el diálogo de notas de
+  terceros conserva el tema activo y el aviso completo de licencias.
+
 ## Novedades 0.6.12
 
 - **Manual ilustrado:** guía inicial para REAPER, mapa del editor y ocho GIF de
@@ -159,7 +173,7 @@ y `~/Library/Application Support/GerX/TuneX` (ver el manual).
 - **El conteo y las fronteras de notas pueden variar** entre análisis por el
   modelo GAME (no determinista). El audio de una misma sesión no cambia por
   eso.
-- **La edición de tiempo funciona con los tres motores** en 0.6.12; consulta
+- **La edición de tiempo funciona con los tres motores** en 0.7.0; consulta
   [Tiempo y separación](MANUAL.md#tiempo-y-separación).
 - **El vocoder usa pesos CC BY-NC-SA 4.0**: el proyecto se puede publicar
   gratis, pero no vender ni usar como parte de un producto o servicio de pago.
