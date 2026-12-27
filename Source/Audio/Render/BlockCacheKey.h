@@ -23,10 +23,6 @@
 
 namespace blockCache {
 
-/// Hash de la onda de fuente en planar (cada canal por separado).
-std::uint64_t hashSourceWaveform(const juce::AudioBuffer<float> &buffer,
-                                 int sampleRate);
-
 /// Mueve el audio al valor cacheado y devuelve una copia bit-identica.
 std::vector<float> storeAudio(BlockRenderCache &cache, const Key &key,
                               std::vector<float> audio);

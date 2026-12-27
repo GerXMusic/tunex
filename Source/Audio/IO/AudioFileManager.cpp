@@ -241,45 +241,6 @@ void AudioFileManager::loadAudioFileAsync(const juce::File &file,
   queueCv.notify_one();
 }
 
-void AudioFileManager::exportAudioFileAsync(
-    const juce::File &file, const juce::AudioBuffer<float> &buffer,
-    int sampleRate, ProgressCallback onProgress,
-    ExportCompleteCallback onComplete) {
-  if (onProgress)
-    onProgress(0.0, TR("progress.exporting"));
-
-  // Export synchronously for now (could be made async if needed)
-  juce::WavAudioFormat wavFormat;
-  auto writerOptions = juce::AudioFormatWriterOptions{}
-                           .withSampleRate(sampleRate)
-                           .withNumChannels(buffer.getNumChannels())
-                           .withBitsPerSample(16);
-  auto fileStream = std::make_unique<juce::FileOutputStream>(file);
-  if (!fileStream->openedOk()) {
-    if (onProgress)
-      onProgress(1.0, TR("progress.export_failed"));
-    if (onComplete)
-      onComplete(false);
-    return;
-  }
-  std::unique_ptr<juce::OutputStream> outputStream = std::move(fileStream);
-  std::unique_ptr<juce::AudioFormatWriter> writer(
-      wavFormat.createWriterFor(outputStream, writerOptions));
-
-  bool success = false;
-  if (writer) {
-    success =
-        writer->writeFromAudioSampleBuffer(buffer, 0, buffer.getNumSamples());
-  }
-
-  if (onProgress)
-    onProgress(1.0, success ? TR("progress.export_complete")
-                            : TR("progress.export_failed"));
-
-  if (onComplete)
-    onComplete(success);
-}
-
 bool AudioFileManager::isInterestedInFileDrag(const juce::StringArray &files) {
   for (const auto &f : files) {
     juce::File file(f);
@@ -291,16 +252,6 @@ bool AudioFileManager::isInterestedInFileDrag(const juce::StringArray &files) {
   return false;
 }
 
-juce::File AudioFileManager::getFirstAudioFile(const juce::StringArray &files) {
-  for (const auto &f : files) {
-    juce::File file(f);
-    auto ext = file.getFileExtension().toLowerCase();
-    if (ext == ".wav" || ext == ".mp3" || ext == ".flac" || ext == ".aiff" ||
-        ext == ".pitchnet")
-      return file;
-  }
-  return {};
-}
 
 juce::AudioBuffer<float>
 AudioFileManager::resampleIfNeeded(const juce::AudioBuffer<float> &buffer,

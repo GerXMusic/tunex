@@ -1,5 +1,4 @@
 #include "../Source/UI/PianoRoll/VisualWaveformEnvelope.h"
-#include "../Source/UI/PianoRoll/VisualWaveformPeaks.h"
 #include "TestAssert.h"
 
 #include <algorithm>
@@ -69,50 +68,6 @@ int main()
     CHECK(peakUnity < 1.0f);
     CHECK(std::abs(peakFour - 4.0f * peakUnity) < 1e-4f);
     CHECK(peakFour > 1.0f);
-  }
-
-  // --- D-452: faithful sample peaks, one gain, no normalisation ------------
-  {
-    const int total = 48000;
-    const auto waveform = tone(total, 10.0, 0.5f);
-    const auto peaks = VisualWaveformPeaks::build(waveform.data(), total, 0,
-                                                  total, 1000, 1.0f);
-    CHECK(peaks.maxima.size() == 1000);
-    const float top = *std::max_element(peaks.maxima.begin(), peaks.maxima.end());
-    const float bottom =
-        *std::min_element(peaks.minima.begin(), peaks.minima.end());
-    CHECK(std::abs(top - 0.5f) < 0.02f);
-    CHECK(std::abs(bottom + 0.5f) < 0.02f);
-
-    // The visual gain scales the real samples; it never renormalises a note.
-    const auto half = VisualWaveformPeaks::build(waveform.data(), total, 0,
-                                                 total, 1000, 0.5f);
-    CHECK(std::abs(*std::max_element(half.maxima.begin(), half.maxima.end()) -
-                   0.25f) < 0.01f);
-
-    // A quiet tail stays quiet: 0.02 against a 0.4 body is 5 % of the height.
-    auto tail = tone(total / 2, 10.0, 0.4f);
-    const auto quiet = tone(total / 2, 10.0, 0.02f);
-    tail.insert(tail.end(), quiet.begin(), quiet.end());
-    const auto withTail = VisualWaveformPeaks::build(tail.data(), total, 0,
-                                                     total, 1000, 1.0f);
-    const float body = *std::max_element(withTail.maxima.begin(),
-                                         withTail.maxima.begin() + 400);
-    const float end = *std::max_element(withTail.maxima.begin() + 600,
-                                        withTail.maxima.end());
-    CHECK(std::abs(body - 0.4f) < 0.02f);
-    CHECK(end < 0.03f);
-    CHECK(end < body * 0.1f);
-
-    // Digital silence is a flat line.
-    const std::vector<float> silent(static_cast<size_t>(total), 0.0f);
-    const auto flat = VisualWaveformPeaks::build(silent.data(), total, 0,
-                                                 total, 500, 1.0f);
-    for (size_t i = 0; i < flat.maxima.size(); ++i)
-    {
-      CHECK(flat.maxima[i] == 0.0f);
-      CHECK(flat.minima[i] == 0.0f);
-    }
   }
 
   std::cout << "Visual waveform tests passed\n";

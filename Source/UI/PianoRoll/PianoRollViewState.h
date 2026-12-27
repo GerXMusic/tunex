@@ -76,8 +76,6 @@ struct PianoRollViewState
 
   ScaleMode selectedScaleMode = ScaleMode::Chromatic;
   int selectedScaleRootNote = 0;
-  std::optional<int> previewScaleRootNote;
-  std::optional<ScaleMode> previewScaleMode;
 
   bool cacheInvalidated = true;
 };

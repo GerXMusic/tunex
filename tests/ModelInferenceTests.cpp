@@ -12,7 +12,7 @@
 //   2. GAME          note segmentation must find a note at MIDI 57
 //   3. the vocoder   AI resynthesis of the tone's mel spectrogram with an F0
 //                    a minor third higher must sound at 261.6 Hz (measured
-//                    with FCPE), both through infer() and inferWithPitchShift()
+//                    with FCPE), through infer()
 //   4. PSOLA         the Classic engine shifting the tone by the same interval
 //                    must also sound at 261.6 Hz
 //
@@ -178,13 +178,6 @@ int main(int argc, char **argv)
     CHECK(peak(resynth) > 0.01f);
     CHECK(withinPercent(resynthHz, targetHz, kTolerancePercent));
 
-    const std::vector<float> f0Source(mel.size(), static_cast<float>(kSourceHz));
-    const auto pitchShifted = vocoder.inferWithPitchShift(mel, f0Source, static_cast<float>(kShiftSemitones));
-    const float pitchShiftedHz = measureHz(fcpe, pitchShifted, vocoder.getSampleRate());
-    std::printf("Vocoder inferWithPitchShift(+%.0f): %zu samples, %.1f Hz (expected %.1f)\n",
-                kShiftSemitones, pitchShifted.size(), pitchShiftedHz, targetHz);
-    CHECK(!pitchShifted.empty());
-    CHECK(withinPercent(pitchShiftedHz, targetHz, kTolerancePercent));
 
     // 4. PSOLA (the Classic engine) shifts the tone by the same interval.
     DspSynthesisRequest request;

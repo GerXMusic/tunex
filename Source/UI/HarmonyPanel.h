@@ -12,8 +12,6 @@
 #include <array>
 #include <functional>
 
-class MidiGuidePanel;
-
 // Inspector card with one-click harmony buttons. Each button moves the
 // selected notes (or every note when nothing is selected) by a scale-degree
 // interval in the editor scale, which is chosen in the card above it. The
@@ -36,16 +34,7 @@ public:
     int getPreferredHeight() const override;
     void refreshTheme();
 
-    /** The guides section is owned by MainComponent and only laid out here. */
-    void setGuidesSection(MidiGuidePanel* section);
-    MidiGuidePanel* getGuidesSection() const { return guides; }
-    juce::Rectangle<int> getGuidesBounds() const { return guidesBounds; }
     juce::Rectangle<int> getIntervalsCardBounds() const { return cardBounds; }
-
-    /** True when hosted inside the unified Layers drawer: no own title and no
-        nested guides block; the five interval rows keep their fixed height. */
-    void setEmbedded(bool embedded);
-    bool isEmbedded() const { return embedded; }
 
     /** Re-reads the key after the host or a file load rebinds the project. */
     void refreshProject();
@@ -80,19 +69,14 @@ private:
         return getCurrentProject ? getCurrentProject() : nullptr;
     }
 
-    bool embedded = false;
     bool hadProject = false;
     int shownRoot = -2;
     ScaleMode shownMode = ScaleMode::None;
 
-    juce::Label sectionLabel;
     juce::Label hintLabel;
     juce::Label statusLabel;
     std::array<IntervalRow, 5> rows;
     juce::Rectangle<int> cardBounds;
-    MidiGuidePanel* guides = nullptr;
-    juce::Rectangle<int> guidesCaptionBounds;
-    juce::Rectangle<int> guidesBounds;
 
     LocalisationWatcher languageWatcher{[this] { refreshLocalisedText(); }};
 

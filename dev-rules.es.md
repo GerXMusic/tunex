@@ -60,7 +60,8 @@ obligatoria y con qué test se detecta si se rompe.
 - Hay más de una decena de caminos por los que cambia el proyecto (abrir archivo,
   restaurar una instantánea, ARA…). Ningún componente de la pantalla guarda un
   puntero al proyecto: se pregunta cada vez con `getCurrentProject` o se engancha
-  a `parameterPanel.onProjectBound`.
+  a `MainComponent::bindProject(...)` (la señal explícita que llama
+  cada camino que reenlaza el proyecto).
 - Si se rompe: no hay test automático. Se nota porque la tonalidad sale «-» o
   aparece el valor de otro evento.
 
@@ -78,8 +79,8 @@ obligatoria y con qué test se detecta si se rompe.
   `Project::getPreferredScaleMode()` / `getScaleRootNote()`. `getScaleMode()` es
   el ajuste del imán al arrastrar y puede devolver cromático.
 - La única entrada del usuario para cambiar la tonalidad es la escala del editor
-  en el inspector izquierdo (`ParameterPanel` solo escribe al ajustar una raíz sin
-  configurar).
+  en el inspector izquierdo (el antiguo panel clásico `ParameterPanel` se retiró
+  en 0.7.0).
 
 ## 6. Releer la pantalla del inspector
 

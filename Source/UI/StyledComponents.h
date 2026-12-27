@@ -8,5 +8,4 @@
 #include "Components/AppFont.h"
 #include "Components/DarkLookAndFeel.h"
 #include "Components/StyledWidgets.h"
-#include "Components/KnobLookAndFeel.h"
 #include "Components/StyledMessageBox.h"

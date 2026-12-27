@@ -32,7 +32,6 @@ public:
     void setEngineEffective(SynthesisEngineType engine,
                             std::optional<NoteEngine> refused);
     void setAiResynthesisAvailable(bool available);
-    void setDeviceOptions(const juce::StringArray& names, int selectedIndex);
     void setRenderStatusText(const juce::String& text);
 
     // D-267 (aviso de motor, sin dialogo modal): panel de texto del rail con
@@ -74,7 +73,6 @@ public:
 
     std::function<void(SynthesisEngineType)> onSynthesisEngineChanged;
     std::function<void(NoteEngine)> onNoteEngineChanged;
-    std::function<void(int)> onDeviceChanged;
     std::function<std::optional<NoteEngine>()> getNoteEngine;
 
 private:
@@ -140,19 +138,12 @@ private:
     ChoiceList blockChoices;
     juce::Label blockStatus;
 
-    juce::Label deviceTitle;
-    juce::TextButton deviceButton;
-
     juce::Label blockNotice;
 
     juce::Rectangle<int> engineCard;
     juce::Rectangle<int> blockCard;
-    juce::Rectangle<int> deviceRow;
     juce::Rectangle<int> noticeCard;
-    juce::StringArray deviceNames;
-    int deviceIndex = 0;
     juce::String renderStatus;
-    bool hasDeviceRow = false;
     // D-288
     bool engineEditingEnabled = true;
     juce::String pendingBlockNotice;

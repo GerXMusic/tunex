@@ -75,17 +75,6 @@ public:
                            const std::atomic<bool> *cancelFlag = nullptr);
 
   /**
-   * Synthesize with pitch shift.
-   * @param mel Mel spectrogram
-   * @param f0 F0 values
-   * @param pitchShiftSemitones Pitch shift in semitones (+12 = one octave up)
-   * @return Synthesized waveform
-   */
-  std::vector<float>
-  inferWithPitchShift(const std::vector<std::vector<float>> &mel,
-                      const std::vector<float> &f0, float pitchShiftSemitones);
-
-  /**
    * Asynchronous inference with callback.
    * @param mel Mel spectrogram
    * @param f0 F0 values
@@ -115,11 +104,7 @@ public:
 
   // Device settings
   void setExecutionDevice(const juce::String &device);
-  /// Device the next session will use: the shared preference if one has been
-  /// set, otherwise this instance's default.
-  juce::String getExecutionDevice() const;
   void setExecutionDeviceId(int deviceId);
-  int getExecutionDeviceId() const;
 
   /// Rebuild the session when the shared device preference changed since this
   /// session was created. No-op when nothing changed. Safe before every render.

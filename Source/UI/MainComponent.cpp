@@ -91,7 +91,6 @@ MainComponent::MainComponent(bool enableAudioDevice)
       if (safeThis == nullptr)
         return;
       safeThis->isPlaying = false;
-      safeThis->toolbar.setPlaying(false);
       safeThis->pianoRoll.setPlaybackActive(false);
       // With Auto Scroll off, don't jump the view back to the start.
       safeThis->seek(0.0, safeThis->toolbar.isFollowPlayback()); });
@@ -143,6 +142,17 @@ void MainComponent::showAboutPopup()
   showAboutDialog(this);
 }
 
+void MainComponent::bindProject(Project *)
+{
+  // Every path that rebinds the project calls this explicitly, so the
+  // inspector and the harmony drawer follow it from here.
+  railHarmonyPanel.refreshProject();
+  variAudioInspector.refresh();
+  if (hasCachedHostTimelineState)
+    updateHostTimelineState(cachedHostTempoBpm, cachedHostBeatNumerator,
+                            cachedHostBeatDenominator);
+}
+
 void MainComponent::bindBackendController(EditorController *controller)
 {
   if (!isPluginMode())
@@ -169,7 +179,6 @@ void MainComponent::bindBackendController(EditorController *controller)
       // hilo (setHostAudioAsync), y un render con vocoder lo carga solo
       // (D-197). Cargarlos aqui solo retrasaba la ventana del editor.
       settingsManager->applySettings();
-      refreshRenderDeviceOptions();
     }
   }
 
@@ -177,11 +186,9 @@ void MainComponent::bindBackendController(EditorController *controller)
   applyProjectSynthesisEngine();
   pianoRoll.setProject(project);
   pianoRollView.setProject(project);
-  parameterPanel.setProject(project);
+  bindProject(project);
   if (project)
   {
-    toolbar.setTotalTime(project->getAudioData().getDuration());
-    toolbar.setLoopEnabled(project->getLoopRange().enabled);
   }
   refreshEditorChrome();
 }
@@ -196,7 +203,6 @@ void MainComponent::bindUndoManager(PitchUndoManager *manager)
 
   undoManager = manager;
   pianoRoll.setUndoManager(undoManager);
-  parameterPanel.setUndoManager(undoManager);
 
   if (undoManager)
   {
@@ -242,12 +248,9 @@ MainComponent::exchangeProject(std::unique_ptr<Project> newProject)
   importLegacyMidiGuides();
   refreshMidiGuideUi();
   pianoRollView.setProject(project);
-  parameterPanel.setProject(project);
+  bindProject(project);
   if (project)
   {
-    toolbar.setTotalTime(project->getAudioData().getDuration());
-    toolbar.setTransportEnabled(true);
-    toolbar.setLoopEnabled(project->getLoopRange().enabled);
     applyCachedHostLoopRange();
     if (pitchnet::shouldFitPitchRange(!project->getNotes().empty(),
                                      hasAnalyzedProject()) &&
@@ -322,18 +325,12 @@ void MainComponent::restoreViewportState(
   pitchViewInitialized = true;
   firstVerticalFitDone = true;
   firstHorizontalFocusDone = true;
-  toolbar.setZoom(pianoRoll.getPixelsPerSecond());
   pianoRollView.refreshOverview();
 }
 
 void MainComponent::reloadInferenceModels(bool async)
 {
   SettingsOverlayController(*this).reloadInferenceModels(async);
-}
-
-void MainComponent::refreshRenderDeviceOptions()
-{
-  SettingsOverlayController(*this).refreshRenderDeviceOptions();
 }
 
 bool MainComponent::isInferenceBusy() const
@@ -1604,14 +1601,13 @@ void MainComponent::resetSelection(PianoRollComponent::NoteRestoreMode mode)
   pianoRoll.resetSelection(mode);
 }
 
-void MainComponent::showRenderStatus(ParameterPanel::RenderStatus status)
+void MainComponent::showRenderStatus(RenderStatus status)
 {
   RenderUiController(*this).showRenderStatus(status);
 }
 
 void MainComponent::onNoteSelected(Note *note)
 {
-  parameterPanel.setSelectedNote(note);
   // D-309: the engine drawer reflects the selection immediately, not on its
   // 4 Hz timer. Without an explicit selection the block picker is disabled.
   enginePanel.setNoteEngine(note != nullptr && !note->isRest()
@@ -1624,7 +1620,6 @@ void MainComponent::onPitchEdited()
 {
   pianoRoll.repaint();
   pianoRollView.refreshOverview();
-  parameterPanel.updateFromNote();
 }
 
 std::optional<NoteEngine> MainComponent::getSelectionNoteEngine() const
@@ -1865,7 +1860,6 @@ void MainComponent::onZoomChanged(float pixelsPerSecond)
 
   // Update all components with zoom centered on cursor
   pianoRoll.setPixelsPerSecond(pixelsPerSecond, true);
-  toolbar.setZoom(pixelsPerSecond);
   pianoRollView.repaintOverviewViewport();
 
   isSyncingZoom = false;
@@ -1902,11 +1896,7 @@ void MainComponent::refreshEditorChrome()
 
 void MainComponent::applySynthesisEngineToUi(SynthesisEngineType engine)
 {
-  parameterPanel.setSynthesisEngine(engine);
   enginePanel.setSynthesisEngine(engine);
-  toolbar.setEngineSummary(engine == SynthesisEngineType::Vocoder ? "Neural"
-                           : engine == SynthesisEngineType::Pitchcore ? "Pitchcore"
-                                                                      : "Classic");
   pianoRoll.repaint();
 }
 
@@ -1990,7 +1980,6 @@ void MainComponent::afterHistoryChange(bool requiresResynthesis)
   // Undo/redo can rebuild the note list (split, merge), so hover and smart
   // control pointers into it must not survive.
   pianoRoll.dropTransientNotePointers();
-  parameterPanel.updateFromNote();
   pianoRoll.invalidateBasePitchCache(); // Refresh cache after note split etc.
   pianoRoll.repaint();
   pianoRollView.refreshOverview();
@@ -2048,7 +2037,6 @@ void MainComponent::setToolGroupEnabled(bool enabled)
 
 void MainComponent::showAnalysisProgress(double progress)
 {
-  pianoRollView.dismissPitchCenterPopup();
   analysisProgressPopup.setProgress(progress);
   if (!analysisBackdrop.isVisible())
     analysisBackdrop.setVisible(true);
@@ -2061,10 +2049,18 @@ void MainComponent::showAnalysisProgress(double progress)
 
 void MainComponent::hideAnalysisProgress()
 {
+  const bool wasShowing =
+      analysisProgressPopup.isVisible() || analysisBackdrop.isVisible();
   if (analysisProgressPopup.isVisible())
     analysisProgressPopup.setVisible(false);
   if (analysisBackdrop.isVisible())
     analysisBackdrop.setVisible(false);
+  // Progress messages ("Detectando notas...", "Analizando...") belong to this
+  // popup. With the status line now visible, clear them when the popup closes
+  // so the bar does not keep showing a finished phase forever. Errors and
+  // hold notices published after this call stay on screen.
+  if (wasShowing)
+    setStatusMessage({});
 }
 
 void MainComponent::finishBackendRender(bool success)
@@ -2388,7 +2384,6 @@ void MainComponent::noteAraEditorOpened(double hostCursorSeconds)
     updatePlaybackPosition(hostCursorSeconds);
     const double displayTime = pendingCursorTime.load();
     pianoRoll.setCursorTime(displayTime);
-    toolbar.setCurrentTime(displayTime);
     hasPendingCursorUpdate.store(false);
   }
 #endif
@@ -2437,7 +2432,6 @@ void MainComponent::triggerResynthesis()
   // Triggered by DAW parameter automation (pitch offset, formant shift).
   // These parameters affect the complete render and do not dirty a particular
   // note, so explicitly request a full-range incremental pass.
-  parameterPanel.updateGlobalSliders();
   if (auto *project = getProject())
   {
     const int totalFrames = static_cast<int>(
@@ -2454,14 +2448,11 @@ void MainComponent::triggerResynthesis()
 }
 
 void MainComponent::setTrackViewModeAvailable(bool available) {
-  toolbar.setTrackViewAvailable(available);
   // V6/D-407: the layers drawer exists in every mode; its toolbar toggle is ARA-only.
-  toolbar.setLeftPanelAvailable(available);
   pianoRollView.setTrackViewModeAvailable(available);
   const bool track = available && settingsManager != nullptr &&
                      settingsManager->getTrackViewMode();
   pianoRollView.setTrackViewMode(track);
-  toolbar.setTrackViewMode(track);
 }
 
 void MainComponent::updateRegionPreviews(MainViewRegionPreviewList previews) {
@@ -2540,41 +2531,15 @@ void MainComponent::setHostTransportControlAvailable(bool available)
   // Play / stop / cycle only make sense when the host transport is reachable
   // (ARA). In non-ARA plugin mode the plugin cannot move the host playhead, so
   // those controls - and cycle-range editing on the timeline - stay inert.
-  toolbar.setHostTransportAvailable(available);
   pianoRoll.setCycleEditEnabled(available);
 
   if (!available)
   {
     isPlaying = false;
-    toolbar.setPlaying(false);
   }
 
   if (commandManager)
     commandManager->commandStatusChanged();
-}
-
-bool MainComponent::isARAModeActive() const
-{
-  // Check if we're in plugin mode and have project data from ARA
-  // ARA mode is indicated by having project data but no manual capture
-  // In ARA mode, audio comes from ARA document controller, not from
-  // processBlock
-  if (!isPluginMode())
-    return false;
-
-  // If we have project data and it wasn't captured manually, it's likely from
-  // ARA This is a heuristic - in a real implementation, we'd track this
-  // explicitly
-  if (auto *project = getProject();
-      project && project->getAudioData().waveform.getNumSamples() > 0)
-  {
-    // Check if we're not currently capturing (which would indicate non-ARA
-    // mode) Note: This requires access to PluginProcessor, which we don't have
-    // here A better approach would be to set a flag when ARA audio is received
-    return true; // Assume ARA if we have project data in plugin mode
-  }
-
-  return false;
 }
 
 // ApplicationCommandTarget interface implementations

@@ -28,9 +28,6 @@ public:
     device = d;
     hasStoredDeviceSetting = true;
   }
-  bool hasStoredDevice() const { return hasStoredDeviceSetting; }
-  int getThreads() const { return threads; }
-  void setThreads(int t) { threads = t; }
   PitchDetectorType getPitchDetectorType() const { return pitchDetectorType; }
   void setPitchDetectorType(PitchDetectorType t) { pitchDetectorType = t; }
   SynthesisEngineType getSynthesisEngineType() const { return synthesisEngineType; }
@@ -43,7 +40,6 @@ public:
     gpuDeviceId = id;
     hasStoredGpuDeviceIdSetting = true;
   }
-  bool hasStoredGpuDeviceId() const { return hasStoredGpuDeviceIdSetting; }
   juce::String getLanguage() const { return language; }
   void setLanguage(const juce::String &lang) { language = lang; }
 
@@ -51,7 +47,6 @@ public:
   void loadConfig();
   void saveConfig();
   void setLastFilePath(const juce::File &file) { lastFilePath = file; }
-  juce::File getLastFilePath() const { return lastFilePath; }
   void setRecentFiles(const juce::StringArray &files) { recentFiles = files; }
   const juce::StringArray &getRecentFiles() const { return recentFiles; }
   void setWindowSize(int w, int h)

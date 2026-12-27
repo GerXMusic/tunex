@@ -200,16 +200,6 @@ void testHashHelpers()
     melB[1][0] += 0.5f;
     CHECK(blockCache::hashMel(melA) != blockCache::hashMel(melB));
 
-    std::vector<float> source(128, 0.25f);
-    const auto sourceHash =
-        blockCache::hashSource(source.data(), source.size(), 1, 44100);
-    CHECK(sourceHash ==
-          blockCache::hashSource(source.data(), source.size(), 1, 44100));
-    source[7] = 0.5f;
-    CHECK(sourceHash !=
-          blockCache::hashSource(source.data(), source.size(), 1, 44100));
-    CHECK(sourceHash !=
-          blockCache::hashSource(source.data(), source.size(), 2, 44100));
 }
 
 // ---------------------------------------------------------------------------

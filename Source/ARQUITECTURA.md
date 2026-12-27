@@ -6,9 +6,8 @@ Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md. -->
 
 Mapa para quien llega nuevo: qué caja hace qué, por dónde viaja el audio y dónde
 buscar cuando algo falla. Las rutas son relativas a `Source/` salvo que se diga
-otra cosa. Estado: rama `refactor/modularidad`, commit `eba02bf` (R2, 2026-11-28).
-Cuando R3/R4 muevan código, este mapa se actualiza en el mismo commit: si un
-archivo citado aquí ya no existe, el mapa está viejo.
+otra cosa. Estado: TuneX 0.7.0 (rama `main`, 2026-12-27). El panel clasico `ParameterPanel`,
+los dialogos muertos y los widgets retirados ya no forman parte del arbol; este mapa se actualiza cuando cambia una caja o un flujo.
 
 ## Las ocho cajas
 
@@ -40,9 +39,9 @@ ciclo que se rompió es `Utils ↔ Models`.
 
 **Edición (gesto → render):**
 `UI` (piano roll / inspector) → `Undo` (`Undo/*Action.h`) → `Project` →
-`MainComponent::markRenderDirty()` (`UI/MainComponent.cpp:1464`) →
+`MainComponent::markRenderDirty()` (`UI/MainComponent.cpp`) →
 `DeferredRenderQueue` → `serviceEditRender()` / cadena de flush
-(`MainComponent.cpp:1473` y `1515`) → `IncrementalSynthesizer` → publish.
+(`MainComponent.cpp`) → `IncrementalSynthesizer` → publish.
 
 ## Dónde buscar si falla…
 
@@ -50,14 +49,14 @@ ciclo que se rompió es `Utils ↔ Models`.
 |---|---|
 | El diálogo «Acerca de» | `UI/Dialogs/AboutDialog.{h,cpp}` (`AboutContent`, los avisos de terceros salen de `BinaryData::THIRD_PARTY_NOTICES_txt`; `showAboutDialog()`); `MainComponent::showAboutPopup()` solo delega; se abre desde el menú en `UI/MainComponent.cpp` |
 | El undo de una nota | `Undo/NoteActions.h`, `Undo/PitchUndoManager.h`; tras un cambio de historial se llama `MainComponent::afterHistoryChange` y `PianoRollComponent::dropTransientNotePointers()` |
-| El audio de una nota muda | se decide en `Models/Note.h:193` (`isMuted()`), `Models/Project.cpp:173-208` (`shouldResetNeutralNoteToOriginal`, `noteHasAudioRelevantEdit`) y se escribe por `Models/DocumentNoteBatch.cpp:287` (`setMuted`) |
+| El audio de una nota muda | se decide en `Models/Note.h` (`isMuted()`), `Models/Project.cpp` (`shouldResetNeutralNoteToOriginal`, `noteHasAudioRelevantEdit`) y se escribe por `Models/DocumentNoteBatch.cpp` (`setMuted`) |
 | El corte / la unión | geometría en `UI/PianoRoll/NoteSplitter.cpp` (`splitNote`, `mergeNotes`); gesto en `UI/PianoRoll/States/SplitHandler.cpp` y `PianoRollComponent.cpp`; undo en `Undo/InspectorEditAction.h` / `NoteActions.h` |
-| La inclinación (tilt) | datos en `Models/Note.h` (`tilt`, `tiltFineLeft`, `tiltFineRight`); matemática en `Utils/Core/PitchToolOperations.cpp:10` (`tiltDeltaPitch`) y `Domain/PitchCurveProcessor.cpp:82` (`collectNoteSegments`); UI en `UI/VariAudioInspector.cpp:329-335` y `UI/PianoRoll/PitchToolHandles.h` |
+| La inclinación (tilt) | datos en `Models/Note.h` (`tilt`, `tiltFineLeft`, `tiltFineRight`); matemática en `Utils/Core/PitchToolOperations.cpp` (`tiltDeltaPitch`) y `Domain/PitchCurveProcessor.cpp` (`collectNoteSegments`); UI en `UI/VariAudioInspector.cpp` y `UI/PianoRoll/PitchToolHandles.h` |
 | El tempo del host | `Models/HostTempoMap.h`, `Audio/Engine/HostTempoMap.cpp` y `Audio/Engine/HostSyncService.cpp`; en ARA lo lee `Plugin/ARATempoMapReader.{h,cpp}` |
 | La guía MIDI | `Models/MidiGuide.h`, `DocumentMidiGuides.h`, `MidiGuidePersistence.cpp`, `MidiGuideTrackApply.cpp`; panel en `UI/MidiGuidePanel.cpp`; importación en `Models/MidiGuideImporter.cpp` |
-| El estado al guardar/reabrir | `Models/ProjectSerializer.cpp` (`toBinaryArchive`/`fromBinaryArchive`, `FORMAT_VERSION`); estado del plugin en `Plugin/PluginProcessor.cpp:2288` (`getStateInformation`) y `:2341` (`setStateInformation`) |
-| El análisis ARA | `Audio/EditorController.cpp:777` (`analyzeAudio`) y `:1142` (`analyzeAudioAsync`); ciclo ARA en `Plugin/ARADocumentController.cpp` |
-| La captura no-ARA | `Plugin/NonAraCaptureController.{h,cpp}` (`processBlock`, `:43`) |
+| El estado al guardar/reabrir | `Models/ProjectSerializer.cpp` (`toBinaryArchive`/`fromBinaryArchive`, `FORMAT_VERSION`); estado del plugin en `Plugin/PluginProcessor.cpp` (`getStateInformation` y `setStateInformation`) |
+| El análisis ARA | `Audio/EditorController.cpp` (`analyzeAudio`) y `:1142` (`analyzeAudioAsync`); ciclo ARA en `Plugin/ARADocumentController.cpp` |
+| La captura no-ARA | `Plugin/NonAraCaptureController.{h,cpp}` (`processBlock`) |
 
 ## Las cinco preguntas del lector nuevo
 
@@ -65,20 +64,20 @@ ciclo que se rompió es `Utils ↔ Models`.
    en `showAboutDialog()` (`UI/Dialogs/AboutDialog.h`); el contenido está en
    `AboutContent` (`UI/Dialogs/AboutDialog.cpp`) y los avisos de terceros son
    `BinaryData::THIRD_PARTY_NOTICES_txt`.
-2. **Nota muteada**: `Note::isMuted()` (`Models/Note.h:193`); el render lo trata
+2. **Nota muteada**: `Note::isMuted()` (`Models/Note.h`); el render lo trata
    como edición audible en `Project::noteHasAudioRelevantEdit`
    (`Models/Project.cpp:196`).
 3. **Scheduler que no drena**: el estado está en `UI/Main/RenderState.h` y la cola
    en `UI/Main/DeferredRenderQueue.h`; el audio se degrada en el callback ARA
-   (`Plugin/ARADocumentController.cpp:962-988`): se oye el último audio publicado y,
-   si nunca hubo, silencio (`:975-983`).
+   (`Plugin/ARADocumentController.cpp`): se oye el último audio publicado y,
+   si nunca hubo, silencio.
 4. **Estado ARA de una región**: `PitchNetAudioProcessor::araRegions`
-   (`Plugin/PluginProcessor.h:476-491`), serializado por
-   `serializeAraRegionProject` (`Plugin/PluginProcessor.cpp:3179`), que llama
+   (`Plugin/PluginProcessor.h`), serializado por
+   `serializeAraRegionProject` (`Plugin/PluginProcessor.cpp`), que llama
    `ProjectSerializer::toBinaryArchive` en modo `hostBackedARA`.
 5. **Curva de ratio de pitch**: `IncrementalSynthesizer::buildPitchRatioCurve`
-   (`Audio/Synthesis/IncrementalSynthesizer.cpp:1142`), con `interpolateF0`
-   (`:684`) e `interpolateMelFrame` (`:515`).
+   (`Audio/Synthesis/IncrementalSynthesizer.cpp`), con `interpolateF0`
+   e `interpolateMelFrame`.
 
 ## Reglas de dependencia
 

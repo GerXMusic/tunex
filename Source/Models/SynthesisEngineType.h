@@ -11,7 +11,7 @@ enum class SynthesisEngineType
 {
     Vocoder = 0,   // PC-NSF-HiFiGAN neural vocoder (mel + F0 -> waveform)
     Psola,         // Classic - time-domain PSOLA (pitch-synchronous overlap-add)
-    Pitchcore      // Our own classic engine, M2 step 1 (D-089, D-096)
+    Pitchcore      // Third selectable engine (PSOLA-based, D-089/D-096)
 };
 
 /**

@@ -132,7 +132,6 @@ void PianoRollComponent::mouseDrag(const juce::MouseEvent &e)
         e.y - headerHeight + static_cast<float>(scrollY);
     if (timingHandler_->mouseDrag(e, adjustedX, adjustedY))
     {
-      updatePreviewButtonBounds();
       repaint();
       return;
     }
@@ -189,7 +188,6 @@ void PianoRollComponent::mouseDrag(const juce::MouseEvent &e)
   // Delegate to current mode handler
   if (currentHandler_ && currentHandler_->mouseDrag(e, adjustedX, adjustedY))
   {
-    updatePreviewButtonBounds();
     if (shouldRepaint)
     {
       repaint();
@@ -280,7 +278,6 @@ void PianoRollComponent::mouseUp(const juce::MouseEvent &e)
         e.y - headerHeight + static_cast<float>(scrollY);
     if (timingHandler_->mouseUp(e, adjustedX, adjustedY))
     {
-      updatePreviewButtonBounds();
       repaint();
       return;
     }
@@ -326,7 +323,6 @@ void PianoRollComponent::mouseUp(const juce::MouseEvent &e)
   if (currentHandler_)
   {
     currentHandler_->mouseUp(e, adjustedX, adjustedY);
-    updatePreviewButtonBounds();
   }
 }
 
@@ -382,8 +378,7 @@ void PianoRollComponent::mouseMove(const juce::MouseEvent &e)
   // Hide the bound take outside the track's playback windows, rather than
   // treating any one region as the interaction boundary.
   const bool overHoverControls = hoveredNote &&
-      ((pitchToolHandles && pitchToolHandles->containsLayoutPoint(adjustedX, adjustedY)) ||
-       findPreviewButtonNoteAt(adjustedX, adjustedY));
+      (pitchToolHandles && pitchToolHandles->containsLayoutPoint(adjustedX, adjustedY));
   if (!showZoomCursor && isCanvasPoint(e) && regionPreviews &&
       !regionPreviews->empty() && !overHoverControls &&
       findTrackRegionAtPointer(e.position) == nullptr)
@@ -563,10 +558,6 @@ void PianoRollComponent::mouseExit(const juce::MouseEvent &)
 {
   if (editMode == EditMode::PitchDrawing && pitchDrawingHandler_)
     pitchDrawingHandler_->clearHover();
-
-  if (previewButton.isMouseOverOrDragging() ||
-      resetButton.isMouseOverOrDragging())
-    return;
 
   setHoveredNote(nullptr);
 }

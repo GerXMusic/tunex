@@ -42,11 +42,7 @@ void MainComponent::openProjectFile(const juce::File &file) {
     pianoRoll.setProject(project);
     pianoRollView.setProject(project);
     restoreProjectPresentation();
-    parameterPanel.setProject(project);
-    parameterPanel.setSelectedNote(nullptr);
-    toolbar.setTotalTime(project->getAudioData().getDuration());
-    toolbar.setLoopEnabled(project->getLoopRange().enabled);
-    toolbar.setTransportEnabled(true);
+    bindProject(project);
 
     if (!isPluginMode()) {
       if (auto *engine = editorController ? editorController->getAudioEngine()
@@ -192,10 +188,7 @@ void MainComponent::openProjectFile(const juce::File &file) {
                 safeThis->pianoRoll.setProject(project);
                 safeThis->pianoRollView.setProject(project);
                 safeThis->restoreProjectPresentation();
-                safeThis->parameterPanel.setProject(project);
-                safeThis->toolbar.setTotalTime(project->getAudioData().getDuration());
-                safeThis->toolbar.setLoopEnabled(project->getLoopRange().enabled);
-                safeThis->toolbar.setTransportEnabled(true);
+                safeThis->bindProject(project);
 
                 auto &activeAudioData = project->getAudioData();
                 if (safeThis->isPluginMode()) {
@@ -244,7 +237,7 @@ void MainComponent::openProjectFile(const juce::File &file) {
 
 
                 // P1b fase 5: se usa el render guardado; no se resintetiza al abrir.
-                safeThis->showRenderStatus(ParameterPanel::RenderStatus::Done);
+                safeThis->showRenderStatus(RenderStatus::Done);
                 safeThis->repaint();
                 safeThis->isLoadingAudio = false;
                 if (safeThis->isPluginMode())
@@ -352,10 +345,7 @@ void MainComponent::loadAudioFile(const juce::File &file) {
         // Update UI
         safeThis->pianoRoll.setProject(project);
         safeThis->pianoRollView.setProject(project);
-        safeThis->parameterPanel.setProject(project);
-        safeThis->toolbar.setTotalTime(project->getAudioData().getDuration());
-        safeThis->toolbar.setLoopEnabled(project->getLoopRange().enabled);
-        safeThis->toolbar.setTransportEnabled(true);
+        safeThis->bindProject(project);
 
         auto &audioData = project->getAudioData();
 
@@ -445,13 +435,7 @@ void MainComponent::clearProjectForNewLoad() {
   auto *project = getProject();
   pianoRoll.setProject(project);
   pianoRollView.setProject(project);
-  parameterPanel.setProject(project);
-  parameterPanel.setSelectedNote(nullptr);
-  toolbar.setPlaying(false);
+  bindProject(project);
   pianoRoll.setPlaybackActive(false);
-  toolbar.setCurrentTime(0.0);
-  toolbar.setTotalTime(0.0);
-  toolbar.setLoopEnabled(false);
-  toolbar.setTransportEnabled(isPluginMode());
   pianoRoll.setCursorTime(0.0);
 }

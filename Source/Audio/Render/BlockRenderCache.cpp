@@ -65,16 +65,6 @@ std::uint64_t hashMel(const std::vector<std::vector<float>> &mel)
     return hash;
 }
 
-std::uint64_t hashSource(const float *samples, std::size_t numSamples,
-                         int numChannels, int sampleRate)
-{
-    std::uint64_t hash = fnv1a64(nullptr, 0, kFnvOffset);
-    mixU64(hash, static_cast<std::uint64_t>(numSamples));
-    mixU64(hash, static_cast<std::uint64_t>(static_cast<std::uint32_t>(numChannels)));
-    mixU64(hash, static_cast<std::uint64_t>(static_cast<std::uint32_t>(sampleRate)));
-    return fnv1a64(samples, numSamples * sizeof(float), hash);
-}
-
 bool Key::operator==(const Key &other) const
 {
     return formatVersion == other.formatVersion && modelId == other.modelId &&

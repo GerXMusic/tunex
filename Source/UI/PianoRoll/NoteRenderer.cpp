@@ -383,12 +383,12 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
         return;
 
       auto shadowBounds =
-          segmentStyle && !greyscale
+          !greyscale
               ? juce::Rectangle<float>(x, y, renderedWidth, h)
                     .expanded(4.0f).getSmallestIntegerContainer()
               : getHighlightedShadowBounds(note, x, y, renderedWidth, w, h);
       const float minimumHoverWidth =
-          segmentStyle && !greyscale ? 0.0f : PitchToolHandles::buttonGroupWidth;
+          !greyscale ? 0.0f : PitchToolHandles::buttonGroupWidth;
       if (shadowBounds.getWidth() < minimumHoverWidth)
       {
         const float centerX = x + renderedWidth * 0.5f;
@@ -427,8 +427,7 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
       const int startSample = span.startSample;
       const int endSample = span.endSample;
 
-      if (segmentStyle)
-      {
+
         // Melodyne-style note: the real amplitude envelope *is* the note. No
         // rectangle, pill or frame is painted, so the blob reads as a
         // waveform instead of a MIDI bar. The old rectangle still defines
@@ -648,194 +647,7 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
                                : APP_COLOR_NOTE_OUTLINE.withAlpha(0.95f));
           g.drawRoundedRectangle(bar, 3.0f, selected ? 1.5f : 1.0f);
         }
-      }
-      else if (samples && totalSamples > 0 && w > 2.0f && endSample > startSample)
-      {
-        const float centerY = y + h * 0.5f;
-        const float waveHeight = h * 3.0f;
-        const int pointCount =
-            std::max(2, std::min(2048, static_cast<int>(std::ceil(w * 2.0f)) + 1));
-        waveValues = VisualWaveformEnvelope::build(
-            samples, totalSamples, startSample, endSample, pointCount, w,
-            audioData.sampleRate, pixelsPerSecond, true,
-            visualWaveformScale * noteVolumeGain(note));
-
-        const size_t numPoints = waveValues.size();
-        if (numPoints < 2)
-        {
-          if (isPreviewPlaybackNote)
-            g.setColour(APP_COLOR_NOTE_HIGHLIGHT.withAlpha(0.20f));
-          else
-            setNoteGradientFill(g, noteVisualBounds,
-                                noteVisualBounds.getCentreY(), noteColours);
-
-          g.fillRoundedRectangle(x, y, renderedWidth, h, 2.0f);
-
-          if (isPreviewPlaybackNote)
-          {
-            const float previewProgressX =
-                static_cast<float>(previewCurrentTime * pixelsPerSecond);
-            const float clipRight =
-                juce::jlimit(x, x + renderedWidth, previewProgressX);
-            if (clipRight > x)
-            {
-              juce::Graphics::ScopedSaveState previewClipState(g);
-              g.reduceClipRegion(
-                  juce::Rectangle<float>(x, y, clipRight - x, h)
-                      .getSmallestIntegerContainer());
-              setNoteGradientFill(g, noteVisualBounds,
-                                  noteVisualBounds.getCentreY(), noteColours);
-              g.fillRoundedRectangle(x, y, renderedWidth, h, 2.0f);
-            }
-          }
-
-          noteVisualBounds = {x, y, renderedWidth, h};
-          bodyShape.addRoundedRectangle(x, y, renderedWidth, h, 2.0f);
-        }
-        else
-        {
-          auto catmullRom = [](float t, float p0, float p1, float p2,
-                               float p3) -> float
-          {
-            const float t2 = t * t;
-            const float t3 = t2 * t;
-            return 0.5f * ((2.0f * p1) + (-p0 + p2) * t +
-                           (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * t2 +
-                           (-p0 + 3.0f * p1 - 3.0f * p2 + p3) * t3);
-          };
-
-          juce::Path waveformPath;
-
-          waveformPath.startNewSubPath(
-              x, centerY - waveValues[0] * waveHeight * 0.5f);
-
-          constexpr int curveSegments = 4;
-          for (size_t i = 0; i + 1 < numPoints; ++i)
-          {
-            const float px1 = (static_cast<float>(i) /
-                               static_cast<float>(numPoints - 1)) *
-                              w;
-            const float px2 = (static_cast<float>(i + 1) /
-                               static_cast<float>(numPoints - 1)) *
-                              w;
-
-            const size_t idx0 = (i > 0) ? i - 1 : i;
-            const size_t idx1 = i;
-            const size_t idx2 = i + 1;
-            const size_t idx3 = (i + 2 < numPoints) ? i + 2 : i + 1;
-
-            const float val0 = waveValues[idx0];
-            const float val1 = waveValues[idx1];
-            const float val2 = waveValues[idx2];
-            const float val3 = waveValues[idx3];
-
-            for (int seg = 1; seg <= curveSegments; ++seg)
-            {
-              const float t =
-                  static_cast<float>(seg) / static_cast<float>(curveSegments);
-              const float px = px1 + (px2 - px1) * t;
-              const float val = catmullRom(t, val0, val1, val2, val3);
-              const float yPos = centerY - val * waveHeight * 0.5f;
-              waveformPath.lineTo(x + px, yPos);
-            }
-          }
-
-          waveformPath.lineTo(x + w, centerY + waveValues[numPoints - 1] *
-                                                   waveHeight * 0.5f);
-
-          for (int i = static_cast<int>(numPoints) - 2; i >= 0; --i)
-          {
-            const float px1 = (static_cast<float>(i + 1) /
-                               static_cast<float>(numPoints - 1)) *
-                              w;
-            const float px2 =
-                (static_cast<float>(i) / static_cast<float>(numPoints - 1)) *
-                w;
-
-            const size_t idx0 = (i + 2 < numPoints) ? i + 2 : i + 1;
-            const size_t idx1 = i + 1;
-            const size_t idx2 = i;
-            const size_t idx3 = (i > 0) ? i - 1 : i;
-
-            const float val0 = waveValues[idx0];
-            const float val1 = waveValues[idx1];
-            const float val2 = waveValues[idx2];
-            const float val3 = waveValues[idx3];
-
-            for (int seg = 1; seg <= curveSegments; ++seg)
-            {
-              const float t =
-                  static_cast<float>(seg) / static_cast<float>(curveSegments);
-              const float px = px1 + (px2 - px1) * t;
-              const float val = catmullRom(t, val0, val1, val2, val3);
-              const float yPos = centerY + val * waveHeight * 0.5f;
-              waveformPath.lineTo(x + px, yPos);
-            }
-          }
-
-          waveformPath.closeSubPath();
-          noteVisualBounds = waveformPath.getBounds();
-          bodyShape = waveformPath;
-
-          if (isPreviewPlaybackNote)
-          {
-            g.setColour(APP_COLOR_NOTE_HIGHLIGHT.withAlpha(0.20f));
-            g.fillPath(waveformPath);
-
-            const float previewProgressX =
-                static_cast<float>(previewCurrentTime * pixelsPerSecond);
-            const float clipRight =
-                juce::jlimit(x, x + renderedWidth, previewProgressX);
-            if (clipRight > x)
-            {
-              juce::Graphics::ScopedSaveState previewClipState(g);
-              const auto clipBounds =
-                  juce::Rectangle<float>(x - 2.0f, y - h * 2.0f,
-                                         (clipRight - x) + 2.0f, h * 5.0f)
-                      .getSmallestIntegerContainer();
-              g.reduceClipRegion(clipBounds);
-              setNoteGradientFill(g, noteVisualBounds, centerY, noteColours);
-              g.fillPath(waveformPath);
-            }
-          }
-          else
-          {
-            setNoteGradientFill(g, noteVisualBounds, centerY, noteColours);
-            g.fillPath(waveformPath);
-          }
-        }
-      }
-      else
-      {
-        if (isPreviewPlaybackNote)
-          g.setColour(APP_COLOR_NOTE_HIGHLIGHT.withAlpha(0.20f));
-        else
-          setNoteGradientFill(g, noteVisualBounds, noteVisualBounds.getCentreY(),
-                              noteColours);
-
-        g.fillRoundedRectangle(x, y, renderedWidth, h, 2.0f);
-
-        if (isPreviewPlaybackNote)
-        {
-          const float previewProgressX =
-              static_cast<float>(previewCurrentTime * pixelsPerSecond);
-          const float clipRight =
-              juce::jlimit(x, x + renderedWidth, previewProgressX);
-          if (clipRight > x)
-          {
-            juce::Graphics::ScopedSaveState previewClipState(g);
-            g.reduceClipRegion(
-                juce::Rectangle<float>(x, y, clipRight - x, h)
-                    .getSmallestIntegerContainer());
-            setNoteGradientFill(g, noteVisualBounds,
-                                noteVisualBounds.getCentreY(), noteColours);
-            g.fillRoundedRectangle(x, y, renderedWidth, h, 2.0f);
-          }
-        }
-
-        noteVisualBounds = {x, y, renderedWidth, h};
-        bodyShape.addRoundedRectangle(x, y, renderedWidth, h, 2.0f);
-      }
+      
 
       noFill.reset();
       if (engineBlockView && engineBlockMap != nullptr && !greyscale &&
@@ -899,7 +711,7 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
       }
 
       if (showSelectionStatus && note.isSelected() &&
-          !(segmentStyle && !greyscale))
+          greyscale)
       {
         const auto outlineBounds = noteVisualBounds.expanded(1.0f);
         g.setColour(APP_COLOR_NOTE_HIGHLIGHT.withAlpha(0.72f));
@@ -907,7 +719,7 @@ void NoteRenderer::draw(juce::Graphics &g, Pass pass, bool splitModeActive,
       }
     }
 
-    if (drawOverlays && segmentStyle && !greyscale && &note == hoveredNote &&
+    if (drawOverlays && !greyscale && &note == hoveredNote &&
         !isDraggingNote)
     {
       // VariAudio shows the segment's pitch on the segment under the mouse.

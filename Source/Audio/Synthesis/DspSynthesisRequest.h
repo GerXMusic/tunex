@@ -20,7 +20,7 @@
  *   pitchRatio   target F0 over the source F0 at that same position.
  *
  * The remaining fields describe the source itself. PSOLA needs them to place
- * pitch marks; the phase vocoder ignores them.
+ * pitch marks; the neural vocoder does not use this request.
  */
 struct DspSynthesisRequest
 {

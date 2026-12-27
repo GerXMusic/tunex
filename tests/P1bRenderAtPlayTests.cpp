@@ -140,7 +140,9 @@ void testSourceWiring() {
       countOccurrences(renderCompletion, "resynthesizeIncremental();");
   std::cout << "markRenderDirty()=" << marks
             << " resynthesizeIncremental()=" << renders << "\n";
-  CHECK(marks >= 7);
+  // T2: el recuento sigue a los disparadores vivos; 0.7.0 quito el cableado
+  // muerto de ParameterPanel, que aportaba uno de los antiguos siete.
+  CHECK(marks >= 6);
   // D-227 adds the third: the flush chain re-renders when an edit arrived
   // while the requested render was in flight. D-249 (politica A) adds the
   // fourth: the debounced edit render served from the UI timer. D-285/2 quito

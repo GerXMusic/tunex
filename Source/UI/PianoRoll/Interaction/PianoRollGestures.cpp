@@ -182,8 +182,8 @@ bool PianoRollComponent::beginTrackGesture(const juce::MouseEvent& e)
   if (trackGestureTargets.empty()) return false;
   const float worldX = e.x - pianoKeysWidth + scrollX;
   const float worldY = e.y - headerHeight + scrollY;
-  if ((hoveredNote && pitchToolHandles && pitchToolHandles->containsLayoutPoint(worldX, worldY)) ||
-      findPreviewButtonNoteAt(worldX, worldY)) return false;
+  if (hoveredNote && pitchToolHandles &&
+      pitchToolHandles->containsLayoutPoint(worldX, worldY)) return false;
   Note* hit = nullptr;
   Project* hitOwner = nullptr;
   std::vector<Project*> selectedOwners;
@@ -370,7 +370,7 @@ bool PianoRollComponent::isEmptyCanvasPoint(juce::Point<float> position)
 
   const float worldX = position.x - pianoKeysWidth + static_cast<float>(scrollX);
   const float worldY = position.y - headerHeight + static_cast<float>(scrollY);
-  if (findNoteAt(worldX, worldY) != nullptr || findPreviewButtonNoteAt(worldX, worldY))
+  if (findNoteAt(worldX, worldY) != nullptr)
     return false;
   if (hoveredNote && pitchToolHandles &&
       pitchToolHandles->containsLayoutPoint(worldX, worldY))
@@ -555,85 +555,7 @@ void PianoRollComponent::updateMouseCursorForEditMode()
   }
 }
 
-juce::Rectangle<float>
-PianoRollComponent::getNoteHoverShadowBounds(const Note &note) const
-{
-  if (!project)
-    return {};
 
-  const auto &audioData = project->getAudioData();
-  const float noteStartTime = static_cast<float>(framesToSeconds(note.getStartFrame()));
-  const float noteEndTime = static_cast<float>(framesToSeconds(note.getEndFrame()));
-  const float x = noteStartTime * pixelsPerSecond;
-  const float w = (noteEndTime - noteStartTime) * pixelsPerSecond;
-  const float renderedWidth = std::max(w, 4.0f);
-  const float h = pixelsPerSemitone;
-  const float y = midiToY(pianoRollPitch::visibleNoteMidi(project, note));
-
-  // Segment style: the highlight hugs the segment rectangle, like VariAudio.
-  if (segmentStyle)
-    return juce::Rectangle<float>(x, y, renderedWidth, h).expanded(4.0f, 4.0f);
-
-  juce::Rectangle<float> shadowBounds(x, y, renderedWidth, h);
-  const float *samples = nullptr;
-  int totalSamples = 0;
-  int startSample = 0;
-  int endSample = 0;
-  if (audioData.waveform.getNumSamples() > 0)
-  {
-    samples = audioData.waveform.getReadPointer(0);
-    totalSamples = audioData.waveform.getNumSamples();
-    startSample = static_cast<int>(noteStartTime * audioData.sampleRate);
-    endSample = static_cast<int>(noteEndTime * audioData.sampleRate);
-    startSample = std::max(0, std::min(startSample, totalSamples - 1));
-    endSample = std::max(startSample + 1, std::min(endSample, totalSamples));
-  }
-
-  if (samples && totalSamples > 0 && w > 2.0f && endSample > startSample)
-  {
-    const int pointCount =
-        std::max(2, std::min(512, static_cast<int>(std::ceil(w)) + 1));
-    const auto envelope = VisualWaveformEnvelope::build(
-        samples, totalSamples, startSample, endSample, pointCount,
-        renderedWidth, audioData.sampleRate, pixelsPerSecond, true,
-        pitchToolController ? pitchToolController->getAmplitudePreviewGain(note) : 1.0f);
-    const float maxSample =
-        envelope.empty()
-            ? 0.0f
-            : *std::max_element(envelope.begin(), envelope.end());
-
-    const float centreY = y + h * 0.5f;
-    const float waveHeight = h * 3.0f;
-    shadowBounds = juce::Rectangle<float>(x, centreY - maxSample * waveHeight * 0.5f,
-                                          renderedWidth, maxSample * waveHeight);
-  }
-
-  shadowBounds = shadowBounds.expanded(4.0f, 4.0f);
-  if (shadowBounds.getWidth() < PitchToolHandles::buttonGroupWidth)
-  {
-    const float centreX = shadowBounds.getCentreX();
-    shadowBounds.setX(centreX - PitchToolHandles::buttonGroupWidth * 0.5f);
-    shadowBounds.setWidth(PitchToolHandles::buttonGroupWidth);
-  }
-
-  return shadowBounds;
-}
-
-juce::Rectangle<float>
-PianoRollComponent::getPreviewButtonBounds(const Note &note) const
-{
-  const auto shadowBounds = getNoteHoverShadowBounds(note);
-
-  constexpr float buttonGap = 4.0f;
-  const float buttonWidth = static_cast<float>(previewButtonWidth);
-  const float buttonHeight = static_cast<float>(previewButtonHeight);
-  const float buttonGroupWidth =
-      buttonWidth + buttonGap + static_cast<float>(resetButtonWidth);
-  const float buttonX = shadowBounds.getCentreX() - buttonGroupWidth * 0.5f;
-  const float buttonY = shadowBounds.getBottom() + 7.0f +
-      (editMode == EditMode::Select ? PitchToolHandles::buttonHeight + 10.0f : 0.0f);
-  return {buttonX, buttonY, buttonWidth, buttonHeight};
-}
 
 bool PianoRollComponent::isNoteTopZone(const Note &note, float worldY) const
 {
@@ -642,70 +564,4 @@ bool PianoRollComponent::isNoteTopZone(const Note &note, float worldY) const
   const float top = midiToY(pianoRollPitch::visibleNoteMidi(project, note));
   const float band = juce::jmax(4.0f, pixelsPerSemitone * noteTopZoneRatio);
   return worldY >= top && worldY <= top + band;
-}
-
-juce::Rectangle<float>
-PianoRollComponent::getPreviewHoverBounds(const Note &note) const
-{  const float noteStartTime =
-      static_cast<float>(framesToSeconds(note.getStartFrame()));
-  const float noteEndTime =
-      static_cast<float>(framesToSeconds(note.getEndFrame()));
-  const float noteX = noteStartTime * pixelsPerSecond;
-  const float noteW = std::max((noteEndTime - noteStartTime) * pixelsPerSecond,
-                               4.0f);
-  const float noteY = midiToY(pianoRollPitch::visibleNoteMidi(project, note));
-  const juce::Rectangle<float> noteBounds(noteX, noteY, noteW,
-                                          pixelsPerSemitone);
-
-  return noteBounds.getUnion(getPreviewButtonBounds(note))
-      .getUnion(getResetButtonBounds(note))
-      .expanded(4.0f);
-}
-
-juce::Rectangle<float>
-PianoRollComponent::getResetButtonBounds(const Note &note) const
-{
-  constexpr float buttonGap = 4.0f;
-  auto bounds = getPreviewButtonBounds(note);
-  return {bounds.getRight() + buttonGap, bounds.getY(),
-          static_cast<float>(resetButtonWidth),
-          static_cast<float>(resetButtonHeight)};
-}
-
-juce::Rectangle<int>
-PianoRollComponent::getPreviewButtonLocalBounds(const Note &note) const
-{
-  const auto bounds =
-      getPreviewButtonBounds(note)
-          .translated(static_cast<float>(pianoKeysWidth) -
-                          static_cast<float>(scrollX),
-                      static_cast<float>(headerHeight) -
-                          static_cast<float>(scrollY));
-  return {static_cast<int>(std::round(bounds.getX())),
-          static_cast<int>(std::round(bounds.getY())), previewButtonWidth,
-          previewButtonHeight};
-}
-
-juce::Rectangle<int>
-PianoRollComponent::getResetButtonLocalBounds(const Note &note) const
-{
-  const auto bounds =
-      getResetButtonBounds(note)
-          .translated(static_cast<float>(pianoKeysWidth) -
-                          static_cast<float>(scrollX),
-                      static_cast<float>(headerHeight) -
-                          static_cast<float>(scrollY));
-  return {static_cast<int>(std::round(bounds.getX())),
-          static_cast<int>(std::round(bounds.getY())), resetButtonWidth,
-          resetButtonHeight};
-}
-
-void PianoRollComponent::updatePreviewButtonBounds()
-{
-  // The audition/reset pair that used to float beside the hovered note moved
-  // out of the note: restore lives in the note context menu and the left
-  // inspector, and audition is available from the top bar. Keep the child
-  // components hidden so no second menu appears around the note.
-  previewButton.setVisible(false);
-  resetButton.setVisible(false);
 }

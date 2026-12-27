@@ -349,20 +349,10 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
     return;
   }
 
-  if (editMode == EditMode::Select)
-  {
-    if (auto *note = findPreviewButtonNoteAt(adjustedX, adjustedY))
-    {
-      triggerPreviewForNote(*note);
-      return;
-    }
-  }
-
   // Delegate to current mode handler
   if (currentHandler_)
   {
     currentHandler_->mouseDown(e, adjustedX, adjustedY);
-    updatePreviewButtonBounds();
   }
 }
 
@@ -536,7 +526,6 @@ void PianoRollComponent::applyCanvasMenuChoice(int choice)
     if (!selectAllDocumentNotes())
       project->selectAllNotes();
     updatePitchToolHandlesFromSelection();
-    updatePreviewButtonBounds();
     repaint();
   }
   else if (choice == 8 && onUndoRequested)

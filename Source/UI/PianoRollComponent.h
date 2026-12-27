@@ -294,9 +294,6 @@ public:
   // D-279: Melodyne's "Merge Notes": one selected note plus the next one.
   bool mergeSelectedNotes();
 
-  // D-279: the canvas context menu asks MainComponent for the two macros, so
-  // the menu, the inspector button and the keyboard command share one path.
-  std::function<void()> onCorrectPitchMacroRequested;
   std::function<void(juce::Point<int>)> onQuantizeTimeMenuRequested, onLevelingMenuRequested;
 
   // Tarea 3 (2026-11-22): vista de bypass estilo Melodyne. Con el bypass
@@ -338,8 +335,6 @@ public:
   /** Melodyne canvas menu: one popup with the note actions (when `note` is
       given), undo/redo, select all and the tool strip. */
   void showCanvasMenuAt(juce::Point<int> screenPoint, Note* note = nullptr);
-  /** Kept for callers that already have a note; same unified popup. */
-  void showNoteMenuAt(Note& note, juce::Point<int> screenPoint);
 
   // ScrollBar::Listener
   void scrollBarMoved(juce::ScrollBar *scrollBar,
@@ -435,8 +430,6 @@ public:
   void setScaleMode(ScaleMode mode);
   void setScaleRootNote(int noteInOctave);
   void refreshScaleFromProject();
-  void setScaleRootPreview(std::optional<int> noteInOctave);
-  void setScaleModePreview(std::optional<ScaleMode> mode);
   void setSnapToSemitoneDrag(bool enabled);
   void setDragSnapMode(DragSnapMode mode);
   void setPitchReferenceHz(int hz);
@@ -542,7 +535,6 @@ public:
   void setTrackViewMode(bool shouldShowTrack);
   bool isTrackViewMode() const { return trackViewMode; }
   void centerOnPitchRange(float minMidi, float maxMidi);
-  bool centerOnCurrentPitchRange();
   void fitPitchRangeToView(float minMidi, float maxMidi);
   int getVisibleContentWidth() const;
   int getVisibleContentHeight() const;
@@ -662,9 +654,6 @@ public:
   std::function<void(float)> onZoomChanged;
   std::function<void(double)> onScrollChanged;
   std::function<void(const LoopRange &)> onLoopRangeChanged;
-  std::function<void(int, int)> onPreviewRegionRequested;
-  std::function<void(int, int)>
-      onReinterpolateUV; // Called to re-infer UV regions (startFrame, endFrame)
 
   void setPreviewPlaybackState(bool active, int startFrame, int endFrame);
   void setPreviewPlaybackPosition(double timeSeconds);
@@ -757,8 +746,6 @@ private:
                                const juce::Rectangle<int> &mainArea);
   const MainViewRegionPreview *findActiveRegionPreview() const;
   const MainViewRegionPreview *findPreviewForKey(const juce::String &key) const;
-  bool previewContains(const MainViewRegionPreview &region,
-                       double projectSeconds) const;
   // N10 (D-350): where a preview's Project sits on this canvas. The active
   // region, every inactive one and the pinned ones are placed through this one
   // rule, so there is a single answer for "which x is this note".
@@ -803,11 +790,6 @@ private:
   void updateMouseCursorForEditMode();
 
   Note *findNoteAt(float x, float y);
-  Note *findPreviewButtonNoteAt(float x, float y) const;
-  juce::Rectangle<float> getPreviewButtonBounds(const Note &note) const;
-  juce::Rectangle<float> getNoteHoverShadowBounds(const Note &note) const;
-  juce::Rectangle<float> getResetButtonBounds(const Note &note) const;
-  juce::Rectangle<float> getPreviewHoverBounds(const Note &note) const;
 
   // Melodyne: la franja superior de la nota es la zona de corte (el cursor cambia)
   // y el doble clic ahi separa; el doble clic en el cuerpo afina al 100 %.
@@ -818,10 +800,6 @@ private:
   // recien hecho en el puntero y lo volvia a unir («hace el corte y lo cancela
   // al instante»). El corte deja esta marca para que ese doble clic no lo una.
   bool splitJustPerformed = false;
-  juce::Rectangle<int> getPreviewButtonLocalBounds(const Note &note) const;
-  juce::Rectangle<int> getResetButtonLocalBounds(const Note &note) const;
-  void updatePreviewButtonBounds();
-  void triggerPreviewForNote(Note &note);
   std::vector<Note *> getResetTargetNotes(Note &note) const;
   void resetNoteEdits(Note &note, NoteRestoreMode mode = NoteRestoreMode::Pitch);
   std::unique_ptr<UndoableAction> createResetTimingAction(Note &note);
@@ -829,7 +807,6 @@ private:
   // Runs a Restore action, records it, and reports it via
   // onHistoryActionApplied so it is processed like undo/redo.
   void applyRestoreAction(std::unique_ptr<UndoableAction> action);
-  void showResetMenu(Note &note, juce::Point<int> screenPoint = {});
   void setHoveredNote(Note *note);
   void updateScrollBars();
   bool nudgeSelectedNotesBySemitones(int semitoneDelta);
@@ -850,13 +827,9 @@ private:
   bool shiftNotesBySemitones(
       const std::vector<Note *> &targets,
       const std::function<std::optional<float>(const Note &)> &shiftForNote);
-  void reapplyBasePitchForNote(
-      Note *note); // Recalculate F0 from base pitch + delta after undo/redo
 
   Project *project = nullptr;
   PitchUndoManager *undoManager = nullptr;
-  // VariAudio look and smart controls (see NoteRenderer::setSegmentStyle).
-  bool segmentStyle = true;
   bool showAllSmartControls = true; // VariAudio "Show All", the default here
   EditorUiMode editorUiMode = EditorUiMode::Basic;
   EditorTool currentEditorTool = EditorTool::Main;
@@ -1029,12 +1002,6 @@ private:
   PianoRollViewState viewState;
   int &hoveredPitchToolHandle = viewState.hoveredPitchToolHandle;
   Note *hoveredNote = nullptr;
-  Button previewButton;
-  Button resetButton;
-  int previewButtonWidth = 28;
-  int previewButtonHeight = 28;
-  int resetButtonWidth = 28;
-  int resetButtonHeight = 28;
   bool previewPlaybackActive = false;
   int previewPlaybackStartFrame = 0;
   int previewPlaybackEndFrame = 0;
@@ -1100,8 +1067,6 @@ private:
   bool &cycleEditEnabled = viewState.cycleEditEnabled;
   ScaleMode &selectedScaleMode = viewState.selectedScaleMode;
   int &selectedScaleRootNote = viewState.selectedScaleRootNote;
-  std::optional<int> &previewScaleRootNote = viewState.previewScaleRootNote;
-  std::optional<ScaleMode> &previewScaleMode = viewState.previewScaleMode;
 
   // Interaction handlers (state machine pattern)
   std::unique_ptr<LoopDragHandler> loopDragHandler_;
@@ -1220,15 +1185,9 @@ private:
   bool swallowGestureUntilMouseUp = false;
   bool toolPillGesture = false;
 
-  // Re-applies the hover-button tooltips after a language change; the menus
-  // and handle labels are built on demand, so they need nothing here.
-  void refreshLocalisedText();
-
   // Shared bottom block of the canvas/note menu: undo, redo, select all and
   // the tool strip. `choice` is the 1-based id set by the content.
   void applyCanvasMenuChoice(int choice);
-
-  LocalisationWatcher languageWatcher{[this] { refreshLocalisedText(); }};
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PianoRollComponent)
 };

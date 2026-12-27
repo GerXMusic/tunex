@@ -91,7 +91,6 @@ public:
     std::function<void(juce::Component*)> onLevelingMenuRequested;
     // D-457: split the selected note(s) at the sibilant region, one undo.
     std::function<void()> onSeparateSibilantMacro;
-    std::function<void()> onPitchCenterMacro;
     // M5 v1 (D-245): silenciar o reactivar las notas seleccionadas.
     std::function<void()> onMuteNotesMacro;
     // M5 v2 (D-299): eliminar las notas seleccionadas (deja silencio).

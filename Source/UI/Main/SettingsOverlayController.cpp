@@ -22,20 +22,6 @@ void SettingsOverlayController::reloadInferenceModels(bool async)
   owner.editorController->reloadInferenceModels(async);
 }
 
-void SettingsOverlayController::refreshRenderDeviceOptions()
-{
-  if (owner.settingsManager == nullptr)
-    return;
-
-  const auto executionDevice = owner.settingsManager->getDevice();
-  owner.parameterPanel.setRenderDeviceOptions(
-      GpuDeviceList::getDeviceNames(executionDevice),
-      owner.settingsManager->getGPUDeviceId());
-  owner.enginePanel.setDeviceOptions(
-      GpuDeviceList::getDeviceNames(executionDevice),
-      owner.settingsManager->getGPUDeviceId());
-}
-
 void SettingsOverlayController::showSettings()
 {
   if (!owner.settingsOverlay)
@@ -73,7 +59,6 @@ void SettingsOverlayController::showSettings()
       {
         project->setPitchReferenceHz(hz);
         owner.pianoRoll.setPitchReferenceHz(hz);
-        owner.parameterPanel.updateGlobalSliders();
         owner.notifyProjectDataChanged();
       }
     };
@@ -84,7 +69,6 @@ void SettingsOverlayController::showSettings()
         project->setTimelineGridDivision(static_cast<TimelineGridDivision>(division));
         owner.pianoRoll.setTimelineGridDivision(
             static_cast<TimelineGridDivision>(division));
-        owner.parameterPanel.updateGlobalSliders();
         owner.refreshEditorChrome();
         owner.notifyProjectDataChanged();
       }
@@ -121,9 +105,6 @@ void SettingsOverlayController::showSettings()
       if (!owner.selectionAuditionEnabled)
         owner.cancelSelectionAudition();
       owner.reloadInferenceModels(true);
-      // Execution provider or device may have changed; both decide what the
-      // Rendering card's device row offers.
-      owner.refreshRenderDeviceOptions();
     };
     owner.settingsOverlay->getSettingsComponent()->canChangeDevice = [&owner = owner]()
     {

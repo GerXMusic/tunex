@@ -32,28 +32,6 @@ std::vector<float> Note::getAdjustedF0() const
     return adjusted;
 }
 
-std::vector<float> Note::computeF0FromDelta() const
-{
-    int numFrames = endFrame - startFrame;
-    std::vector<float> result(numFrames, 0.0f);
-    const auto& activeDelta = getActiveDeltaPitch();
-
-    for (int i = 0; i < numFrames; ++i)
-    {
-        // Get delta pitch for this frame (or 0 if not available)
-        float delta = (i < static_cast<int>(activeDelta.size())) ? activeDelta[i] : 0.0f;
-
-        // Actual MIDI = render center + delta. D-303: el motor usa el centro de
-        // render, no el visible, para que un corte no mueva el audio.
-        float actualMidi = getRenderAdjustedMidiNote() + delta;
-
-        // Convert to Hz
-        result[i] = midiToFreq(actualMidi);
-    }
-
-    return result;
-}
-
 bool Note::containsFrame(int frame) const
 {
     return frame >= startFrame && frame < endFrame;

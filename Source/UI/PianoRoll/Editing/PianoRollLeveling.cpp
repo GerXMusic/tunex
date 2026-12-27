@@ -96,7 +96,6 @@ bool PianoRollComponent::levelNotes(int strengthPercent, NoteLeveling::Mode mode
     safe->queueBatchRenders(touched);
     safe->flushBatchRenders();
     safe->updatePitchToolHandlesFromSelection();
-    safe->updatePreviewButtonBounds();
     safe->repaint();
   };
 

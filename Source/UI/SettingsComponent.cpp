@@ -20,20 +20,6 @@ namespace
 {
 constexpr int kFollowSystemOutputId = 1;
 
-juce::String resolveDefaultOutputDeviceName(juce::AudioDeviceManager *deviceManager)
-{
-  if (deviceManager == nullptr)
-    return {};
-  auto *currentType = deviceManager->getCurrentDeviceTypeObject();
-  if (currentType == nullptr)
-    return {};
-  auto devices = currentType->getDeviceNames(false);
-  const int defaultIndex = currentType->getDefaultDeviceIndex(false);
-  if (juce::isPositiveAndBelow(defaultIndex, devices.size()))
-    return devices[defaultIndex];
-  return devices.size() > 0 ? devices[0] : juce::String();
-}
-
 juce::String localisedOr(const char *key, const char *fallback)
 {
   const auto text = TR(key);
@@ -49,20 +35,6 @@ SettingsComponent::SettingsComponent(
   setOpaque(false);
   setBufferedToImage(true);
   setWantsKeyboardFocus(true);
-
-  {
-#ifdef TUNEX_VERSION_STRING
-    const juce::String versionText = juce::String("TuneX v") + TUNEX_VERSION_STRING;
-#else
-    const juce::String versionText = "TuneX";
-#endif
-    versionLabel.setText(versionText, juce::dontSendNotification);
-    versionLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
-    versionLabel.setFont(AppFont::getFont(12.0f));
-    versionLabel.setJustificationType(juce::Justification::centredRight);
-    // 0.6.6: the version belongs to Acerca de only, never to every header.
-    versionLabel.setVisible(false);
-  }
 
   titleLabel.setFont(AppFont::getBoldFont(20.0f));
   titleLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
@@ -207,9 +179,8 @@ SettingsComponent::SettingsComponent(
   addAndMakeVisible(infoLabel);
   infoLabel.setVisible(false);
 
-  // Themes (0.6.5 / D-531): two clear mode buttons and eight swatches that
-  // select the accent directly. No drop-down is shown for the accent; the
-  // hidden combo boxes keep the existing model/automation API.
+  // Themes (0.6.5 / D-531): three clear mode buttons and eight swatches that
+  // select the accent directly.
   themeModeLabel.setText(localisedOr("settings.theme_mode", "Tema"), juce::dontSendNotification);
   configureRowLabel(themeModeLabel);
   addAndMakeVisible(themeModeLabel);
@@ -226,32 +197,9 @@ SettingsComponent::SettingsComponent(
   themeLightButton.onClick = [this] { setThemeSelection(1, accentHue); };
   themeGreyButton.onClick = [this] { setThemeSelection(2, accentHue); };
 
-  themeModeComboBox.addItem(localisedOr("settings.theme_dark", "Oscuro"), 1);
-  themeModeComboBox.addItem(localisedOr("settings.theme_light", "Claro"), 2);
-  themeModeComboBox.addItem(localisedOr("settings.theme_gray", "Gris"), 3);
-  themeModeComboBox.addListener(this);
-  themeModeComboBox.applyStyle();
-  addChildComponent(themeModeComboBox);
-
   accentHueLabel.setText(localisedOr("settings.accent_hue", "Color de acento"), juce::dontSendNotification);
   configureRowLabel(accentHueLabel);
   addAndMakeVisible(accentHueLabel);
-  for (int slot = 0; slot < APP_ACCENT_COUNT; ++slot)
-  {
-    const int hue = accentHueForDisplaySlot(slot);
-    static const char *hueKeys[] = {
-        "hue.azul", "hue.naranja", "hue.violeta", "hue.rosa",
-        "hue.verde", "hue.rojo", "hue.gris", "hue.amarillo"};
-    static const char *hueFallbacks[] = {
-        "Azul", "Naranja", "Violeta", "Rosa", "Verde", "Rojo", "Gris", "Dorado"};
-    accentHueComboBox.addItem(localisedOr(hueKeys[hue], hueFallbacks[hue]),
-                              hue + 1);
-  }
-  accentHueComboBox.addListener(this);
-  accentHueComboBox.applyStyle();
-  addChildComponent(accentHueComboBox);
-  accentHueComboBox.setVisible(false);
-  themeModeComboBox.setVisible(false);
   setupThemeAdjustmentControls();
 
   // Shortcuts.
@@ -451,7 +399,6 @@ SettingsComponent::~SettingsComponent()
     slider->setLookAndFeel(nullptr);
   for (auto *combo : {&deviceComboBox, &gpuDeviceComboBox, &pitchDetectorComboBox,
                       &defaultGridComboBox,
-                      &themeModeComboBox, &accentHueComboBox,
                       &languageComboBox, &notationComboBox,
                       &audioDeviceTypeComboBox, &audioOutputComboBox,
                       &sampleRateComboBox, &bufferSizeComboBox,
@@ -490,7 +437,6 @@ void SettingsComponent::applyTheme()
   aboutTextLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
   for (auto *combo : {&deviceComboBox, &gpuDeviceComboBox, &pitchDetectorComboBox,
                       &defaultGridComboBox,
-                      &themeModeComboBox, &accentHueComboBox,
                       &languageComboBox, &notationComboBox,
                       &audioDeviceTypeComboBox, &audioOutputComboBox,
                       &sampleRateComboBox, &bufferSizeComboBox,
@@ -589,8 +535,6 @@ void SettingsComponent::setThemeSelection(int mode, int hue)
 {
   themeMode = juce::jlimit(0, 2, mode);
   accentHue = juce::jlimit(0, 7, hue);
-  themeModeComboBox.setSelectedId(themeMode + 1, juce::dontSendNotification);
-  accentHueComboBox.setSelectedId(accentHue + 1, juce::dontSendNotification);
   if (settingsManager)
   {
     settingsManager->setThemeMode(themeMode);
@@ -706,7 +650,6 @@ void SettingsComponent::resized()
 
   // 0.6.8: title row first (close X centered above Acerca de), then six tabs.
   auto titleArea = bounds.removeFromTop(30);
-  versionLabel.setBounds({});
   titleLabel.setBounds(titleArea.withTrimmedRight(34));
   bounds.removeFromTop(6);
 
@@ -870,10 +813,6 @@ void SettingsComponent::layoutRowsForActiveTab(juce::Rectangle<int> content)
         juce::jmin(content.getHeight(), getInfoTextRequiredHeight())));
     infoLabel.setVisible(!infoLabel.getText().isEmpty());
     break;
-  case SettingsTab::Themes:
-    layoutRow(themeModeLabel, themeModeComboBox, content);
-    layoutRow(accentHueLabel, accentHueComboBox, content);
-    break;
   case SettingsTab::Debug:
     layoutRow(gameChunksDebugLabel, segmentsDebugToggle, content);
     layoutRow(gameValuesDebugLabel, gameValuesDebugToggle, content);
@@ -990,15 +929,6 @@ void SettingsComponent::comboBoxChanged(juce::ComboBox *comboBox)
     if (onDefaultGridChanged)
       onDefaultGridChanged(defaultGridDivision);
   }
-  else if (comboBox == &themeModeComboBox || comboBox == &accentHueComboBox)
-  {
-    const int requestedMode = comboBox == &themeModeComboBox
-                                  ? juce::jlimit(0, 2, themeModeComboBox.getSelectedId() - 1)
-                                  : themeMode;
-    const int requestedHue =
-        juce::jlimit(0, 7, accentHueComboBox.getSelectedId() - 1);
-    setThemeSelection(requestedMode, requestedHue);
-  }
   else if (comboBox == &audioDeviceTypeComboBox)
   {
     int idx = audioDeviceTypeComboBox.getSelectedId() - 1;
@@ -1100,8 +1030,6 @@ void SettingsComponent::updateTabVisibility()
               &themeGreyButton, &accentHueLabel, &saturationLabel,
               &saturationSlider, &contrastLabel, &contrastSlider,
               &brightnessLabel, &brightnessSlider}, themes);
-  themeModeComboBox.setVisible(false);
-  accentHueComboBox.setVisible(false);
   shortcutsComponent->setVisible(shortcuts);
   setVisible({&gameChunksDebugLabel, &segmentsDebugToggle,
               &gameValuesDebugLabel, &gameValuesDebugToggle,
@@ -1179,10 +1107,11 @@ bool SettingsComponent::keyPressed(const juce::KeyPress &key)
 
 void SettingsComponent::updateAboutText()
 {
+  const juce::String version =
 #ifdef TUNEX_VERSION_STRING
-  const juce::String version = TUNEX_VERSION_STRING;
+      TUNEX_VERSION_STRING;
 #else
-  const juce::String version = "0.6.12";
+      "dev";
 #endif
   aboutTitleLabel.setText("TuneX v" + version, juce::dontSendNotification);
   aboutTextLabel.setText(
@@ -1277,26 +1206,8 @@ void SettingsComponent::refreshLocalisedText()
   themeDarkButton.setTooltip(localisedOr("settings.theme_dark", "Oscuro"));
   themeLightButton.setTooltip(localisedOr("settings.theme_light", "Claro"));
   themeGreyButton.setTooltip(localisedOr("settings.theme_gray", "Gris"));
-  themeModeComboBox.clear(juce::dontSendNotification);
-  themeModeComboBox.addItem(localisedOr("settings.theme_dark", "Oscuro"), 1);
-  themeModeComboBox.addItem(localisedOr("settings.theme_light", "Claro"), 2);
-  themeModeComboBox.addItem(localisedOr("settings.theme_gray", "Gris"), 3);
-  themeModeComboBox.setSelectedId(themeMode + 1, juce::dontSendNotification);
   accentHueLabel.setText(localisedOr("settings.accent_hue", "Color de acento"),
                          juce::dontSendNotification);
-  accentHueComboBox.clear(juce::dontSendNotification);
-  static const char *hueKeys[] = {
-      "hue.azul", "hue.naranja", "hue.violeta", "hue.rosa",
-      "hue.verde", "hue.rojo", "hue.gris", "hue.amarillo"};
-  static const char *hueFallbacks[] = {
-      "Azul", "Naranja", "Violeta", "Rosa", "Verde", "Rojo", "Gris", "Dorado"};
-  for (int slot = 0; slot < APP_ACCENT_COUNT; ++slot)
-  {
-    const int hue = accentHueForDisplaySlot(slot);
-    accentHueComboBox.addItem(localisedOr(hueKeys[hue], hueFallbacks[hue]),
-                              hue + 1);
-  }
-  accentHueComboBox.setSelectedId(accentHue + 1, juce::dontSendNotification);
   saturationLabel.setText(localisedOr("settings.saturation", "Saturación"),
                           juce::dontSendNotification);
   contrastLabel.setText(localisedOr("settings.contrast", "Contraste"),
@@ -1466,8 +1377,6 @@ void SettingsComponent::loadSettings()
   referencePitchEditor.setText(juce::String(referencePitchHz),
                                juce::dontSendNotification);
   defaultGridComboBox.setSelectedId(defaultGridDivision, juce::dontSendNotification);
-  themeModeComboBox.setSelectedId(themeMode + 1, juce::dontSendNotification);
-  accentHueComboBox.setSelectedId(accentHue + 1, juce::dontSendNotification);
   saturationSlider.setValue(themeSaturation, juce::dontSendNotification);
   contrastSlider.setValue(themeContrast, juce::dontSendNotification);
   brightnessSlider.setValue(themeBrightness, juce::dontSendNotification);
@@ -1532,361 +1441,3 @@ void SettingsComponent::saveSettings()
     settingsManager->saveConfig();
   }
 }
-
-void SettingsComponent::updateAudioDeviceTypes()
-{
-  if (deviceManager == nullptr)
-    return;
-
-  const juce::ScopedValueSetter<bool> refreshingAudioUi(
-      isRefreshingAudioControls, true);
-
-  audioDeviceTypeComboBox.clear(juce::dontSendNotification);
-  audioDeviceTypeOrder.clear();
-
-  auto &types = deviceManager->getAvailableDeviceTypes();
-  juce::AudioIODeviceType *asioType = nullptr;
-  for (int i = 0; i < types.size(); ++i)
-  {
-    if (types[i]->getTypeName() == "ASIO")
-    {
-      asioType = types[i];
-    }
-    else
-    {
-      audioDeviceTypeOrder.add(types[i]);
-    }
-  }
-
-  if (asioType != nullptr)
-    audioDeviceTypeOrder.insert(0, asioType);
-
-  for (int i = 0; i < audioDeviceTypeOrder.size(); ++i)
-    audioDeviceTypeComboBox.addItem(
-        audioDeviceTypeOrder[i]->getTypeName(), i + 1);
-
-  if (auto *currentType = deviceManager->getCurrentDeviceTypeObject())
-  {
-    for (int i = 0; i < audioDeviceTypeOrder.size(); ++i)
-    {
-      if (audioDeviceTypeOrder[i] == currentType)
-      {
-        audioDeviceTypeComboBox.setSelectedId(i + 1,
-                                              juce::dontSendNotification);
-        break;
-      }
-    }
-  }
-  updateAudioOutputDevices(true);
-}
-
-void SettingsComponent::updateAudioOutputDevices(bool force)
-{
-  juce::ignoreUnused(force);
-  if (deviceManager == nullptr)
-    return;
-
-  const juce::ScopedValueSetter<bool> refreshingAudioUi(
-      isRefreshingAudioControls, true);
-
-  auto *currentType = deviceManager->getCurrentDeviceTypeObject();
-  if (currentType != nullptr)
-  {
-    auto devices = currentType->getDeviceNames(false); // false = output devices
-
-    juce::String currentName;
-    if (auto *audioDevice = deviceManager->getCurrentAudioDevice())
-      currentName = audioDevice->getName();
-
-    audioOutputComboBox.clear(juce::dontSendNotification);
-    audioOutputComboBox.addItem(TR("settings.system_default"),
-                                kFollowSystemOutputId);
-    for (int i = 0; i < devices.size(); ++i)
-      audioOutputComboBox.addItem(devices[i], i + 2);
-
-    int targetId = kFollowSystemOutputId;
-    if (!followSystemAudioOutput)
-    {
-      int preferredIdx = devices.indexOf(preferredAudioOutputDevice);
-      if (preferredIdx >= 0)
-      {
-        targetId = preferredIdx + 2;
-      }
-      else
-      {
-        int currentIdx = devices.indexOf(currentName);
-        if (currentIdx >= 0)
-        {
-          targetId = currentIdx + 2;
-          preferredAudioOutputDevice = currentName;
-        }
-        else if (devices.size() > 0)
-        {
-          targetId = 2;
-          preferredAudioOutputDevice = devices[0];
-        }
-        else
-        {
-          followSystemAudioOutput = true;
-          targetId = kFollowSystemOutputId;
-        }
-      }
-    }
-
-    audioOutputComboBox.setSelectedId(targetId, juce::dontSendNotification);
-    sampleRateComboBox.setEnabled(!followSystemAudioOutput);
-    bufferSizeComboBox.setEnabled(!followSystemAudioOutput);
-    outputChannelsComboBox.setEnabled(!followSystemAudioOutput);
-
-    auto setup = deviceManager->getAudioDeviceSetup();
-    int currentOutputChannels = 2;
-    if (setup.useDefaultOutputChannels)
-    {
-      if (auto *audioDevice = deviceManager->getCurrentAudioDevice())
-        currentOutputChannels =
-            juce::jlimit(1, 2,
-                         audioDevice->getActiveOutputChannels().countNumberOfSetBits());
-    }
-    else
-    {
-      currentOutputChannels =
-          juce::jlimit(1, 2, setup.outputChannels.countNumberOfSetBits());
-    }
-    outputChannelsComboBox.setSelectedId(currentOutputChannels,
-                                         juce::dontSendNotification);
-  }
-
-  updateSampleRates();
-  updateBufferSizes();
-}
-
-void SettingsComponent::updateSampleRates()
-{
-  if (deviceManager == nullptr)
-    return;
-
-  const juce::ScopedValueSetter<bool> refreshingAudioUi(
-      isRefreshingAudioControls, true);
-
-  sampleRateComboBox.clear(juce::dontSendNotification);
-  if (auto *device = deviceManager->getCurrentAudioDevice())
-  {
-    auto rates = device->getAvailableSampleRates();
-    double currentRate = device->getCurrentSampleRate();
-    for (int i = 0; i < rates.size(); ++i)
-    {
-      sampleRateComboBox.addItem(
-          juce::String(static_cast<int>(rates[i])) + " Hz", i + 1);
-      if (std::abs(rates[i] - currentRate) < 1.0)
-        sampleRateComboBox.setSelectedId(i + 1, juce::dontSendNotification);
-    }
-  }
-  else
-  {
-    auto setup = deviceManager->getAudioDeviceSetup();
-    if (setup.sampleRate > 0.0)
-    {
-      sampleRateComboBox.addItem(
-          juce::String(static_cast<int>(setup.sampleRate)) + " Hz", 1);
-      sampleRateComboBox.setSelectedId(1, juce::dontSendNotification);
-    }
-  }
-}
-
-void SettingsComponent::updateBufferSizes()
-{
-  if (deviceManager == nullptr)
-    return;
-
-  const juce::ScopedValueSetter<bool> refreshingAudioUi(
-      isRefreshingAudioControls, true);
-
-  bufferSizeComboBox.clear(juce::dontSendNotification);
-  if (auto *device = deviceManager->getCurrentAudioDevice())
-  {
-    auto sizes = device->getAvailableBufferSizes();
-    int currentSize = device->getCurrentBufferSizeSamples();
-    for (int i = 0; i < sizes.size(); ++i)
-    {
-      bufferSizeComboBox.addItem(juce::String(sizes[i]) + " samples", i + 1);
-      if (sizes[i] == currentSize)
-        bufferSizeComboBox.setSelectedId(i + 1, juce::dontSendNotification);
-    }
-  }
-  else
-  {
-    auto setup = deviceManager->getAudioDeviceSetup();
-    if (setup.bufferSize > 0)
-    {
-      bufferSizeComboBox.addItem(juce::String(setup.bufferSize) + " samples", 1);
-      bufferSizeComboBox.setSelectedId(1, juce::dontSendNotification);
-    }
-  }
-}
-
-void SettingsComponent::applyAudioSettings()
-{
-  if (deviceManager == nullptr)
-    return;
-
-  auto setup = deviceManager->getAudioDeviceSetup();
-  const auto originalSetup = setup;
-  followSystemAudioOutput =
-      (audioOutputComboBox.getSelectedId() == kFollowSystemOutputId);
-
-  juce::String targetOutputName;
-  if (followSystemAudioOutput)
-  {
-    targetOutputName = resolveDefaultOutputDeviceName(deviceManager);
-
-    if (targetOutputName.isEmpty())
-    {
-      if (auto *audioDevice = deviceManager->getCurrentAudioDevice())
-        targetOutputName = audioDevice->getName();
-    }
-  }
-  else
-  {
-    if (audioOutputComboBox.getSelectedId() > kFollowSystemOutputId)
-      targetOutputName = audioOutputComboBox.getText();
-    else
-      targetOutputName = preferredAudioOutputDevice;
-
-    if (targetOutputName.isNotEmpty())
-      preferredAudioOutputDevice = targetOutputName;
-  }
-
-  if (targetOutputName.isEmpty())
-  {
-    auto initError = deviceManager->initialiseWithDefaultDevices(0, 2);
-    if (initError.isNotEmpty())
-    {
-      return;
-    }
-
-    followSystemAudioOutput = true;
-    updateAudioOutputDevices(true);
-    return;
-  }
-
-  const bool outputDeviceChanged = (setup.outputDeviceName != targetOutputName);
-  setup.outputDeviceName = targetOutputName;
-  const bool useDefaultOutputChannels = followSystemAudioOutput || outputDeviceChanged;
-
-  // When following system default or switching output device, let JUCE pick a
-  // valid sample-rate/buffer pair for the destination device.
-  if (followSystemAudioOutput || outputDeviceChanged)
-  {
-    setup.sampleRate = 0.0;
-    setup.bufferSize = 0;
-  }
-  else if (auto *device = deviceManager->getCurrentAudioDevice())
-  {
-    auto rates = device->getAvailableSampleRates();
-    int rateIdx = sampleRateComboBox.getSelectedId() - 1;
-    if (rateIdx >= 0 && rateIdx < rates.size())
-      setup.sampleRate = rates[rateIdx];
-
-    auto sizes = device->getAvailableBufferSizes();
-    int sizeIdx = bufferSizeComboBox.getSelectedId() - 1;
-    if (sizeIdx >= 0 && sizeIdx < sizes.size())
-      setup.bufferSize = sizes[sizeIdx];
-  }
-
-  if (useDefaultOutputChannels)
-  {
-    setup.useDefaultOutputChannels = true;
-    setup.outputChannels.clear();
-  }
-  else
-  {
-    setup.useDefaultOutputChannels = false;
-    const int channels = juce::jlimit(1, 2, outputChannelsComboBox.getSelectedId());
-    setup.outputChannels.setRange(0, channels, true);
-  }
-
-  if (setup == originalSetup)
-  {
-    // The device itself is unchanged, but "System Default" vs. a pinned device
-    // may have flipped, so the selection still needs storing.
-    persistAudioDeviceSettings();
-    return;
-  }
-
-  auto error = deviceManager->setAudioDeviceSetup(setup, true);
-  if (error.isNotEmpty() && (setup.sampleRate != 0.0 || setup.bufferSize != 0))
-  {
-    auto fallback = setup;
-    fallback.sampleRate = 0.0;
-    fallback.bufferSize = 0;
-    fallback.useDefaultOutputChannels = true;
-    fallback.outputChannels.clear();
-    error = deviceManager->setAudioDeviceSetup(fallback, true);
-  }
-
-  if (error.isNotEmpty())
-  {
-    updateAudioOutputDevices(true);
-    return;
-  }
-
-  persistAudioDeviceSettings();
-
-  updateAudioOutputDevices(true);
-}
-
-void SettingsComponent::persistAudioDeviceSettings()
-{
-  // Before loadSettings() the members still hold defaults, which would clobber
-  // the stored selection.
-  if (settingsManager == nullptr || pluginMode || deviceManager == nullptr ||
-      !hasLoadedSettings)
-    return;
-
-  settingsManager->setFollowSystemAudioOutput(followSystemAudioOutput);
-  settingsManager->setPreferredAudioOutputDevice(preferredAudioOutputDevice);
-
-  // Store the selection even when the device failed to open: picking JACK
-  // with no server running is still a deliberate choice, and it should be
-  // honoured on the next launch (when a server may well be up). Recovering
-  // from a driver that cannot open is initializeAudio()'s job, and it leaves
-  // the stored preference alone.
-  if (auto state = deviceManager->createStateXml())
-    settingsManager->setAudioDeviceState(state->toString());
-
-  settingsManager->saveConfig();
-}
-
-void SettingsComponent::syncToSystemOutputIfNeeded()
-{
-  if (!followSystemAudioOutput || deviceManager == nullptr)
-    return;
-
-  const auto targetOutputName = resolveDefaultOutputDeviceName(deviceManager);
-  if (targetOutputName.isEmpty())
-    return;
-
-  juce::String currentName;
-  if (auto *audioDevice = deviceManager->getCurrentAudioDevice())
-    currentName = audioDevice->getName();
-  if (currentName == targetOutputName)
-    return;
-
-  auto setup = deviceManager->getAudioDeviceSetup();
-  setup.outputDeviceName = targetOutputName;
-  setup.sampleRate = 0.0;
-  setup.bufferSize = 0;
-  setup.useDefaultOutputChannels = true;
-  setup.outputChannels.clear();
-
-  auto error = deviceManager->setAudioDeviceSetup(setup, true);
-  if (error.isNotEmpty())
-  {
-    auto initError = deviceManager->initialiseWithDefaultDevices(0, 2);
-    juce::ignoreUnused(initError);
-  }
-}
-
-
-
-

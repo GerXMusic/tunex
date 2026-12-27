@@ -11,7 +11,6 @@
 #include "../Models/Project.h"
 #include "../Undo/UndoActions.h"
 #include "CustomMenuBarLookAndFeel.h"
-#include "CustomTitleBar.h"
 #include "Commands.h"
 #include "Components/AppFont.h"
 #include "Main/AuditionOutput.h"
@@ -19,7 +18,6 @@
 #include "Main/RenderState.h"
 #include "../Utils/Settings/SettingsManager.h"
 #include "../Utils/UI/Theme.h"
-#include "ParameterPanel.h"
 #include "TrackListPanel.h"
 #include "LayersPanel.h"
 #include "EnginePanel.h"
@@ -152,6 +150,9 @@ public:
   }
   void bindBackendController(EditorController *controller) override;
   void bindUndoManager(PitchUndoManager *manager) override;
+  // One explicit signal for every path that rebinds the project: refreshes the
+  // inspector and the harmony drawer (and reapplies cached host tempo).
+  void bindProject(Project *project);
   MainViewViewportState getViewportState() const override;
   void restoreViewportState(const MainViewViewportState &state) override;
   bool hasAnalyzedProject() const override;
@@ -222,9 +223,7 @@ public:
   void setOnRecordArmChanged(std::function<void(bool)> callback) override {
     onRecordArmChanged = std::move(callback);
   }
-  void setRecordControlVisible(bool visible) override {
-    toolbar.setRecordControlVisible(visible);
-  }
+  void setRecordControlVisible(bool) override {}
   void updateTrackList(const std::vector<MainViewTrackEntry> &tracks,
                        const juce::String &activeKey) override;
   void setOnTrackSelected(
@@ -259,17 +258,12 @@ public:
   bool isHostTransportControlAvailable() const {
     return hostTransportControlAvailable;
   }
-  void updateRecordArmState(bool armed) override {
-    toolbar.setRecordArmed(armed);
-  }
+  void updateRecordArmState(bool) override {}
   void beginLiveRecording(double sampleRate,
                           double timelineOffsetSeconds) override;
   void appendLiveRecordingAudio(
       const juce::AudioBuffer<float> &buffer) override;
   juce::Point<int> getSavedWindowSize() const;
-
-  // Check if ARA mode is active.
-  bool isARAModeActive() const;
 
   // Plugin mode - host audio handling
   void setHostAudio(const juce::AudioBuffer<float> &buffer,
@@ -506,8 +500,6 @@ private:
   // P1b fase 4: el guardado espera al flush y se reanuda cuando este termina.
   bool resumeSaveAfterFlush = false;
   bool saveAsAfterFlush = false;
-  // Engine change: the audio was rendered by the previous engine, so every
-  // edited note is rendered again by the new one (Project::markEditedNotesDirty).
   void rerenderEditedNotes();
   // D-279: one path for the inspector button, the canvas menu and the
   // Melodyne keyboard commands.
@@ -516,9 +508,9 @@ private:
   void showLevelingMacroMenu(juce::Component* anchor = nullptr, juce::Point<int> screenPoint = {});
   void resetSelection(PianoRollComponent::NoteRestoreMode mode);
   int lastQuantizeStrengthPercent = 100;
-  // Status line under the engine radios (ParameterPanel::setRenderStatus). Fed
-  // from every place a render starts or finishes.
-  void showRenderStatus(ParameterPanel::RenderStatus status);
+  // Status line in the Motor drawer. Fed from every place a render starts or
+  // finishes.
+  void showRenderStatus(RenderStatus status);
   void showSettings();
   void openRecentFile(const juce::File &file);
   void addRecentFile(const juce::File &file);
@@ -603,9 +595,6 @@ private:
 
   void reloadInferenceModels(bool async = false);
   bool isInferenceBusy() const;
-  // Keeps the Rendering card's device row in step with the execution provider
-  // chosen in Settings - the list is per-provider, and so is the default.
-  void refreshRenderDeviceOptions();
   void applyCachedHostLoopRange();
   void showAboutPopup();
 
@@ -702,7 +691,6 @@ private:
   PianoRollComponent pianoRoll;
   PianoRollWorkspaceView pianoRollView;
   VariAudioInspector variAudioInspector; // left column, VariAudio-style
-  ParameterPanel parameterPanel;
   TrackListPanel trackListPanel; // layers panel, instances section
   EnginePanel enginePanel;       // rail drawer: project and block engine
   MidiGuidePanel midiGuidePanel; // layers panel, MIDI guides section

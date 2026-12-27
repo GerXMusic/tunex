@@ -80,7 +80,6 @@ void unifiedOrderAndFixedBoxes()
     CHECK(guides.getParentComponent() == &panel);
     CHECK(voices.getParentComponent() == &panel);
     CHECK(harmony.getParentComponent() == &panel);
-    CHECK(harmony.isEmbedded());
     CHECK(!harmony.getIntervalsCardBounds().isEmpty());
     CHECK(!panel.getGuidesSectionBounds().isEmpty());
     CHECK(!panel.getInstancesSectionBounds().isEmpty());
@@ -90,8 +89,10 @@ void unifiedOrderAndFixedBoxes()
           panel.getInstancesSectionBounds().getY());
     CHECK(panel.getInstancesSectionBounds().getY() <
           panel.getHarmonySectionBounds().getY());
+    // 0.6.5: the three cards use the fixed card height; the inner list stays
+    // at five rows and scrolls when there are more.
     CHECK(panel.getInstancesSectionBounds().getHeight() ==
-          LayerRowList::getFixedHeight());
+          LayerRowList::sectionHeight);
     CHECK(guides.getListBounds().getHeight() == LayerRowList::getFixedHeight());
 
     std::vector<MainViewTrackEntry> tracks;
@@ -102,9 +103,10 @@ void unifiedOrderAndFixedBoxes()
     voices.setTracks(tracks, tracks[0].key);
     CHECK(voices.getRowCount() == 2);
     CHECK(voices.getRowBounds(0).getHeight() > 0);
-    // Empty/fewer rows do not resize the boxes: still exactly five rows high.
+    // Empty/fewer rows do not resize the boxes: the card keeps its fixed
+    // height while the inner list stays five rows high.
     CHECK(panel.getInstancesSectionBounds().getHeight() ==
-          5 * LayerRowList::rowHeight + 2 * LayerRowList::listInset);
+          LayerRowList::sectionHeight);
 
     std::printf("layers: guias, voces y macros en un solo panel, cajas fijas\n");
 }

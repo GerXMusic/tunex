@@ -1031,27 +1031,6 @@ Vocoder::inferCoreMLChunkLocked(const std::vector<std::vector<float>> &mel,
 }
 #endif
 
-std::vector<float>
-Vocoder::inferWithPitchShift(const std::vector<std::vector<float>> &mel,
-                             const std::vector<float> &f0,
-                             float pitchShiftSemitones)
-{
-  if (pitchShiftSemitones == 0.0f)
-    return infer(mel, f0);
-
-  // Shift F0
-  float ratio = std::pow(2.0f, pitchShiftSemitones / 12.0f);
-  std::vector<float> shiftedF0 = f0;
-
-  for (auto &freq : shiftedF0)
-  {
-    if (freq > 0.0f)
-      freq *= ratio;
-  }
-
-  return infer(mel, shiftedF0);
-}
-
 void Vocoder::inferAsync(std::vector<std::vector<float>> mel,
                          std::vector<float> f0,
                          std::function<void(std::vector<float>)> callback,
@@ -1138,16 +1117,6 @@ int Vocoder::effectiveExecutionDeviceId() const
   return sharedDevicePreference().device.isNotEmpty()
              ? sharedDevicePreference().deviceId
              : executionDeviceId;
-}
-
-juce::String Vocoder::getExecutionDevice() const
-{
-  return effectiveExecutionDevice();
-}
-
-int Vocoder::getExecutionDeviceId() const
-{
-  return effectiveExecutionDeviceId();
 }
 
 void Vocoder::applySharedDevicePreference()

@@ -24,7 +24,7 @@ enum class EditorUiMode
  *
  *   1 Mouse   (seleccion)        -> Mano, Lupa
  *   2 Pitch   (mover la altura)  -> Modulacion de afinacion, Inclinacion
- *   3 Curve   (curva de nodos)   -> Lapiz (visible, deshabilitado)
+ *   3 Curve   (curva de nodos)   -> Lapiz (visible y disponible)
  *   4 Formant
  *   5 Amplitude
  *   6 Time    (retiming)         -> Separacion, Separacion con espacio

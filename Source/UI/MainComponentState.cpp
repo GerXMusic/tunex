@@ -94,7 +94,6 @@ void MainComponent::constructInitialUiState() {
   toolbar.onTrackViewModeChanged = [this](bool track)
   {
     pianoRollView.setTrackViewMode(track);
-    toolbar.setTrackViewMode(track);
     settingsManager->setTrackViewMode(track);
     settingsManager->saveConfig();
     if (onTrackViewModeChanged)
@@ -120,7 +119,6 @@ void MainComponent::constructInitialUiState() {
       settingsManager->getShowSegmentsDebug());
   dragAuditionEnabled = settingsManager->getLiveAuditionEnabled();
   selectionAuditionEnabled = settingsManager->getSelectionAuditionEnabled();
-  toolbar.setAuditionEnabled(dragAuditionEnabled);
   pianoRollView.onAutoZoomRequested = [this]()
   {
     if (auto *project = getProject())
@@ -227,7 +225,6 @@ void MainComponent::constructInitialUiState() {
     pianoRoll.setSnapToSemitoneDrag(mode != VariAudioInspector::SnapMode::Off);
     if (mode != VariAudioInspector::SnapMode::Off)
       pianoRoll.setAbsoluteDragSnap(mode == VariAudioInspector::SnapMode::Absolute);
-    parameterPanel.updateGlobalSliders();
     variAudioInspector.refresh();
   };
   variAudioInspector.onShowAllSmartControlsChanged = [this](bool showAll)
@@ -235,14 +232,12 @@ void MainComponent::constructInitialUiState() {
   variAudioInspector.onDragSnapModeChanged = [this](DragSnapMode mode)
   {
     pianoRoll.setDragSnapMode(mode);
-    parameterPanel.updateGlobalSliders();
     notifyProjectDataChanged();
   };
   variAudioInspector.isProjectKeyScope = [this] { return isTrackViewMode(); };
   variAudioInspector.onEditorScaleChanged = [this]
   {
     pianoRoll.refreshScaleFromProject();
-    parameterPanel.updateGlobalSliders();
     notifyProjectDataChanged();
   };
   // Melodyne/SynthV rail. The inspector, engine, layers and harmony are
@@ -324,7 +319,6 @@ void MainComponent::constructInitialUiState() {
   // Configure toolbar for plugin mode
   if (isPluginMode())
     toolbar.setPluginMode(true);
-  toolbar.setTransportEnabled(isPluginMode());
   editorUiMode = (settingsManager != nullptr && settingsManager->getAdvancedEditorMode())
                      ? EditorUiMode::Advanced
                      : EditorUiMode::Basic;
@@ -337,12 +331,7 @@ void MainComponent::constructInitialUiState() {
 
   // Set undo manager for piano roll
   pianoRoll.setUndoManager(undoManager);
-  parameterPanel.setUndoManager(undoManager);
-  parameterPanel.setPluginMode(isPluginMode());
-  parameterPanel.setUiBrightness(settingsManager->getUiBrightnessPercent());
   applyUiBrightness(settingsManager->getUiBrightnessPercent());
-  parameterPanel.setWaveformHeight(
-      settingsManager->getWaveformHeightPercent());
   pianoRollView.setWaveformVisualGain(
       static_cast<float>(settingsManager->getWaveformHeightPercent() / 100.0));
 

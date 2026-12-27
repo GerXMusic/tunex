@@ -5,21 +5,6 @@
 
 namespace blockCache {
 
-std::uint64_t hashSourceWaveform(const juce::AudioBuffer<float> &buffer,
-                                 int sampleRate)
-{
-    if (buffer.getNumSamples() <= 0)
-        return 0;
-    std::uint64_t hash = fnv1a64(nullptr, 0);
-    const std::int32_t meta[2] = {buffer.getNumChannels(), sampleRate};
-    hash = fnv1a64(meta, sizeof(meta), hash);
-    for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
-        hash = hashFloats(buffer.getReadPointer(channel),
-                          static_cast<std::size_t>(buffer.getNumSamples()),
-                          hash);
-    return hash;
-}
-
 std::vector<float> storeAudio(BlockRenderCache &cache, const Key &key,
                               std::vector<float> audio)
 {

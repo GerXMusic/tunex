@@ -95,8 +95,8 @@ public:
   }
   bool commitReferencePitch();
   juce::ComboBox &getDefaultGridComboBox() { return defaultGridComboBox; }
-  juce::ComboBox &getThemeModeComboBox() { return themeModeComboBox; }
-  juce::ComboBox &getAccentHueComboBox() { return accentHueComboBox; }
+  /** Applies a theme mode (0 dark, 1 light, 2 grey) and accent hue (0..7). */
+  void selectTheme(int mode, int hue) { setThemeSelection(mode, hue); }
   bool hasTabs() const { return tabButtons[0].isVisible(); }
   bool isGpuDeviceControlVisible() const
   {
@@ -153,6 +153,7 @@ public:
   juce::Rectangle<int> getInfoLabelBounds() const { return infoLabel.getBounds(); }
   juce::Rectangle<int> getAboutTextBounds() const { return aboutTextLabel.getBounds(); }
   juce::String getAboutText() const { return aboutTextLabel.getText(); }
+  juce::String getAboutTitle() const { return aboutTitleLabel.getText(); }
   juce::Font getAboutTextFont() const { return aboutTextLabel.getFont(); }
 
 private:
@@ -269,7 +270,6 @@ private:
   SettingsLookAndFeel settingsLookAndFeel;
 
   juce::Label titleLabel;
-  juce::Label versionLabel;
   std::array<juce::TextButton, kTabCount> tabButtons;
 
   // General
@@ -297,15 +297,12 @@ private:
   StyledComboBox defaultGridComboBox;
   juce::Label infoLabel;
 
-  // Themes: two mode buttons and eight clickable swatches. The combo boxes
-  // stay as hidden model controls for the existing automation/test API.
+  // Themes: three mode buttons and eight clickable swatches.
   juce::Label themeModeLabel;
   juce::TextButton themeDarkButton{"Oscuro"};
   juce::TextButton themeLightButton{"Claro"};
   juce::TextButton themeGreyButton{"Gris"};
-  StyledComboBox themeModeComboBox;
   juce::Label accentHueLabel;
-  StyledComboBox accentHueComboBox;
   std::array<juce::Rectangle<int>, 8> themeSwatchBounds{};
   // 0.6.8: horizontal theme grading faders, centred at zero.
   juce::Label saturationLabel;

@@ -58,9 +58,7 @@ void HostTransportController::setHostAudio(const juce::AudioBuffer<float> &buffe
 
         safeThis->pianoRoll.setProject(project);
         safeThis->pianoRollView.setProject(project);
-        safeThis->parameterPanel.setProject(project);
-        safeThis->toolbar.setTotalTime(project->getAudioData().getDuration());
-        safeThis->toolbar.setTransportEnabled(true);
+        safeThis->bindProject(project);
         safeThis->applyCachedHostLoopRange();
 
         // 0.5.9 (D-498): sólo la primera apertura ajusta el rango vertical.
@@ -145,7 +143,6 @@ void HostTransportController::setTimelineDisplayOffset(double seconds)
     const double cursorTime = owner.pianoRoll.timelineToProject(cursorHostTime);
     owner.pianoRoll.setCursorTime(cursorTime);
     owner.pendingCursorTime.store(owner.pianoRoll.timelineToProject(pendingHostTime));
-    owner.toolbar.setCurrentTime(cursorTime);
   }
 
   // owner.pianoRoll's own setter skips repainting when the offset is unchanged,
@@ -302,10 +299,9 @@ void HostTransportController::updateHostAudioTimelineOffset(double timelineOffse
   }
 
   audioData.timelineOffsetSeconds = newOffsetSeconds;
-  owner.toolbar.setTotalTime(audioData.getDuration());
   owner.pianoRoll.setProject(project);
   owner.pianoRollView.setProject(project);
-  owner.parameterPanel.setProject(project);
+  owner.bindProject(project);
   owner.repaint();
   owner.notifyProjectDataChanged();
 }
@@ -455,7 +451,6 @@ void HostTransportController::updateHostTimelineState(double bpm, int numerator,
   if (auto *project = owner.getProject())
     applyHostTimelineStateToProject(*project, owner.hostTempoMap, bpm, numerator,
                                     denominator);
-  owner.parameterPanel.setHostTimelineState(bpm, numerator, denominator, persist);
   owner.pianoRoll.setTimelineTempoBpm(bpm, persist);
   owner.pianoRoll.setTimelineBeatSignature(numerator, denominator, persist);
 }

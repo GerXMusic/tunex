@@ -47,11 +47,6 @@ std::uint64_t hashF0(const std::vector<float> &f0);
 /// Hash estable del mel del bloque (tramas, dimension y bytes float).
 std::uint64_t hashMel(const std::vector<std::vector<float>> &mel);
 
-/// Hash de una onda de fuente (muestras intercaladas + canales + sample rate).
-/// Se calcula una vez por pase y se reutiliza en todos los bloques.
-std::uint64_t hashSource(const float *samples, std::size_t numSamples,
-                         int numChannels, int sampleRate);
-
 /// Clave de un bloque: solo los inputs reales del motor. El audio cacheado es
 /// funcion de (modelo, dispositivo, sample rate, hop, motor, mel, F0); el
 /// rango, el commit y la fuente solo colocan el resultado despues del hit, asi

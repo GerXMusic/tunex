@@ -13,8 +13,6 @@
 #   ctest --test-dir build --output-on-failure
 
 set(PITCHNET_TEST_SOURCES
-    AraRegionMergeTests.cpp
-    AraRegionSliceTests.cpp
     AraSelectionPolicyTests.cpp
     AraViewFocusTests.cpp
     AraEnginePolicyTests.cpp
@@ -164,7 +162,9 @@ set(PITCHNET_TEST_SOURCES
     TimelineCoordinateTests.cpp
     VisualWaveformEnvelopeTests.cpp
     # D-450 (0.4.5): sibilant hatch in the real NoteRenderer and F0 gating.
-    NoteVisualStyleTests.cpp)
+    NoteVisualStyleTests.cpp
+    StatusMessageTests.cpp
+    PsolaWithoutModelTests.cpp)
 
 foreach(test_source IN LISTS PITCHNET_TEST_SOURCES)
     get_filename_component(test_name ${test_source} NAME_WE)
@@ -219,6 +219,7 @@ target_link_libraries(MidiGuideTrackApplyTests PRIVATE pitchnet_ui)
 # N5: las peticiones de render salen del camino real del editor (piano roll,
 # undo y destinos de la pista) y ademas se renderiza en audio: pitchnet_ui.
 target_link_libraries(BatchRenderTests PRIVATE pitchnet_ui)
+target_link_libraries(StatusMessageTests PRIVATE pitchnet_ui)
 
 # V2 0.2.x (D-420): SettingsComponent/SettingsOverlay viven en pitchnet_ui.
 target_link_libraries(SettingsLayoutTests PRIVATE pitchnet_ui)
@@ -305,11 +306,6 @@ add_executable(TrackGestureTests TrackGestureTests.cpp)
 target_link_libraries(TrackGestureTests PRIVATE pitchnet_ui)
 target_compile_features(TrackGestureTests PRIVATE cxx_std_17)
 add_test(NAME TrackGestureTests COMMAND TrackGestureTests)
-
-add_executable(PitchMacroRenderTests PitchMacroRenderTests.cpp)
-target_link_libraries(PitchMacroRenderTests PRIVATE pitchnet_ui)
-target_compile_features(PitchMacroRenderTests PRIVATE cxx_std_17)
-add_test(NAME PitchMacroRenderTests COMMAND PitchMacroRenderTests)
 
 add_executable(HarmonyApplyTests HarmonyApplyTests.cpp)
 target_link_libraries(HarmonyApplyTests PRIVATE pitchnet_ui)

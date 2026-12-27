@@ -103,10 +103,18 @@ int countCyanPixels(const juce::Image& image, int tolerance = 70)
         for (int x = 0; x < image.getWidth(); ++x)
         {
             const auto pixel = image.getPixelAt(x, y);
-            const int dr = pixel.getRed() - 53;
-            const int dg = pixel.getGreen() - 196;
-            const int db = pixel.getBlue() - 207;
-            if (dr * dr + dg * dg + db * db <= tolerance * tolerance)
+            const int r = pixel.getRed();
+            const int g = pixel.getGreen();
+            const int b = pixel.getBlue();
+            const int dr = r - 53;
+            const int dg = g - 196;
+            const int db = b - 207;
+            // The guide cyan has green and blue almost equal; the editor's
+            // primary blue (#2E8FD6) is within the RGB distance tolerance but
+            // is not a guide pixel. Filter by that hue gap so the measurement
+            // counts only the MIDI guide.
+            if (dr * dr + dg * dg + db * db <= tolerance * tolerance &&
+                g > 120 && r < 110 && std::abs(g - b) <= 32)
                 ++count;
         }
     return count;

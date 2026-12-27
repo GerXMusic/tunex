@@ -37,18 +37,12 @@ public:
   void loadAudioFileAsync(const juce::File &file, ProgressCallback onProgress,
                           LoadCompleteCallback onComplete);
 
-  void exportAudioFileAsync(const juce::File &file,
-                            const juce::AudioBuffer<float> &buffer,
-                            int sampleRate, ProgressCallback onProgress,
-                            ExportCompleteCallback onComplete);
-
   // State
   bool isLoading() const { return isLoadingAudio.load(); }
   void cancelLoading();
 
   // Drag and drop support
   static bool isInterestedInFileDrag(const juce::StringArray &files);
-  static juce::File getFirstAudioFile(const juce::StringArray &files);
 
 private:
   struct LoadTask {

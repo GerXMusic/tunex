@@ -31,8 +31,7 @@ PianoRollInteractionContext::PianoRollInteractionContext(
       onNoteSelectedAudition(component.onNoteSelectedAudition),
       onProjectAuditionCancelRequested(component.onProjectAuditionCancelRequested),
       onSelectionAuditionDragStarted(component.onSelectionAuditionDragStarted),
-      onLoopRangeChanged(component.onLoopRangeChanged),
-      onReinterpolateUV(component.onReinterpolateUV), component(component)
+      onLoopRangeChanged(component.onLoopRangeChanged), component(component)
 {
 }
 

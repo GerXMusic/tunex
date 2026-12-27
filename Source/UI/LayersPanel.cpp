@@ -63,7 +63,6 @@ void LayersPanel::setSections(TrackListPanel* instancesSection,
     }
     if (harmony != nullptr)
     {
-        harmony->setEmbedded(true);
         addAndMakeVisible(*harmony);
     }
 

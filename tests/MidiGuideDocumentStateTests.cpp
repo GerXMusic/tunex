@@ -14,7 +14,8 @@
 //  (c) migracion: un documento vacio adopta una entrega fresca del .lua, una
 //      sola vez (un marcador viejo ya no entra);
 //  (d) la guia guardada gana a un live de la MISMA pista (sin fila duplicada);
-//  (e) una fila por pista y precedencia companion > reaper > file;
+//  (e) una fila por pista y precedencia companion > reaper > file entre fuentes
+//      live; un .mid importado conserva su fila (0.6.6);
 //  (f) un proyecto guardado sin guias (lista vacia) no adopta live ajeno;
 //  (g) el formato se rechaza entero cuando no es su version.
 //  (i) borrar una guia con su pista en el proyecto se queda borrado al
@@ -346,49 +347,58 @@ void testVerifiedCommitIsScopedAndRankedPerGuid()
     CHECK(a.upsert(file) == 0);
     CHECK(a.acceptVerifiedGuideCommit(verifiedCommit("A/open-1", leftGuid, "lua-A", 1, lua),
                                       leftGuid));
-    CHECK(a.publish()->indexOf(lua.id) == 0);
+    // 0.6.6: a file guide keeps its own row while the live guide of the track
+    // publishes beside it, so the file row is first and the live row second.
+    {
+        const auto rows = a.publish();
+        CHECK(rows->guideCount() == 2);
+        CHECK(rows->indexOf(file.id) == 0);
+        CHECK(rows->indexOf(lua.id) == 1);
+    }
     CHECK(a.acceptVerifiedGuideCommit(first, leftGuid));
     CHECK(a.acceptVerifiedGuideCommit(verifiedCommit("A/open-1", rightGuid, "lua-A", 1, other),
                                       rightGuid));
     const auto original = a.publish();
-    CHECK(original->guideCount() == 2);
-    CHECK(original->indexOf(capture.id) == 0);
-    CHECK(original->indexOf(other.id) == 1);
+    CHECK(original->guideCount() == 3);
+    CHECK(original->indexOf(file.id) == 0);
+    CHECK(original->indexOf(capture.id) == 1);
+    CHECK(original->indexOf(other.id) == 2);
     CHECK(original->canApplyAt(0));
-    CHECK(!original->canApplyAt(1));
+    CHECK(original->canApplyAt(1));
+    CHECK(!original->canApplyAt(2));
 
     capture.notes = {{2.0, 3.0, 71.0f, 0.8f}};
     CHECK(a.acceptVerifiedGuideCommit(verifiedCommit("A/open-1", leftGuid, "capture-A", 2, capture),
                                       leftGuid));
-    CHECK(a.publish()->guideAt(0)->notes.size() == 1);
-    CHECK(a.publish()->guideAt(0)->notes[0].pitch == 71.0f);
-    CHECK(original->guideAt(0)->notes.size() == 4);
+    CHECK(a.publish()->guideAt(1)->notes.size() == 1);
+    CHECK(a.publish()->guideAt(1)->notes[0].pitch == 71.0f);
+    CHECK(original->guideAt(1)->notes.size() == 4);
     auto duplicateInstance = capture;
     duplicateInstance.notes = {{4.0, 5.0, 73.0f, 0.8f}};
     CHECK(a.acceptVerifiedGuideCommit(
         verifiedCommit("A/open-1", leftGuid, "another-instance", 1, duplicateInstance), leftGuid));
-    CHECK(a.publish()->guideCount() == 2);
-    CHECK(a.publish()->guideAt(0)->notes.size() == 1);
-    CHECK(a.publish()->guideAt(0)->notes[0].pitch == 73.0f);
+    CHECK(a.publish()->guideCount() == 3);
+    CHECK(a.publish()->guideAt(1)->notes.size() == 1);
+    CHECK(a.publish()->guideAt(1)->notes[0].pitch == 73.0f);
     const auto pitchField = ", " + midiGuideJson::number(71.0) + ",";
     const auto malformed = verifiedCommit("A/open-1", leftGuid, "capture-A", 3, capture)
                                .replace(pitchField, ", null,");
     CHECK(!a.acceptVerifiedGuideCommit(malformed, leftGuid));
-    CHECK(a.publish()->guideAt(0)->notes[0].pitch == 73.0f);
+    CHECK(a.publish()->guideAt(1)->notes[0].pitch == 73.0f);
 
     capture.notes.clear();
     const auto empty = verifiedCommit("A/open-1", leftGuid, "capture-A", 3, capture);
     CHECK(a.acceptVerifiedGuideCommit(empty, leftGuid));
-    CHECK(a.publish()->guideAt(0)->notes.empty());
+    CHECK(a.publish()->guideAt(1)->notes.empty());
     DocumentMidiGuideStore reopened;
     reopened.restoreDocumentState(a.serializeDocumentState(), true);
     reopened.setVerifiedGuideSession("A/open-2");
     reopened.bindTrack(owner);
     CHECK(!reopened.acceptVerifiedGuideCommit(empty, leftGuid));
-    CHECK(reopened.publish()->guideCount() == 2);
-    CHECK(reopened.publish()->guideAt(0)->notes.empty());
+    CHECK(reopened.publish()->guideCount() == 3);
+    CHECK(reopened.publish()->guideAt(1)->notes.empty());
 
-    CHECK(a.removeAt(0));
+    CHECK(a.removeAt(1));
     CHECK(!a.acceptVerifiedGuideCommit(empty, leftGuid));
     CHECK(a.publish()->guideCount() == 1); // no resurrection through file/.lua
     CHECK(a.publish()->indexOf(other.id) == 0);
@@ -469,14 +479,16 @@ void testOneRowPerTrackAndPrecedence()
     live.push_back(file);
     CHECK(store.syncLive(live, true));
 
+    // A .mid import of the same name keeps its own row (0.6.6); live sources
+    // of the track still collapse by precedence.
     const auto rows = store.publish();
-    CHECK(rows->guideCount() == 2); // Harm + Lead, no 4
+    CHECK(rows->guideCount() == 3);
+    CHECK(rows->indexOf("companion:{LEAD-A}") >= 0);
+    CHECK(rows->indexOf("reaper:{LEAD-A}") < 0);
+    CHECK(rows->indexOf("file:abc") >= 0);
     const int lead = rows->indexOf("companion:{LEAD-A}");
-    CHECK(lead >= 0);
     CHECK(rows->guides[static_cast<std::size_t>(lead)].sourceOrigin ==
           "companion");
-    CHECK(rows->indexOf("reaper:{LEAD-A}") < 0);
-    CHECK(rows->indexOf("file:abc") < 0);
 }
 
 // (f) Un proyecto guardado sin guias (lista vacia explicita) no adopta live

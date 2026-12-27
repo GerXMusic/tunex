@@ -55,9 +55,6 @@ void testOldLiveJsonIsStillAccepted()
     // Rol y clave de origen derivados sin track_name (D-401 §3).
     CHECK(midiGuideSource::roleFor(source) == "lead");
     CHECK(midiGuideSource::trackKeyFor(source).isEmpty());
-    CHECK(midiGuideSource::colourForSourceId(juce::String(source.id)) ==
-          midiGuideSource::colourForSourceId(juce::String(source.id) +
-                                             ":otra-toma"));
     std::printf("legacy live: 3 notas, rol %s\n",
                 midiGuideSource::roleFor(source).toRawUTF8());
 }

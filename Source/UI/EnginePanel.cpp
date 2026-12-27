@@ -209,8 +209,6 @@ EnginePanel::EnginePanel(EditorUiMode mode) : editorMode(mode)
     blockInfoButton.setTooltip(TR("engine.block_hint"));
     addAndMakeVisible(engineInfoButton);
     addAndMakeVisible(blockInfoButton);
-    setupLabel(deviceTitle, 13.0f, true, APP_COLOR_TEXT_MUTED);
-    deviceTitle.setVisible(false);
     setupLabel(blockNotice, 12.5f, false, APP_COLOR_TEXT_PRIMARY);
     blockNotice.setVisible(false);
     blockNotice.setJustificationType(juce::Justification::topLeft);
@@ -232,26 +230,6 @@ EnginePanel::EnginePanel(EditorUiMode mode) : editorMode(mode)
             onNoteEngineChanged(engines[index]);
     };
 
-    deviceButton.setColour(juce::TextButton::buttonColourId,
-                           APP_COLOR_SURFACE_RAISED);
-    deviceButton.setColour(juce::TextButton::textColourOffId,
-                           APP_COLOR_TEXT_PRIMARY);
-    deviceButton.onClick = [this] {
-        if (deviceNames.isEmpty())
-            return;
-        juce::PopupMenu menu;
-        for (int i = 0; i < deviceNames.size(); ++i)
-            menu.addItem(i + 1, deviceNames[i], true, i == deviceIndex);
-        auto* panel = this;
-        menu.setLookAndFeel(&DarkLookAndFeel::getInstance());
-        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&deviceButton),
-                           [panel](int result) {
-                               if (result > 0 && panel->onDeviceChanged)
-                                   panel->onDeviceChanged(result - 1);
-                           });
-    };
-    addChildComponent(deviceButton);
-
     setEditorMode(mode);
     refreshLocalisedText();
     refreshTheme();
@@ -261,17 +239,12 @@ EnginePanel::EnginePanel(EditorUiMode mode) : editorMode(mode)
 void EnginePanel::refreshTheme()
 {
     for (auto *label : {&engineTitle, &blockTitle,
-                        &blockStatus, &deviceTitle, &blockNotice})
+                        &blockStatus, &blockNotice})
         label->setColour(juce::Label::textColourId,
                          label == &blockNotice ? APP_COLOR_TEXT_PRIMARY
                                                : APP_COLOR_TEXT_MUTED);
     engineInfoButton.repaint();
     blockInfoButton.repaint();
-    deviceButton.setColour(juce::TextButton::buttonColourId, APP_COLOR_BUTTON);
-    deviceButton.setColour(juce::TextButton::buttonOnColourId,
-                           APP_COLOR_BUTTON_ACTIVE);
-    deviceButton.setColour(juce::TextButton::textColourOffId,
-                           APP_COLOR_TEXT_PRIMARY);
     repaint();
 }
 
@@ -300,7 +273,6 @@ void EnginePanel::refreshLocalisedText()
     engineInfoButton.setTooltip(TR("engine.global_hint"));
     blockTitle.setText(TR("engine.block_title"), juce::dontSendNotification);
     blockInfoButton.setTooltip(TR("engine.block_hint"));
-    deviceTitle.setText(TR("engine.device"), juce::dontSendNotification);
 
     engineChoices.setOptions({TR("inspector.engine_vocoder"),
                               TR("inspector.engine_psola"),
@@ -376,21 +348,6 @@ void EnginePanel::setAiResynthesisAvailable(bool available)
     engineChoices.setRowEnabled(0, available);
 }
 
-void EnginePanel::setDeviceOptions(const juce::StringArray& names, int selectedIndex)
-{
-    deviceNames = names;
-    deviceIndex = juce::jlimit(0, juce::jmax(0, names.size() - 1), selectedIndex);
-    // 2026-11-28: el selector de dispositivo de inferencia vive en Ajustes.
-    // El panel Motor ya no muestra la fila; se conserva la API para el resto.
-    juce::ignoreUnused(names, selectedIndex);
-    hasDeviceRow = false;
-    deviceButton.setVisible(false);
-    deviceTitle.setVisible(false);
-    deviceRow = {};
-    resized();
-    repaint();
-}
-
 void EnginePanel::setRenderStatusText(const juce::String& text)
 {
     renderStatus = text;
@@ -442,9 +399,8 @@ void EnginePanel::timerCallback()
 juce::Array<juce::Rectangle<int>> EnginePanel::getAlignedControlBounds() const
 {
     return {engineTitle.getBounds(), engineChoices.getBounds(),
-            deviceTitle.getBounds(), deviceButton.getBounds(), blockTitle.getBounds(),
-            blockChoices.getBounds(), blockStatus.getBounds(),
-            blockNotice.getBounds()};
+            blockTitle.getBounds(), blockChoices.getBounds(),
+            blockStatus.getBounds(), blockNotice.getBounds()};
 }
 
 bool EnginePanel::areHeadersLeftAligned() const
@@ -454,7 +410,7 @@ bool EnginePanel::areHeadersLeftAligned() const
         return label.getJustificationType().testFlags(juce::Justification::left);
     };
     return left(engineTitle) && left(blockTitle) && left(blockStatus) &&
-           left(deviceTitle) && left(blockNotice);
+           left(blockNotice);
 }
 
 void EnginePanel::paint(juce::Graphics& g)
@@ -470,12 +426,6 @@ void EnginePanel::paint(juce::Graphics& g)
     card(engineCard);
     if (editorMode == EditorUiMode::Advanced)
         card(blockCard);
-
-    if (hasDeviceRow)
-    {
-        g.setColour(APP_COLOR_SURFACE);
-        g.fillRoundedRectangle(deviceRow.toFloat(), 6.0f);
-    }
 
     if (!noticeCard.isEmpty())
     {
@@ -519,22 +469,6 @@ void EnginePanel::resized()
     // Tarea 1: mismo margen izquierdo y mismo ancho que los rotulos; el inset
     // de la tarjeta es solo vertical para no desplazar los controles.
     engineChoices.setBounds(engineCard.reduced(0, kCardPad));
-
-    // Inference device directly under the project engine, not stranded at
-    // the bottom of the drawer.
-    if (hasDeviceRow)
-    {
-        area.removeFromTop(12);
-        deviceTitle.setBounds(area.removeFromTop(kTitleHeight));
-        deviceRow = area.removeFromTop(32);
-        deviceButton.setBounds(deviceRow);
-    }
-    else
-    {
-        deviceTitle.setBounds({});
-        deviceRow = {};
-        deviceButton.setBounds({});
-    }
 
     if (editorMode == EditorUiMode::Advanced)
     {

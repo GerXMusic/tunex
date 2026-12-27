@@ -30,9 +30,7 @@
  * not one). Everywhere else the colour comes from a fixed eight-colour palette
  * in the STABLE ORDER of the published sources (D-405 §5): no hash, so the
  * first eight distinct origin tracks are eight different colours instead of
- * colliding by FNV. The legacy `colourForSourceId` is kept for old callers and
- * tests; it picks a palette slot from a hash and is not what the store
- * publishes any more.
+ * colliding by FNV.
  *
  * ORIGIN (V7, D-406): where the guide was published from. One track has one
  * guide; when two origins name the same track, the store publishes the one
@@ -80,12 +78,6 @@ juce::String colourForRank(int rank);
 // stable-order palette). No hash is involved on this path.
 juce::String colourForRow(bool useDawTrackColour, const juce::String &dawColour,
                           const juce::String &localColour);
-
-// Deterministic "#RRGGBB" from `reaper:<trackGUID>` (or `fallbackName` when
-// the id is not parseable), FNV-1a 32 over the identity, modulo the palette.
-// Legacy (pre-D-405) pick; the published colour is colourForRank.
-juce::String colourForSourceId(const juce::String &sourceId,
-                               const juce::String &fallbackName = {});
 
 // The eight fixed colours (D-401 §5), in index order.
 juce::StringArray palette();

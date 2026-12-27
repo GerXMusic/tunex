@@ -26,7 +26,6 @@ void ToolbarComponent::hideProgress()
     // render (carga, guardado, exportacion) la encuentra como siempre.
     progressBar.setColour(juce::ProgressBar::foregroundColourId,
                           engineColours::defaultProgress());
-    progressLabel.setVisible(false);
     progressBar.setVisible(false);
     resized();
     repaint();

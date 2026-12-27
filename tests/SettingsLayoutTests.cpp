@@ -300,14 +300,14 @@ int main(int argc, char **argv) {
   component.selectTab(2);
   component.setSize(720, 440);
   checkLayoutAt(component, "temas");
-  component.getAccentHueComboBox().setSelectedId(2, juce::sendNotificationSync);
+  component.selectTheme(component.getThemeMode(), 1);
   CHECK(component.getAccentHue() == 1);
   CHECK(currentAccentHue() == 1);
-  component.getThemeModeComboBox().setSelectedId(2, juce::sendNotificationSync);
+  component.selectTheme(1, component.getAccentHue());
   CHECK(component.getThemeMode() == 1);
   CHECK(currentThemeMode() == 1);
   // 0.6.9: third neutral grey theme is persisted as mode 2.
-  component.getThemeModeComboBox().setSelectedId(3, juce::sendNotificationSync);
+  component.selectTheme(2, component.getAccentHue());
   CHECK(component.getThemeMode() == 2);
   CHECK(currentThemeMode() == 2);
   CHECK(APP_COLOR_BACKGROUND.getRed() == 0x55);
@@ -344,7 +344,7 @@ int main(int argc, char **argv) {
         juce::Colour(0xFF4E9BD6u), APP_COLOR_CANVAS_ROW_WHITE, 4.5f, true);
     CHECK(contrast(lifted, APP_COLOR_CANVAS_ROW_WHITE) >= 4.5f);
   }
-  component.getThemeModeComboBox().setSelectedId(2, juce::sendNotificationSync);
+  component.selectTheme(1, component.getAccentHue());
   // 0.6.8: theme samples are 5:3 landscape rectangles (wider than tall), and
   // three grading faders are centred at zero and modify theme + accent live.
   for (int slot = 0; slot < APP_ACCENT_COUNT; ++slot)
@@ -393,8 +393,7 @@ int main(int argc, char **argv) {
     bri.setValue(initialBrightness, juce::sendNotificationSync);
   }
   // Restore the initial theme/accent for the rest of the checks.
-  component.getThemeModeComboBox().setSelectedId(initialTheme + 1, juce::sendNotificationSync);
-  component.getAccentHueComboBox().setSelectedId(initialHue + 1, juce::sendNotificationSync);
+  component.selectTheme(initialTheme, initialHue);
 
   // Debug: toggles live only here, not in General or Motor.
   component.selectTab(4);
@@ -407,6 +406,8 @@ int main(int argc, char **argv) {
   component.selectTab(5);
   component.setSize(760, 520);
   checkLayoutAt(component, "acerca de");
+  CHECK(component.getAboutTitle() == juce::String("TuneX v") + TUNEX_VERSION_STRING);
+  CHECK(!component.getAboutTitle().contains("0.6.12"));
   CHECK(component.getAboutText().containsIgnoreCase("HachiTune"));
   CHECK(component.getAboutText().containsIgnoreCase("PitchNet"));
   CHECK(component.getAboutText().containsIgnoreCase("Keinoaza"));

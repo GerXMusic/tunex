@@ -235,7 +235,6 @@ void PianoRollComponent::applyRestoreAction(std::unique_ptr<UndoableAction> acti
     undoManager->addAction(std::move(action));
 
   updatePitchToolHandlesFromSelection();
-  updatePreviewButtonBounds();
 
   if (onHistoryActionApplied)
   {

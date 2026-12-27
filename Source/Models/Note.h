@@ -374,9 +374,6 @@ public:
     void setF0Values(std::vector<float> values) { f0Values = std::move(values); }
     std::vector<float> getAdjustedF0() const;
 
-    // Get F0 values based on current midiNote + deltaPitch
-    std::vector<float> computeF0FromDelta() const;
-
     // True after this note has contributed to the rendered composite waveform.
     // This lightweight state replaces the former per-note audio cache and lets
     // incremental synthesis refresh connected edited-note clusters.

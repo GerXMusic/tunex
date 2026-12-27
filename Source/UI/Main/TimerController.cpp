@@ -167,7 +167,6 @@ void TimerController::tick()
     if (!owner.previewRegionActive || !owner.isPluginMode())
     {
       owner.pianoRoll.setCursorTime(position);
-      owner.toolbar.setCurrentTime(position);
 
       // D-180: follow a stopped host seek as well as playback. The old rule
       // only moved the view while the transport was running, so a cursor

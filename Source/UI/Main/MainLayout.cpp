@@ -181,10 +181,6 @@ void MainLayout::refreshEditorChrome()
   }
   owner.toolbar.setScaleSummary(NoteNaming::pitchClassName(root), mode);
   if (project != nullptr)
-    owner.toolbar.setTempoSummary(
-        juce::String(project->getTimelineTempoBpm(), 2));
-
-  if (project != nullptr)
   {
     owner.toolbar.setGridSummary(
         timelineGridDivisionLabel(project->getTimelineGridDivision()));
@@ -199,9 +195,6 @@ void MainLayout::refreshEditorChrome()
                          : std::optional<SynthesisEngineType>{};
   owner.pianoRoll.setGlobalSynthesisEngine(
       pitchnet::displayedSynthesisEngine(documentEngine, engine));
-  owner.toolbar.setEngineSummary(engine == SynthesisEngineType::Vocoder   ? "Neural"
-                                 : engine == SynthesisEngineType::Pitchcore ? "Pitchcore"
-                                                                            : "Classic");
   owner.enginePanel.setSynthesisEngine(engine);
   owner.toolbar.setUiMode(owner.editorUiMode);
   if (project != nullptr)

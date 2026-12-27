@@ -38,7 +38,7 @@ void testMainViewHookExists() {
 
 void testPlayStateEdgeCallsTheHook() {
   const std::string editor =
-      readFile(std::string(P1B_SOURCE_DIR) + "/Plugin/PluginEditor.cpp");
+      readFile(std::string(P1B_SOURCE_DIR) + "/Plugin/HostTransportUiSync.cpp");
   CHECK(!editor.empty());
 
   const auto callback = editor.find("setPlayStateCallback");
@@ -127,7 +127,7 @@ void testVocoderCancelsBetweenChunks() {
   // varios bloques ya la pasaba con otro nombre, asi que se ancla en la llamada
   // de un bloque (`std::move(melRange)`).
   const std::string call =
-      windowAfter(synth, "vocoder->inferAsync(std::move(melRange)", 300);
+      windowAfter(synth, "renderChain::inferAsyncCounted(*vocoder", 300);
   CHECK(!call.empty());
   CHECK(call.find("capturedCancelFlag") != std::string::npos);
 }

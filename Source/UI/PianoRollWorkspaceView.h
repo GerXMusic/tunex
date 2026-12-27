@@ -21,8 +21,6 @@ public:
   void timerCallback() override;
 
   void setProject(Project *project);
-  void dismissPitchCenterPopup();
-  void showPitchCenterPopup();
   std::function<std::vector<TrackPitchMacroTarget>()> getTrackPitchMacroTargets;
   void refreshOverview();
   void refreshTheme();
@@ -106,7 +104,6 @@ private:
   // el arrastre (el recorte del piano roll hacía saltar el pulgar).
   bool zoomYDragging = false;
   bool applyingZoomFromSlider = false;
-  bool pitchCenterSnapToScale = false;
 
   FloatingZoomSliderLookAndFeel floatingZoomSliderLookAndFeel;
   FloatingControlBackground zoomXBackground;

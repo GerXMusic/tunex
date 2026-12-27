@@ -17,7 +17,6 @@ void MainComponent::refreshEditorTheme()
   pianoRollView.refreshTheme();
   workspace.refreshTheme();
   layersPanel.refreshTheme();
-  parameterPanel.refreshTheme();
   variAudioInspector.refreshTheme();
   enginePanel.refreshTheme();
   analysisBackdrop.repaint();

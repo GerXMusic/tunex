@@ -70,7 +70,5 @@ namespace CommandIDs
         resetTiming         = 0x2083,
         resetAllEdits       = 0x2084,
 
-        // Kept for source compatibility while the dead menu entry is removed.
-        fourierFilter       = 0x2050
     };
 }

@@ -118,8 +118,6 @@ private:
   std::atomic<uint64_t> jobId{0};
   std::atomic<bool> isBusy{false};
 
-  std::thread applyThread;
-
   bool hasRenderRangeOverride = false;
   int renderRangeOverrideStart = 0;
   int renderRangeOverrideEnd = 0;

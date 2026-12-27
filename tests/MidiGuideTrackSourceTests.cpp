@@ -10,8 +10,9 @@
 //  (e) el fichero viejo por item se retira cuando llega el de pista;
 //  (f) el id no lleva posicion;
 //  (g) los nombres reales (Harm 1, Harm 2, Low Harm, High Harm) son harmony;
-//  (h) un origen por pista: companion > reaper > file, y el modelo publica
-//      `sourceOrigin` para que el companero enchufe sin reescribir nada.
+//  (h) companion > reaper > file entre fuentes live; un .mid importado conserva
+//      su fila y el modelo publica `sourceOrigin` para que el companero enchufe
+//      sin reescribir nada.
 #include "TestAssert.h"
 
 #include "../Source/Models/DocumentMidiGuides.h"
@@ -346,31 +347,43 @@ void testOneOriginPerTrackByPrecedence()
     CHECK(store.upsert(fromReaper, "live") >= 0);
     CHECK(store.publish()->guides.front().sourceOrigin == "reaper");
 
-    // The same track from a .mid export: it is not published next to it.
+    // The same track from a .mid export keeps its own row (0.6.6): a file id
+    // names its own source/track/channel and is not collapsed into the live one.
     auto fromFile = trackGuide(3, 0.0, kTrackName, "file:abc123");
     fromFile.kind = "file";
     store.upsert(fromFile, "file");
-    CHECK(store.size() == 1);
-    CHECK(store.publish()->guides.front().id ==
-          juce::String(fromReaper.id.c_str()));
+    CHECK(store.size() == 2);
+    CHECK(store.publish()->guideCount() == 2);
+    CHECK(store.publish()->indexOf(fromReaper.id) == 0);
+    CHECK(store.publish()->indexOf(fromFile.id) == 1);
     CHECK(store.publish()->guides.front().notes == 5);
 
-    // The companion wins over both, and the store says so.
+    // The companion wins over the live reaper source; the file row stays.
     auto fromCompanion = trackGuide(7, 0.0, kTrackName, "companion:{C0M1}");
     fromCompanion.kind = "companion";
     CHECK(store.upsert(fromCompanion, "live") >= 0);
     auto snapshot = store.publish();
-    CHECK(snapshot->guideCount() == 1);
-    CHECK(snapshot->guides.front().id == juce::String(fromCompanion.id));
-    CHECK(snapshot->guides.front().sourceOrigin == "companion");
-    CHECK(snapshot->totalNotes == 7);
+    CHECK(snapshot->guideCount() == 2);
+    const int companionIndex = snapshot->indexOf(fromCompanion.id);
+    const int fileIndex = snapshot->indexOf(fromFile.id);
+    CHECK(companionIndex >= 0);
+    CHECK(fileIndex >= 0);
+    CHECK(snapshot->indexOf(fromReaper.id) < 0);
+    CHECK(snapshot->guides[static_cast<std::size_t>(companionIndex)].sourceOrigin ==
+          "companion");
+    CHECK(snapshot->guides[static_cast<std::size_t>(fileIndex)].notes == 3);
+    CHECK(snapshot->totalNotes == 10);
 
     // Without the companion the reaper guide is the row again (nothing lost).
-    CHECK(store.removeAt(snapshot->indexOf(fromCompanion.id)));
+    CHECK(store.removeAt(companionIndex));
     snapshot = store.publish();
-    CHECK(snapshot->guideCount() == 1);
-    CHECK(snapshot->guides.front().sourceOrigin == "reaper");
-    CHECK(snapshot->guides.front().notes == 5);
+    CHECK(snapshot->guideCount() == 2);
+    const int reaperIndex = snapshot->indexOf(fromReaper.id);
+    CHECK(reaperIndex >= 0);
+    CHECK(snapshot->indexOf(fromFile.id) >= 0);
+    CHECK(snapshot->guides[static_cast<std::size_t>(reaperIndex)].sourceOrigin ==
+          "reaper");
+    CHECK(snapshot->guides[static_cast<std::size_t>(reaperIndex)].notes == 5);
     std::printf("origen: companion > reaper > file, una fila; origen publicado\n");
 }
 } // namespace

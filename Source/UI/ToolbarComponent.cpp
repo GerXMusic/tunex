@@ -5,7 +5,6 @@
 #include "Components/AppFont.h"
 #include "MelodyneIcons.h"
 #include "../Utils/Core/Localization.h"
-#include "../Utils/UI/TimecodeFont.h"
 #include "BinaryData.h"
 
 namespace
@@ -78,60 +77,14 @@ ToolbarComponent::ToolbarComponent()
     auto loadImage = [](const void* data, int size)
     { return juce::ImageFileFormat::loadFrom(data, static_cast<size_t>(size)); };
 
-    recordButton.setImage(loadImage(BinaryData::record_png, BinaryData::record_pngSize));
-    playButton.setImage(loadImage(BinaryData::play_png, BinaryData::play_pngSize));
-    stopButton.setImage(loadImage(BinaryData::stop_png, BinaryData::stop_pngSize));
-    loopButton.setImage(loadImage(BinaryData::cycle_png, BinaryData::cycle_pngSize));
-    auditionButton.setImage(loadImage(BinaryData::audition_png, BinaryData::audition_pngSize));
     undoButton.setImage(loadImage(BinaryData::undo_png, BinaryData::undo_pngSize));
     redoButton.setImage(loadImage(BinaryData::redo_png, BinaryData::redo_pngSize));
-    selectModeButton.setImage(loadImage(BinaryData::select_png, BinaryData::select_pngSize));
-    splitModeButton.setImage(loadImage(BinaryData::split_png, BinaryData::split_pngSize));
-    pitchDrawingModeButton.setImage(loadImage(BinaryData::drawing_png, BinaryData::drawing_pngSize));
-    timingModeButton.setImage(loadImage(BinaryData::timing_png, BinaryData::timing_pngSize));
     logoImage = loadImage(BinaryData::logo_png, BinaryData::logo_pngSize);
 
-    followButton.setImage(loadImage(BinaryData::scroll_png, BinaryData::scroll_pngSize));
-    parametersButton.setImage(loadImage(BinaryData::side_png, BinaryData::side_pngSize));
-    leftPanelButton.setImage(loadImage(BinaryData::tracks_png, BinaryData::tracks_pngSize));
-    trackViewButton.setImage(loadImage(BinaryData::region_png, BinaryData::region_pngSize));
-
-    // Playback is driven by the host (REAPER), so the editor does not show
-    // its own transport. The buttons are kept as state holders for the
-    // existing callbacks, but never added as visible children.
-    addChildComponent(recordButton);
-    addChildComponent(playButton);
-    addChildComponent(stopButton);
-    addChildComponent(loopButton);
-    addChildComponent(followButton);
-    addChildComponent(auditionButton);
     addAndMakeVisible(undoButton);
     addAndMakeVisible(redoButton);
-    addChildComponent(parametersButton);
-    addChildComponent(leftPanelButton);
-    addChildComponent(trackViewButton);
-    // The old four tool buttons are kept as state holders for existing
-    // callbacks, but the Melodyne row below is what the user sees.
-    addChildComponent(selectModeButton);
-    addChildComponent(splitModeButton);
-    addChildComponent(pitchDrawingModeButton);
-    addChildComponent(timingModeButton);
-
-    recordButton.addListener(this);
-    playButton.addListener(this);
-    stopButton.addListener(this);
-    loopButton.addListener(this);
-    followButton.addListener(this);
-    auditionButton.addListener(this);
     undoButton.addListener(this);
     redoButton.addListener(this);
-    parametersButton.addListener(this);
-    leftPanelButton.addListener(this);
-    trackViewButton.addListener(this);
-    selectModeButton.addListener(this);
-    splitModeButton.addListener(this);
-    pitchDrawingModeButton.addListener(this);
-    timingModeButton.addListener(this);
 
     // Melodyne tool strip. 0.3.2 (V2): one shared icon row. Hovering a group
     // with variants drops a vertical column attached under that icon, inside
@@ -169,9 +122,7 @@ ToolbarComponent::ToolbarComponent()
     basicModeButton.setLookAndFeel(&modeButtonLook());
     advancedModeButton.setLookAndFeel(&modeButtonLook());
     styleFlatTextButton(scaleButton);
-    styleFlatTextButton(tempoButton);
     styleFlatTextButton(gridButton);
-    styleFlatTextButton(engineButton);
     bypassButton.setTooltip(TR("engine.bypass_hint"));
     bypassButton.onClick = [this]
     {
@@ -185,54 +136,28 @@ ToolbarComponent::ToolbarComponent()
                                           if (onUiModeChanged) onUiModeChanged(EditorUiMode::Advanced); };
     scaleButton.onClick = [this] { showScaleMenu(); };
     gridButton.onClick = [this] { showGridMenu(); };
-    engineButton.onClick = [this] { if (onEngineClicked) onEngineClicked(); };
-    tempoButton.setMouseCursor(juce::MouseCursor::NormalCursor);
 
     addAndMakeVisible(basicModeButton);
     addAndMakeVisible(advancedModeButton);
     addAndMakeVisible(scaleButton);
-    addAndMakeVisible(tempoButton);
     addAndMakeVisible(gridButton);
     // 0.3.0 (V1): Bypass restaurado en la barra, a la derecha de Rejilla (D-270).
     addAndMakeVisible(bypassButton);
 
-    // The engine summary chip was removed: the engine in use is chosen in the
-    // Motor drawer, and the top bar no longer announces it.
-    addChildComponent(engineButton);
-    engineButton.setVisible(false);
+    statusLabel.setFont(AppFont::getFont(12.0f));
+    statusLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
+    statusLabel.setJustificationType(juce::Justification::centredLeft);
+    statusLabel.setInterceptsMouseClicks(false, false);
+    statusLabel.setVisible(false);
+    addChildComponent(statusLabel);
 
     // Tooltips and captions come from the string table.
     refreshLocalisedText();
 
-    selectModeButton.setToggleState(true, juce::dontSendNotification);
-    followButton.setToggleState(followPlayback, juce::dontSendNotification);
-    auditionButton.setToggleState(false, juce::dontSendNotification);
     undoButton.setEnabled(false);
     redoButton.setEnabled(false);
 
-    // Time label (hidden in the compact Melodyne bar, kept for the API).
-    addChildComponent(timeLabel);
-    timeLabel.setText("00:00.000 / 00:00.000", juce::dontSendNotification);
-    timeLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
-    timeLabel.setJustificationType(juce::Justification::centred);
-    timeLabel.setFont(TimecodeFont::getBoldFont(21.0f).withHorizontalScale(0.92f));
-
-    addChildComponent(zoomLabel);
-    addChildComponent(zoomSlider);
-    zoomLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
-    zoomSlider.setRange(MIN_PIXELS_PER_SECOND, MAX_PIXELS_PER_SECOND, 1.0);
-    zoomSlider.setValue(100.0);
-    zoomSlider.setSkewFactorFromMidPoint(200.0);
-    zoomSlider.setSliderStyle(juce::Slider::LinearHorizontal);
-    zoomSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
-    zoomSlider.addListener(this);
-    zoomSlider.setColour(juce::Slider::backgroundColourId, APP_COLOR_SURFACE_ALT);
-    zoomSlider.setColour(juce::Slider::trackColourId, APP_COLOR_PRIMARY.withAlpha(0.75f));
-    zoomSlider.setColour(juce::Slider::thumbColourId, APP_COLOR_PRIMARY);
-
     addChildComponent(progressBar);
-    addChildComponent(progressLabel);
-    progressLabel.setVisible(false);
     progressBar.setColour(juce::ProgressBar::foregroundColourId,
                           engineColours::defaultProgress());
     progressBar.setColour(juce::ProgressBar::backgroundColourId,
@@ -247,18 +172,14 @@ ToolbarComponent::ToolbarComponent()
 void ToolbarComponent::refreshTheme()
 {
     for (auto* button : {&basicModeButton, &advancedModeButton, &scaleButton,
-                         &tempoButton, &gridButton, &engineButton})
+                         &gridButton})
         styleFlatTextButton(*button);
     styleFlatTextButton(bypassButton);
     undoButton.setColour(Button::buttonColourId, juce::Colours::transparentBlack);
     undoButton.setColour(Button::buttonOnColourId, juce::Colours::transparentBlack);
     redoButton.setColour(Button::buttonColourId, juce::Colours::transparentBlack);
     redoButton.setColour(Button::buttonOnColourId, juce::Colours::transparentBlack);
-    timeLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
-    zoomLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
-    zoomSlider.setColour(juce::Slider::backgroundColourId, APP_COLOR_SURFACE_ALT);
-    zoomSlider.setColour(juce::Slider::trackColourId, APP_COLOR_PRIMARY.withAlpha(0.75f));
-    zoomSlider.setColour(juce::Slider::thumbColourId, APP_COLOR_PRIMARY);
+    statusLabel.setColour(juce::Label::textColourId, APP_COLOR_TEXT_MUTED);
     progressBar.setColour(juce::ProgressBar::backgroundColourId,
                           juce::Colours::transparentBlack);
     themedLogoMode = -1;
@@ -381,20 +302,11 @@ void ToolbarComponent::resized()
     advancedModeButton.setBounds(advancedModeBounds);
     left.removeFromLeft(advancedModeBounds.getRight() - left.getX() + 12);
 
-    // No transport strip: REAPER owns playback. The tools take the space
-    // that the old play/stop/loop group used to reserve.
-    playButton.setBounds({});
-    stopButton.setBounds({});
-    loopButton.setBounds({});
-    followButton.setBounds({});
-    auditionButton.setBounds({});
-    recordButton.setBounds({});
     left.removeFromLeft(10);
 
     // Tools sit in the remaining centre as ONE row of group icons; the
     // submenu grows downward from the hovered icon (see positionSubmenu()).
     const bool compact = getWidth() < 1000;
-    bool showTempo = getWidth() >= 1080;
     const int rightW = getWidth() < 900 ? 250 : (compact ? 300 : 380);
 
     constexpr int kStripSlot = 30;
@@ -436,29 +348,16 @@ void ToolbarComponent::resized()
     placeRight(bypassButton, 36);
     placeRight(gridButton, 48);
 
-    tempoButton.setVisible(showTempo);
-    if (showTempo)
-        placeRight(tempoButton, 58);
-
     placeRight(scaleButton, compact ? 100 : 124);
 
-    engineButton.setVisible(false);
-    engineButton.setBounds({});
-
-    // Old hidden controls and overlays.
-    timeLabel.setVisible(false);
-    zoomLabel.setVisible(false);
-    zoomSlider.setVisible(false);
-    timeCapsuleBounds = {};
-    transportCapsuleBounds = {};
-    leftPanelCapsuleBounds = {};
-    parametersButton.setVisible(false);
-    leftPanelButton.setVisible(false);
-    trackViewButton.setVisible(false);
-    selectModeButton.setVisible(false);
-    splitModeButton.setVisible(false);
-    pitchDrawingModeButton.setVisible(false);
-    timingModeButton.setVisible(false);
+    // Status message sits in the gap between the mode buttons and the tools.
+    const int statusX = advancedModeBounds.getRight() + 12;
+    const int statusRight = toolContainerBounds.getX() - 12;
+    const int statusWidth = juce::jmax(0, statusRight - statusX);
+    statusLabel.setBounds(statusWidth > 24
+                              ? juce::Rectangle<int>(statusX, centreY + 11,
+                                                     statusWidth, 16)
+                              : juce::Rectangle<int>());
 
     if (showingProgress)
         progressBar.setBounds(toolContainerBounds.getX(),
@@ -468,19 +367,6 @@ void ToolbarComponent::resized()
 
 void ToolbarComponent::refreshLocalisedText()
 {
-    selectModeButton.setTooltip(TR("tooltip.select_tool"));
-    splitModeButton.setTooltip(TR("tooltip.split_tool"));
-    pitchDrawingModeButton.setTooltip(TR("tooltip.pitch_drawing_tool"));
-    timingModeButton.setTooltip(TR("tooltip.timing_tool"));
-    followButton.setTooltip(TR("tooltip.auto_scroll"));
-    auditionButton.setTooltip(TR("tooltip.live_audition"));
-    recordButton.setTooltip(TR("tooltip.capture"));
-    playButton.setTooltip(TR("toolbar.play"));
-    stopButton.setTooltip(TR("toolbar.stop"));
-    loopButton.setTooltip(TR("toolbar.loop"));
-    parametersButton.setTooltip(TR("panel.parameters"));
-    leftPanelButton.setTooltip(TR("panel.layers"));
-    refreshTrackViewTooltip();
 #ifdef JUCE_MAC
     undoButton.setTooltip(TR("command.undo") + " (\u2318Z)");
     redoButton.setTooltip(TR("command.redo") + " (\u21e7\u2318Z)");
@@ -495,15 +381,9 @@ void ToolbarComponent::refreshLocalisedText()
     basicModeButton.setButtonText(TR("mode.basic"));
     advancedModeButton.setButtonText(TR("mode.advanced"));
     scaleButton.setButtonText(scaleRootLabel + "  " + scaleModeLabel);
-    tempoButton.setButtonText(tempoLabelText);
     gridButton.setButtonText(gridLabelText);
-    engineButton.setButtonText(engineLabelText);
     scaleButton.setTooltip(TR("editor.scale"));
     gridButton.setTooltip(TR("editor.grid"));
-    tempoButton.setTooltip(TR("editor.tempo"));
-    engineButton.setTooltip(TR("panel.rendering"));
-    refreshTrackViewTooltip();
-    zoomLabel.setText(TR("toolbar.zoom"), juce::dontSendNotification);
     resized();
 }
 
@@ -873,23 +753,10 @@ void ToolbarComponent::setScaleSummary(const juce::String& root,
     resized();
 }
 
-void ToolbarComponent::setTempoSummary(const juce::String& text)
-{
-    tempoLabelText = text;
-    tempoButton.setButtonText(tempoLabelText);
-}
-
 void ToolbarComponent::setGridSummary(const juce::String& text)
 {
     gridLabelText = text;
     gridButton.setButtonText(gridLabelText);
-}
-
-void ToolbarComponent::setEngineSummary(const juce::String& text)
-{
-    engineLabelText = text;
-    engineButton.setButtonText(engineLabelText);
-    resized();
 }
 
 void ToolbarComponent::showScaleMenu()
@@ -973,110 +840,14 @@ void ToolbarComponent::showGridMenu()
 
 void ToolbarComponent::buttonClicked(juce::Button* button)
 {
-    if (button == &recordButton)
-    {
-        if (onToggleRecord)
-            onToggleRecord(recordButton.getToggleState());
-    }
-    else if (button == &playButton)
-    {
-        if (isPlaying)
-        {
-            if (onPause)
-                onPause();
-        }
-        else if (onPlay)
-            onPlay();
-    }
-    else if (button == &stopButton && onStop)
-        onStop();
-    else if (button == &loopButton)
-    {
-        loopEnabled = !loopEnabled;
-        loopButton.setToggleState(loopEnabled, juce::dontSendNotification);
-        if (onToggleLoop)
-            onToggleLoop(loopEnabled);
-    }
-    else if (button == &selectModeButton)
-        setEditMode(EditMode::Select);
-    else if (button == &splitModeButton)
-        setEditMode(EditMode::Split);
-    else if (button == &pitchDrawingModeButton)
-        setEditMode(EditMode::PitchDrawing);
-    else if (button == &timingModeButton)
-        setEditMode(EditMode::Timing);
-    else if (button == &followButton)
-        followPlayback = followButton.getToggleState();
-    else if (button == &auditionButton)
-    {
-        if (onToggleAudition)
-            onToggleAudition(auditionButton.getToggleState());
-    }
-    else if (button == &undoButton && onUndo)
+    if (button == &undoButton && onUndo)
         onUndo();
     else if (button == &redoButton && onRedo)
         onRedo();
-    else if (button == &parametersButton)
-    {
-        parametersVisible = parametersButton.getToggleState();
-        if (onToggleParameters)
-            onToggleParameters(parametersVisible);
-    }
-    else if (button == &leftPanelButton)
-    {
-        if (onToggleLeftPanel)
-            onToggleLeftPanel(leftPanelButton.getToggleState());
-    }
-    else if (button == &trackViewButton)
-    {
-        refreshTrackViewTooltip();
-        if (onTrackViewModeChanged)
-            onTrackViewModeChanged(trackViewButton.getToggleState());
-    }
-}
-
-void ToolbarComponent::sliderValueChanged(juce::Slider* slider)
-{
-    if (slider == &zoomSlider && onZoomChanged)
-        onZoomChanged(static_cast<float>(slider->getValue()));
-}
-
-void ToolbarComponent::setPlaying(bool playing)
-{
-    isPlaying = playing;
-    playButton.setToggleState(playing, juce::dontSendNotification);
-}
-
-void ToolbarComponent::setTransportEnabled(bool enabled)
-{
-    transportEnabled = enabled;
-    recordButton.setEnabled(enabled);
-    const bool hostControls = enabled && hostTransportAvailable;
-    stopButton.setEnabled(hostControls);
-    playButton.setEnabled(hostControls);
-    loopButton.setEnabled(hostControls);
-}
-
-void ToolbarComponent::setHostTransportAvailable(bool available)
-{
-    if (hostTransportAvailable == available)
-        return;
-    hostTransportAvailable = available;
-    if (!available)
-    {
-        isPlaying = false;
-        playButton.setToggleState(false, juce::dontSendNotification);
-    }
-    setTransportEnabled(transportEnabled);
-    repaint();
 }
 
 void ToolbarComponent::setToolGroupEnabled(bool enabled)
 {
-    selectModeButton.setEnabled(enabled);
-    splitModeButton.setEnabled(enabled);
-    pitchDrawingModeButton.setEnabled(enabled);
-    timingModeButton.setEnabled(enabled);
     toolGroupStrip.setToolsEnabled(enabled);
     if (submenuOverlay != nullptr)
         submenuOverlay->strip.setToolsEnabled(enabled);
@@ -1084,29 +855,8 @@ void ToolbarComponent::setToolGroupEnabled(bool enabled)
     gridButton.setEnabled(enabled);
 }
 
-void ToolbarComponent::setCurrentTime(double time)
-{
-    currentTime = time;
-    updateTimeDisplay();
-}
-
-void ToolbarComponent::setTotalTime(double time)
-{
-    totalTime = time;
-    updateTimeDisplay();
-}
-
 void ToolbarComponent::setEditMode(EditMode mode)
 {
-    currentEditModeInt = static_cast<int>(mode);
-    selectModeButton.setToggleState(mode == EditMode::Select,
-                                    juce::dontSendNotification);
-    splitModeButton.setToggleState(mode == EditMode::Split,
-                                   juce::dontSendNotification);
-    pitchDrawingModeButton.setToggleState(mode == EditMode::PitchDrawing,
-                                          juce::dontSendNotification);
-    timingModeButton.setToggleState(mode == EditMode::Timing,
-                                    juce::dontSendNotification);
     // Keep the visible Melodyne row in step with shortcut / menu changes.
     // 0.3.0 (V2): the node curve is its own group; Pitch moves the body and
     // stays in Select.
@@ -1117,67 +867,6 @@ void ToolbarComponent::setEditMode(EditMode mode)
     if (!isAdvancedOnlyTool(activeTool) || uiMode != EditorUiMode::Advanced)
         activeTool = mapped;
     updateToolButtonStates();
-}
-
-void ToolbarComponent::setZoom(float pixelsPerSecond)
-{
-    zoomSlider.setValue(pixelsPerSecond, juce::dontSendNotification);
-}
-
-void ToolbarComponent::setLoopEnabled(bool enabled)
-{
-    loopEnabled = enabled;
-    loopButton.setToggleState(loopEnabled, juce::dontSendNotification);
-}
-
-void ToolbarComponent::setAuditionEnabled(bool enabled)
-{
-    auditionButton.setToggleState(enabled, juce::dontSendNotification);
-}
-
-void ToolbarComponent::setParametersVisible(bool visible)
-{
-    parametersVisible = visible;
-    parametersButton.setToggleState(parametersVisible, juce::dontSendNotification);
-}
-
-void ToolbarComponent::setLeftPanelAvailable(bool available)
-{
-    if (leftPanelAvailable == available)
-        return;
-    leftPanelAvailable = available;
-    leftPanelButton.setVisible(false);
-    resized();
-    repaint();
-}
-
-void ToolbarComponent::setLeftPanelVisible(bool visible)
-{
-    leftPanelButton.setToggleState(visible, juce::dontSendNotification);
-}
-
-void ToolbarComponent::setTrackViewAvailable(bool available)
-{
-    if (trackViewAvailable == available)
-        return;
-    trackViewAvailable = available;
-    // 2026-11-28: el boton de la barra se retiro; se conserva el estado y la
-    // API para los comandos/menus, pero no se muestra.
-    trackViewButton.setVisible(false);
-    resized();
-}
-
-void ToolbarComponent::setTrackViewMode(bool track)
-{
-    trackViewButton.setToggleState(track, juce::dontSendNotification);
-    refreshTrackViewTooltip();
-}
-
-void ToolbarComponent::refreshTrackViewTooltip()
-{
-    trackViewButton.setTooltip(TR(trackViewButton.getToggleState()
-                                      ? "tooltip.region_view_track"
-                                      : "tooltip.region_view_clip"));
 }
 
 void ToolbarComponent::setUndoRedoEnabled(bool undoEnabled, bool redoEnabled)
@@ -1195,7 +884,6 @@ void ToolbarComponent::showProgress(const juce::String& message)
     if (!renderColourActive)
         progressBar.setColour(juce::ProgressBar::foregroundColourId,
                               engineColours::defaultProgress());
-    progressLabel.setVisible(false);
     progressBar.setVisible(true);
     progressValue = -1.0;
     resized();
@@ -1210,21 +898,11 @@ void ToolbarComponent::setProgress(float progress)
 
 void ToolbarComponent::setStatusMessage(const juce::String& message)
 {
-    juce::ignoreUnused(message);
-}
-
-void ToolbarComponent::updateTimeDisplay()
-{
-    timeLabel.setText(formatTime(currentTime) + " / " + formatTime(totalTime),
-                      juce::dontSendNotification);
-}
-
-juce::String ToolbarComponent::formatTime(double seconds)
-{
-    const int mins = static_cast<int>(seconds) / 60;
-    const int secs = static_cast<int>(seconds) % 60;
-    const int ms = static_cast<int>((seconds - std::floor(seconds)) * 1000);
-    return juce::String::formatted("%02d:%02d.%03d", mins, secs, ms);
+    statusLabel.setText(message, juce::dontSendNotification);
+    statusLabel.setTooltip(message);
+    statusLabel.setVisible(message.isNotEmpty());
+    resized();
+    repaint();
 }
 
 void ToolbarComponent::mouseDown(const juce::MouseEvent& e)
@@ -1256,27 +934,6 @@ void ToolbarComponent::mouseDoubleClick(const juce::MouseEvent& e)
 
 void ToolbarComponent::setPluginMode(bool isPlugin)
 {
-    // The host owns playback in every mode, so the transport stays hidden.
     pluginMode = isPlugin;
-    playButton.setVisible(false);
-    stopButton.setVisible(false);
-    loopButton.setVisible(false);
-    followButton.setVisible(false);
-    auditionButton.setVisible(false);
-    resized();
-}
-
-void ToolbarComponent::setRecordControlVisible(bool visible)
-{
-    recordButton.setVisible(visible);
-    if (!visible)
-        recordButton.setToggleState(false, juce::dontSendNotification);
-    resized();
-    repaint();
-}
-
-void ToolbarComponent::setRecordArmed(bool armed)
-{
-    recordButton.setToggleState(armed, juce::dontSendNotification);
 }
 

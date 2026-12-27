@@ -7,8 +7,7 @@
 // El color publicado (D-405 §5) sale del ORDEN ESTABLE de las fuentes, no de un
 // hash: las ocho primeras pistas de origen distintas tienen ocho colores
 // distintos. Aqui se fija la paleta por rango; la no-colision con fuentes
-// reales se mide en MidiGuideOwnerRoutingTests. El selector FNV antiguo queda
-// solo como API heredada (`colourForSourceId`).
+// reales se mide en MidiGuideOwnerRoutingTests.
 #include "TestAssert.h"
 
 #include "../Source/Models/MidiGuideSourceStyle.h"
@@ -115,29 +114,11 @@ void testRoleFallsBackToLabel()
     std::printf("role: JSON viejo cae a la etiqueta\n");
 }
 
-juce::uint32 fnv1a32(const juce::String& text)
+void testIdentityIgnoresTake()
 {
-    juce::uint32 hash = 2166136261u;
-    const auto utf8 = text.toUTF8();
-    for (const char* p = utf8.getAddress(); p != nullptr && *p != '\0'; ++p)
-    {
-        hash ^= static_cast<juce::uint32>(static_cast<unsigned char>(*p));
-        hash *= 16777619u;
-    }
-    return hash;
-}
-
-void testColourIsDeterministicPerTrack()
-{
-    const auto colours = midiGuideSource::palette();
-    CHECK(colours.size() == 8);
-
     const juce::String guid = "{5F05AA6E-2AF4-4B34-B772-7C516AD5476C}";
     const juce::String take1 = "reaper:" + guid + ":take1";
     const juce::String take2 = "reaper:" + guid + ":take2";
-
-    // Dos tomas de la misma pista comparten IDENTIDAD (lo que agrupa el color
-    // desde D-405) y, por tanto, color en la paleta heredada.
     GuideSource first;
     first.id = take1.toStdString();
     first.label = "Lead take1";
@@ -148,8 +129,6 @@ void testColourIsDeterministicPerTrack()
     CHECK(midiGuideSource::identityFor(first) == "name:Lead");
     CHECK(midiGuideSource::identityFor(first) ==
           midiGuideSource::identityFor(second));
-
-    // Sin track_name la identidad es el GUID de la pista: tambien comparten.
     GuideSource oldFirst = first;
     oldFirst.trackName.clear();
     GuideSource oldSecond = oldFirst;
@@ -157,30 +136,9 @@ void testColourIsDeterministicPerTrack()
     CHECK(midiGuideSource::identityFor(oldFirst) == "reaper:" + guid);
     CHECK(midiGuideSource::identityFor(oldFirst) ==
           midiGuideSource::identityFor(oldSecond));
-
-    // Paleta heredada (FNV): sigue siendo determinista por pista.
-    const auto colour1 = midiGuideSource::colourForSourceId(take1);
-    const auto colour2 = midiGuideSource::colourForSourceId(take2);
-    CHECK(colour1 == colour2);
-    CHECK(colours.contains(colour1));
-    CHECK(colour1.startsWith("#"));
-    CHECK(colour1.length() == 7);
-
-    const auto expectedIndex = static_cast<int>(
-        fnv1a32("reaper:" + guid) % 8u);
-    CHECK(colour1 == colours[expectedIndex]);
-
-    // Id no parseable: la identidad es el nombre de pista.
-    const auto fallback = midiGuideSource::colourForSourceId("live:Lead", "Lead");
-    CHECK(colours.contains(fallback));
-    CHECK(midiGuideSource::colourForSourceId("live:otro", "Lead") == fallback);
-
-    std::printf("colour: dos tomas comparten identidad, FNV %d (heredado)\n",
-                expectedIndex);
+    std::printf("identity: dos tomas comparten identidad\n");
 }
 
-// V5/D-405 §5: la paleta por rango. Los ocho primeros rangos son ocho colores
-// distintos; el noveno vuelve al primero (limite documentado: la paleta tiene 8).
 void testColourByStableRank()
 {
     const auto colours = midiGuideSource::palette();
@@ -197,18 +155,6 @@ void testColourByStableRank()
     CHECK(midiGuideSource::colourForRank(9) ==
           midiGuideSource::colourForRank(1));
     std::printf("colour: 8 rangos -> 8 colores distintos, sin hash\n");
-}
-
-// Un id con el formato R10 pero GUID vacio no es parseable: no revienta y usa
-// el nombre (o el id) como identidad.
-void testColourHandlesOddIds()
-{
-    const auto colours = midiGuideSource::palette();
-    CHECK(colours.contains(midiGuideSource::colourForSourceId("reaper:")));
-    CHECK(colours.contains(
-        midiGuideSource::colourForSourceId("reaper::take")));
-    CHECK(colours.contains(midiGuideSource::colourForSourceId("")));
-    std::printf("colour: ids raros no rompen la paleta\n");
 }
 
 // V6/D-407: la regla unica del switch de color, compartida por las dos
@@ -237,9 +183,8 @@ int main()
     testRoleIgnoresTake();
     testRoleFallsBackToLabel();
     testSpanishRoleTokens();
-    testColourIsDeterministicPerTrack();
+    testIdentityIgnoresTake();
     testColourByStableRank();
-    testColourHandlesOddIds();
     testColourForRowSwitch();
 
     std::printf("MidiGuideSourceStyleTests: all checks passed\n");

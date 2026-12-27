@@ -89,7 +89,6 @@ void PianoRollComponent::applyDocumentSelection()
   if (documentSelectionAvailable())
     documentNoteSelection->applyToNotes();
   updatePitchToolHandlesFromSelection();
-  updatePreviewButtonBounds();
   repaint();
 }
 

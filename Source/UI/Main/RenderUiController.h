@@ -4,7 +4,7 @@
 #pragma once
 
 #include "../../JuceHeader.h"
-#include "../ParameterPanel.h"
+#include "RenderState.h"
 
 class MainComponent;
 
@@ -26,7 +26,7 @@ public:
   void flushDirtyBlocks();
   bool flushDirtyBlocksForHostPlay();
   void rerenderEditedNotes();
-  void showRenderStatus(ParameterPanel::RenderStatus status);
+  void showRenderStatus(RenderStatus status);
   // Defined in RenderCompletion.cpp: the backend render's closing path.
   void finishBackendRender(bool success);
 

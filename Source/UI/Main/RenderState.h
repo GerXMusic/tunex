@@ -22,6 +22,15 @@
  * rango F0 sucio, sin render pendiente y sin flush del backend. Las dos
  * primeras condiciones viven en `Project`, asi que las pasa el dueno.
  */
+// Status line of the last render shown in the Motor drawer.
+enum class RenderStatus
+{
+    None,
+    Rendering,
+    Done,
+    Failed
+};
+
 struct RenderState
 {
     enum class Phase

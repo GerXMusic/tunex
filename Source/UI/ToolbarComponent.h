@@ -60,7 +60,6 @@ private:
 
 class ToolbarComponent : public juce::Component,
                          public juce::Button::Listener,
-                         public juce::Slider::Listener,
                          private juce::Timer
 {
 public:
@@ -79,36 +78,17 @@ public:
     void refreshLocalisedText();
     /** Recreates the accent-tinted logo and control colours for the theme. */
     void refreshTheme();
-    void sliderValueChanged(juce::Slider *slider) override;
 
-    void setPlaying(bool playing);
-    void setTransportEnabled(bool enabled);
-    // False when the plugin cannot drive the host transport (non-ARA plugin
-    // mode): play / stop / cycle stay disabled, only capture remains usable.
-    void setHostTransportAvailable(bool available);
-    bool isHostTransportAvailable() const { return hostTransportAvailable; }
     void setToolGroupEnabled(bool enabled);
-    void setCurrentTime(double time);
-    void setTotalTime(double time);
     void setEditMode(EditMode mode);
-    void setZoom(float pixelsPerSecond); // Update zoom slider without triggering callback
-    void setLoopEnabled(bool enabled);
-    void setAuditionEnabled(bool enabled);
-    void setParametersVisible(bool visible);
-    void setLeftPanelVisible(bool visible);
-    // Left-panel group is ARA only; hidden (and takes no space) otherwise.
-    void setLeftPanelAvailable(bool available);
     void setUndoRedoEnabled(bool undoEnabled, bool redoEnabled);
     bool isFollowPlayback() const { return followPlayback; }
-    bool isLoopEnabled() const { return loopEnabled; }
 
     // ── Melodyne/SynthV editor chrome ──────────────────────────────
     void setUiMode(EditorUiMode mode);
     EditorUiMode getUiMode() const { return uiMode; }
     void setScaleSummary(const juce::String& root, const juce::String& mode);
-    void setTempoSummary(const juce::String& text);
     void setGridSummary(const juce::String& text);
-    void setEngineSummary(const juce::String& text);
     void setActiveTool(EditorTool tool);
     EditorTool getActiveTool() const { return activeTool; }
 
@@ -157,8 +137,6 @@ public:
 
     // Plugin mode
     void setPluginMode(bool isPlugin);
-    void setRecordControlVisible(bool visible);
-    void setRecordArmed(bool armed);
     // Tarea 2 (2026-11-22): bypass del documento (D-260) en la barra superior,
     // a la derecha del grupo de escala/tiempo/rejilla. Icono tipo Melodyne.
     void setBypassState(bool active);
@@ -188,7 +166,14 @@ public:
     /// Colour currently on the progress bar (tests and control channel).
     juce::Colour getProgressBarColour() const;
 
+    // Non-modal status line (IMainView::setStatusMessage): visible in the bar
+    // while the message is non-empty.
     void setStatusMessage(const juce::String &message);
+    juce::String getStatusMessage() const { return statusLabel.getText(); }
+    bool isStatusMessageVisible() const
+    {
+        return statusLabel.isVisible() && statusLabel.getText().isNotEmpty();
+    }
 
     std::function<void()> onPlay;
     std::function<void()> onPause;
@@ -214,46 +199,21 @@ public:
     std::function<void(bool)> onSnapToScaleChanged;
     std::function<void(int)> onGridDivisionSelected;
     std::function<void()> onEngineClicked;
-    // Clip / Track view toggle (ARA only). Hidden until made available.
-    void setTrackViewAvailable(bool available);
-    void setTrackViewMode(bool track);
     std::function<void(bool)> onTrackViewModeChanged; // true = Track mode
     // Note: Removed onRender - Melodyne-style: edits automatically trigger real-time processing
 
 private:
-    void updateTimeDisplay();
-    juce::String formatTime(double seconds);
     void updateThemedLogo();
 
-    ToggleButton recordButton;
-    ToggleButton playButton;
-    Button stopButton;
-    ToggleButton loopButton;
     juce::Image logoImage;
     juce::Image themedLogo;
     int themedLogoMode = -1;
     int themedLogoHue = -1;
 
     bool pluginMode = false;
-    bool hostTransportAvailable = true;
-    bool transportEnabled = false;
-    // Note: Removed renderButton - Melodyne-style: automatic real-time processing
 
-    // Edit mode buttons
-    ToggleButton selectModeButton;
-    ToggleButton splitModeButton;
-    ToggleButton pitchDrawingModeButton;
-    ToggleButton timingModeButton;
-    ToggleButton followButton;
-    ToggleButton auditionButton;
     Button undoButton;
     Button redoButton;
-    ToggleButton parametersButton;
-    ToggleButton leftPanelButton; // sits in its own group between logo and transport
-    bool leftPanelAvailable = false;
-    ToggleButton trackViewButton;
-    bool trackViewAvailable = false;
-    void refreshTrackViewTooltip();
 
     // Melodyne/SynthV chrome.
     toolIconStrip::Strip toolGroupStrip;
@@ -268,18 +228,14 @@ private:
     juce::TextButton basicModeButton { "Basic" };
     juce::TextButton advancedModeButton { "Advanced" };
     juce::TextButton scaleButton;
-    juce::TextButton tempoButton;
     juce::TextButton gridButton;
     BypassIconButton bypassButton;
     bool bypassActive = false;
-    juce::TextButton engineButton;
     EditorUiMode uiMode = EditorUiMode::Basic;
     EditorTool activeTool = EditorTool::Main;
     juce::String scaleRootLabel { "C" };
     juce::String scaleModeLabel { "Major" };
-    juce::String tempoLabelText { "120.00" };
     juce::String gridLabelText { "1/4" };
-    juce::String engineLabelText { "Classic" };
     juce::Rectangle<int> basicModeBounds;
     juce::Rectangle<int> advancedModeBounds;
     juce::Rectangle<int> rightGroupBounds;
@@ -288,33 +244,20 @@ private:
     void updateModeButtonStates();
     void updateToolButtonStates();
     juce::Rectangle<int> toolContainerBounds;    // For drawing container background
-    juce::Rectangle<int> transportCapsuleBounds; // For drawing transport capsule background
-    juce::Rectangle<int> leftPanelCapsuleBounds; // For drawing the left-panel group background
-    juce::Rectangle<int> timeCapsuleBounds;      // For drawing centered time capsule
 
-    juce::Label timeLabel;
-
-    juce::Slider zoomSlider;
-    juce::Label zoomLabel;
+    // Non-modal status message label.
+    juce::Label statusLabel;
 
     // Progress components
     double progressValue = 0.0; // Must be declared before progressBar
     juce::ProgressBar progressBar{progressValue};
-    juce::Label progressLabel;
     bool showingProgress = false;
     // A1 (D-410): true while the bar carries a render's engine colour, so the
     // per-step `showProgress` messages do not reset it and `hideProgress`
     // restores the default colour when the pass closes (success or failure).
     bool renderColourActive = false;
 
-    bool parametersVisible = false;
-
-    double currentTime = 0.0;
-    double totalTime = 0.0;
-    bool isPlaying = false;
     bool followPlayback = true;
-    bool loopEnabled = false;
-    int currentEditModeInt = 0;
 
 #if JUCE_MAC
     juce::ComponentDragger dragger;

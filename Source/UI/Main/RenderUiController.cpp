@@ -45,7 +45,7 @@ void RenderUiController::resynthesizeIncremental()
       owner.pianoRoll.getRenderIndicatorEngine(indicatorStart, indicatorEnd));
   owner.toolbar.setProgress(-1.0f);
   owner.setToolGroupEnabled(false);
-  owner.showRenderStatus(ParameterPanel::RenderStatus::Rendering);
+  owner.showRenderStatus(RenderStatus::Rendering);
 
   if (owner.isPluginMode() && owner.onRequestBackendRender)
   {
@@ -115,8 +115,8 @@ void RenderUiController::resynthesizeIncremental()
 
         safeThis->setToolGroupEnabled(true);
         safeThis->toolbar.hideProgress();
-        safeThis->showRenderStatus(success ? ParameterPanel::RenderStatus::Done
-                                           : ParameterPanel::RenderStatus::Failed);
+        safeThis->showRenderStatus(success ? RenderStatus::Done
+                                           : RenderStatus::Failed);
 
         if (!success)
         {
@@ -483,21 +483,27 @@ void RenderUiController::rerenderEditedNotes()
     owner.onPitchEditFinished();
 }
 
-void RenderUiController::showRenderStatus(ParameterPanel::RenderStatus status)
+void RenderUiController::showRenderStatus(RenderStatus status)
 {
   const auto engine = owner.editorController ? owner.editorController->getSynthesisEngineType()
                                        : defaultSynthesisEngineType();
-  owner.parameterPanel.setRenderStatus(status, engine);
-  const char *text = status == ParameterPanel::RenderStatus::Rendering ? "Rendering…"
-                     : status == ParameterPanel::RenderStatus::Done    ? "Last render: "
-                     : status == ParameterPanel::RenderStatus::Failed  ? "Render failed"
-                                                                       : "";
-  juce::String summary = text;
-  if (status == ParameterPanel::RenderStatus::Done ||
-      status == ParameterPanel::RenderStatus::Failed)
-    summary += engine == SynthesisEngineType::Vocoder   ? "Neural"
-               : engine == SynthesisEngineType::Pitchcore ? "Pitchcore"
-                                                          : "Classic";
-  owner.enginePanel.setRenderStatusText(summary);
+  const char *engineKey = "param.engine_vocoder";
+  switch (engine)
+  {
+  case SynthesisEngineType::Psola:     engineKey = "param.engine_psola"; break;
+  case SynthesisEngineType::Pitchcore: engineKey = "param.engine_pitchcore"; break;
+  case SynthesisEngineType::Vocoder:   break;
+  }
+  const auto engineName = TR(engineKey);
+  const char *key = "status.render_none";
+  switch (status)
+  {
+  case RenderStatus::Rendering: key = "status.rendering"; break;
+  case RenderStatus::Done:      key = "status.rendered"; break;
+  case RenderStatus::Failed:    key = "status.render_failed"; break;
+  case RenderStatus::None:      break;
+  }
+  owner.enginePanel.setRenderStatusText(
+      TR(key).replace("{engine}", engineName));
 }
 

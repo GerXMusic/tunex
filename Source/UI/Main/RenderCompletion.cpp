@@ -21,8 +21,7 @@ void RenderUiController::finishBackendRender(bool success)
   owner.pushSweepState();
   owner.setToolGroupEnabled(true);
   owner.toolbar.hideProgress();
-  owner.showRenderStatus(success ? ParameterPanel::RenderStatus::Done
-                           : ParameterPanel::RenderStatus::Failed);
+  owner.showRenderStatus(success ? RenderStatus::Done : RenderStatus::Failed);
 
   // P1b: el flush de Play acabo; se limpian los bloques renderizados (misma
   // operacion que la ruta standalone), se baja la cadena y se arranca.

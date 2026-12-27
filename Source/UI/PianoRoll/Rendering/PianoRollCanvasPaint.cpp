@@ -307,7 +307,6 @@ void PianoRollComponent::resized()
       bounds.getHeight() - horizontalScrollBarSize - headerHeight);
 
   updateScrollBars();
-  updatePreviewButtonBounds();
   updatePitchDrawingConfirmationPopup();
 }
 
@@ -326,10 +325,8 @@ void PianoRollComponent::drawGrid(juce::Graphics &g, bool drawRowBackgrounds,
   const bool scaleViewActive =
       selectedScaleMode != ScaleMode::None &&
       selectedScaleMode != ScaleMode::Chromatic;
-  params.scaleMode = scaleViewActive
-                         ? previewScaleMode.value_or(selectedScaleMode)
-                         : selectedScaleMode;
-  params.scaleRootNote = previewScaleRootNote.value_or(selectedScaleRootNote);
+  params.scaleMode = selectedScaleMode;
+  params.scaleRootNote = selectedScaleRootNote;
   params.pitchAxisOffsetSemitones =
       ScaleUtils::getReferenceOffsetSemitones(pitchReferenceHz);
   params.timelineDisplayMode = timelineDisplayMode;
@@ -491,10 +488,8 @@ void PianoRollComponent::drawPianoKeys(juce::Graphics &g)
   // 0.4.1 (V4): the manual scale is shown whenever one is active; the
   // estimated tonic is an independent mark and is visible even with the snap
   // chromatic or off.
-  const ScaleMode manualScaleMode =
-      previewScaleMode.value_or(selectedScaleMode);
-  const int manualScaleRootNote =
-      previewScaleRootNote.value_or(selectedScaleRootNote);
+  const ScaleMode manualScaleMode = selectedScaleMode;
+  const int manualScaleRootNote = selectedScaleRootNote;
   const int estimatedTonicRootNote =
       project != nullptr && project->hasDetectedKey()
           ? project->getDetectedScaleRootNote()

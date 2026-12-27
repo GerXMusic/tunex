@@ -15,16 +15,14 @@
 namespace
 {
 constexpr float aboutNoticesFontSize = 12.0f;
-const juce::Colour updateLogScrollbarTrack(0xFF0D0B0Bu);
-const juce::Colour updateLogScrollbarThumb(0xFF565656u);
 
 void styleUpdateButton(juce::TextButton &button)
 {
   button.setLookAndFeel(&DarkLookAndFeel::getInstance());
-  button.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF5B5B5Bu));
-  button.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xFF3E3E3Eu));
-  button.setColour(juce::TextButton::textColourOffId, juce::Colour(0xFFEFEFEFu));
-  button.setColour(juce::TextButton::textColourOnId, juce::Colour(0xFFEFEFEFu));
+  button.setColour(juce::TextButton::buttonColourId, APP_COLOR_BUTTON);
+  button.setColour(juce::TextButton::buttonOnColourId, APP_COLOR_BUTTON_ACTIVE);
+  button.setColour(juce::TextButton::textColourOffId, APP_COLOR_TEXT_PRIMARY);
+  button.setColour(juce::TextButton::textColourOnId, APP_COLOR_TEXT_PRIMARY);
   button.setMouseCursor(juce::MouseCursor::PointingHandCursor);
 }
 
@@ -33,9 +31,12 @@ void styleUpdateLogScrollBars(juce::Component &component)
   if (auto *scrollBar = dynamic_cast<juce::ScrollBar *>(&component))
   {
     scrollBar->setLookAndFeel(&DarkLookAndFeel::getInstance());
-    scrollBar->setColour(juce::ScrollBar::backgroundColourId, updateLogScrollbarTrack);
-    scrollBar->setColour(juce::ScrollBar::trackColourId, updateLogScrollbarTrack);
-    scrollBar->setColour(juce::ScrollBar::thumbColourId, updateLogScrollbarThumb);
+    scrollBar->setColour(juce::ScrollBar::backgroundColourId,
+                         APP_COLOR_SCROLLBAR_TRACK);
+    scrollBar->setColour(juce::ScrollBar::trackColourId,
+                         APP_COLOR_SCROLLBAR_TRACK);
+    scrollBar->setColour(juce::ScrollBar::thumbColourId,
+                         APP_COLOR_SCROLLBAR_THUMB);
   }
 
   for (int i = 0; i < component.getNumChildComponents(); ++i)
@@ -61,7 +62,7 @@ public:
         juce::dontSendNotification);
     noticesEditor.applyFontToAllText(AppFont::getFont(aboutNoticesFontSize));
     noticesEditor.setColour(juce::TextEditor::backgroundColourId,
-                            juce::Colour(0xFF191717u));
+                            APP_COLOR_SURFACE);
     noticesEditor.setColour(juce::TextEditor::textColourId,
                             APP_COLOR_TEXT_PRIMARY);
     noticesEditor.setColour(juce::TextEditor::outlineColourId,
@@ -71,11 +72,11 @@ public:
     noticesEditor.setColour(juce::TextEditor::shadowColourId,
                             juce::Colours::transparentBlack);
     noticesEditor.setColour(juce::ScrollBar::backgroundColourId,
-                            updateLogScrollbarTrack);
+                            APP_COLOR_SCROLLBAR_TRACK);
     noticesEditor.setColour(juce::ScrollBar::trackColourId,
-                            updateLogScrollbarTrack);
+                            APP_COLOR_SCROLLBAR_TRACK);
     noticesEditor.setColour(juce::ScrollBar::thumbColourId,
-                            updateLogScrollbarThumb);
+                            APP_COLOR_SCROLLBAR_THUMB);
     noticesEditor.setLookAndFeel(&DarkLookAndFeel::getInstance());
     styleUpdateLogScrollBars(noticesEditor);
     addAndMakeVisible(noticesEditor);
@@ -108,8 +109,10 @@ public:
   void paint(juce::Graphics &g) override
   {
     auto bounds = getLocalBounds().toFloat();
-    g.setColour(juce::Colour(0xFF333333u));
+    g.setColour(APP_COLOR_SURFACE_RAISED);
     g.fillRoundedRectangle(bounds, 7.0f);
+    g.setColour(APP_COLOR_BORDER);
+    g.drawRoundedRectangle(bounds.reduced(0.5f), 7.0f, 1.0f);
   }
 
   std::function<void()> onClose;
@@ -123,7 +126,7 @@ class AboutDialog : public juce::DialogWindow
 {
 public:
   explicit AboutDialog(juce::Component *parent)
-      : juce::DialogWindow("", APP_COLOR_BACKGROUND, true)
+      : juce::DialogWindow("", APP_COLOR_SURFACE, true)
   {
     setOpaque(false);
     setUsingNativeTitleBar(false);

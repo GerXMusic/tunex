@@ -22,7 +22,6 @@ void HostTransportController::play()
     if (owner.onRequestHostPlayState)
       owner.onRequestHostPlayState(true);
     owner.isPlaying = true;
-    owner.toolbar.setPlaying(true);
     owner.pianoRoll.setPlaybackActive(true);
     return;
   }
@@ -30,7 +29,6 @@ void HostTransportController::play()
   if (!project || project->getAudioData().waveform.getNumSamples() == 0)
   {
     owner.isPlaying = false;
-    owner.toolbar.setPlaying(false);
     owner.pianoRoll.setPlaybackActive(false);
     return;
   }
@@ -48,12 +46,10 @@ void HostTransportController::play()
     {
       audioEngine->seek(loopRange.startSeconds);
       owner.pianoRoll.setCursorTime(loopRange.startSeconds);
-      owner.toolbar.setCurrentTime(loopRange.startSeconds);
     }
   }
 
   owner.isPlaying = true;
-  owner.toolbar.setPlaying(true);
   owner.pianoRoll.setPlaybackActive(true);
   audioEngine->play();
 }
@@ -74,7 +70,6 @@ void HostTransportController::pause()
     if (owner.onRequestHostPlayState)
       owner.onRequestHostPlayState(false);
     owner.isPlaying = false;
-    owner.toolbar.setPlaying(false);
     owner.pianoRoll.setPlaybackActive(false);
     return;
   }
@@ -84,7 +79,6 @@ void HostTransportController::pause()
   if (!audioEngine)
     return;
   owner.isPlaying = false;
-  owner.toolbar.setPlaying(false);
   owner.pianoRoll.setPlaybackActive(false);
   audioEngine->pause();
 }
@@ -104,7 +98,6 @@ void HostTransportController::stop()
     if (owner.onRequestHostStop)
       owner.onRequestHostStop();
     owner.isPlaying = false;
-    owner.toolbar.setPlaying(false);
     owner.pianoRoll.setPlaybackActive(false);
     owner.seek(0.0);
     return;
@@ -115,7 +108,6 @@ void HostTransportController::stop()
   if (!audioEngine)
     return;
   owner.isPlaying = false;
-  owner.toolbar.setPlaying(false);
   owner.pianoRoll.setPlaybackActive(false);
   audioEngine->stop();
   // With Auto Scroll off, don't jump the view back to the start.
@@ -133,7 +125,6 @@ void HostTransportController::seek(double time, bool scrollToCursor)
       owner.onRequestHostSeek(owner.pianoRoll.projectToTimeline(time));
     owner.pendingCursorTime.store(time);
     owner.pianoRoll.setCursorTime(time);
-    owner.toolbar.setCurrentTime(time);
     return;
   }
 
@@ -144,7 +135,6 @@ void HostTransportController::seek(double time, bool scrollToCursor)
   audioEngine->seek(time);
   owner.pendingCursorTime.store(time);
   owner.pianoRoll.setCursorTime(time);
-  owner.toolbar.setCurrentTime(time);
 
   if (!scrollToCursor)
     return;
@@ -302,7 +292,6 @@ void HostTransportController::updateHostPlaybackState(bool hostIsPlaying)
     owner.cancelSelectionAudition();
 
   owner.isPlaying = hostIsPlaying;
-  owner.toolbar.setPlaying(hostIsPlaying);
   owner.pianoRoll.setPlaybackActive(hostIsPlaying);
   // D-288: un cambio de motor re-renderiza todo el proyecto; con el transporte
   // sonando la publicacion por bloque mezclaria dos motores durante un rato
@@ -361,6 +350,5 @@ void HostTransportController::applyCachedHostLoopRange()
       project->setLoopEnabled(false);
   }
 
-  owner.toolbar.setLoopEnabled(owner.cachedHostLoopEnabled);
   owner.pianoRoll.repaint();
 }

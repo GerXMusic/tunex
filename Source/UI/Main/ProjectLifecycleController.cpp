@@ -170,12 +170,6 @@ void ProjectLifecycleController::analyzeAudio()
         safeThis->fitAnalyzedPitchRangeToView(projectRef);
         safeThis->pianoRoll.repaint();
 
-        // Analysis may have fallen back to CPU inference and taken the
-        // synthesis engine with it. Keep the Synthesis card showing whatever
-        // is actually rendering.
-        if (safeThis->editorController != nullptr)
-          safeThis->parameterPanel.setSynthesisEngine(
-              safeThis->editorController->getSynthesisEngineType());
       },
       [safeThis]()
       {
@@ -237,10 +231,7 @@ bool ProjectLifecycleController::restoreProjectJson(const juce::String &jsonStri
       owner.pianoRoll.setProject(project);
       owner.pianoRollView.setProject(project);
       owner.restoreProjectPresentation();
-      owner.parameterPanel.setProject(project);
-      owner.toolbar.setTotalTime(project->getAudioData().getDuration());
-      owner.toolbar.setTransportEnabled(true);
-      owner.toolbar.setLoopEnabled(project->getLoopRange().enabled);
+      owner.bindProject(project);
       owner.applyCachedHostLoopRange();
       if (owner.hasAnalyzedProject())
         owner.fitAnalyzedPitchRangeToView(*project);
@@ -285,10 +276,7 @@ bool ProjectLifecycleController::restoreProjectSnapshot(const Project &snapshot)
     owner.pianoRoll.setProject(project);
     owner.pianoRollView.setProject(project);
     owner.restoreProjectPresentation();
-    owner.parameterPanel.setProject(project);
-    owner.toolbar.setTotalTime(project->getAudioData().getDuration());
-    owner.toolbar.setTransportEnabled(true);
-    owner.toolbar.setLoopEnabled(project->getLoopRange().enabled);
+    owner.bindProject(project);
     owner.applyCachedHostLoopRange();
     if (owner.hasAnalyzedProject())
       owner.fitAnalyzedPitchRangeToView(*project);

@@ -149,7 +149,9 @@ void testEngineViewSweepWiring() {
   // T2/U3: el tick de 60 Hz vive en TimerController; MainComponent delega.
   const std::string timerSource =
       readFile(std::string(P1B_SOURCE_DIR) + "/UI/Main/TimerController.cpp");
-  CHECK(timerSource.find("if (owner.pianoRoll.isSweepActive())") !=
+  CHECK(timerSource.find("owner.pianoRoll.isSweepActive()") !=
+        std::string::npos);
+  CHECK(timerSource.find("owner.pianoRoll.isEngineViewActive()") !=
         std::string::npos);
   CHECK(timerSource.find("owner.pianoRoll.repaint();") != std::string::npos);
 

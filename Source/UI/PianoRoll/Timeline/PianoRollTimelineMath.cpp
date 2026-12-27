@@ -178,7 +178,6 @@ void PianoRollComponent::setTimelineDisplayOffset(double seconds)
   // Region previews and the Track-mode clip are placed through the offset.
   waveformBackgroundRenderer->setProjectDrawRange(getTrackModeActiveSpan());
   invalidateWaveformCache();
-  updatePreviewButtonBounds();
   repaint();
 }
 

@@ -21,6 +21,9 @@ void McpCommandController::poll()
   const auto now = juce::Time::getMillisecondCounter();
   if (now - owner.mcpLastPollMs < 100)
     return;
+  const auto dir = getMcpControlDirectory();
+  if (!dir.isDirectory())
+    return;
   owner.mcpLastPollMs = now;
 
   auto *project = owner.getProject();
@@ -133,11 +136,10 @@ void McpCommandController::poll()
         documentEngine ? synthesisEngineTypeToString(*documentEngine)
                        : juce::String("none"));
     writeMcpJsonAtomically(
-        getMcpControlDirectory().getChildFile("instance_" + owner.mcpInstanceId + ".json"),
+        dir.getChildFile("instance_" + owner.mcpInstanceId + ".json"),
         juce::var(instance));
   }
 
-  const auto dir = getMcpControlDirectory();
   const auto requests = dir.findChildFiles(juce::File::findFiles, false,
                                             "request_*.json");
   for (const auto &requestFile : requests)

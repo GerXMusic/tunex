@@ -54,7 +54,6 @@ void PianoRollComponent::setPixelsPerSemitone(float pps, float anchorContentY,
   coordMapper->setScrollY(scrollY);
 
   updateScrollBars();
-  updatePreviewButtonBounds();
   repaint();
   // 0.5.9 (D-499): una sola escritura, medida; el slider escucha aquí para no
   // esperar al timer.
@@ -110,6 +109,5 @@ void PianoRollComponent::fitPitchRangeToView(float minMidi, float maxMidi)
   coordMapper->setScrollY(scrollY);
 
   updateScrollBars();
-  updatePreviewButtonBounds();
   repaint();
 }

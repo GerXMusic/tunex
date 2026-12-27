@@ -252,7 +252,6 @@ PianoRollComponent::PianoRollComponent()
   {
     invalidateWaveformCache();
     updatePitchToolHandlesFromSelection();
-    updatePreviewButtonBounds();
     repaint();
     if (onPitchEdited)
       onPitchEdited();
@@ -262,7 +261,6 @@ PianoRollComponent::PianoRollComponent()
   {
     invalidateWaveformCache();
     updatePitchToolHandlesFromSelection();
-    updatePreviewButtonBounds();
     repaint();
     if (onAmplitudeEdited) onAmplitudeEdited();
   };
@@ -299,43 +297,6 @@ PianoRollComponent::PianoRollComponent()
   // Enable keyboard focus for shortcuts
   setWantsKeyboardFocus(true);
   setMouseClickGrabsKeyboardFocus(true);
-
-  // No extra controls here; overview lives outside the piano roll.
-  int previewImageSize = 0;
-  if (const auto *previewImageData =
-          BinaryData::getNamedResource("preview_png", previewImageSize))
-  {
-    previewButton.setImage(
-        juce::ImageFileFormat::loadFrom(previewImageData, previewImageSize));
-    previewButtonWidth = std::max(1, previewButton.getWidth());
-    previewButtonHeight = std::max(1, previewButton.getHeight());
-  }
-  previewButton.setTooltip(TR("tooltip.context_audition"));
-  previewButton.setVisible(false);
-  previewButton.onClick = [this]()
-  {
-    if (hoveredNote)
-      triggerPreviewForNote(*hoveredNote);
-  };
-  addAndMakeVisible(previewButton);
-
-  int resetImageSize = 0;
-  if (const auto *resetImageData =
-          BinaryData::getNamedResource("reset_png", resetImageSize))
-  {
-    resetButton.setImage(
-        juce::ImageFileFormat::loadFrom(resetImageData, resetImageSize));
-    resetButtonWidth = std::max(1, resetButton.getWidth());
-    resetButtonHeight = std::max(1, resetButton.getHeight());
-  }
-  resetButton.setTooltip(TR("tooltip.restore_original"));
-  resetButton.setVisible(false);
-  resetButton.onClick = [this]()
-  {
-    if (hoveredNote)
-      showResetMenu(*hoveredNote);
-  };
-  addAndMakeVisible(resetButton);
 
   pitchDrawingConfirmationPanel = std::make_unique<PitchDrawingConfirmationPanel>();
   pitchDrawingConfirmationPanel->onApply = [this]
@@ -490,13 +451,6 @@ const MainViewRegionPreview *PianoRollComponent::findPreviewForKey(
   return nullptr;
 }
 
-bool PianoRollComponent::previewContains(const MainViewRegionPreview &region,
-                                         double projectSeconds) const
-{
-  // Previews are placed in host-timeline seconds; the canvas is in the active
-  // modification's time.
-  return region.contains(projectToTimeline(projectSeconds));
-}
 
 const MainViewRegionPreview* PianoRollComponent::findTrackRegionAtPointer(
     juce::Point<float> point, bool notesOnly) const
@@ -898,7 +852,6 @@ void PianoRollComponent::scrollBarMoved(juce::ScrollBar *scrollBar,
     scrollY = newRangeStart;
     coordMapper->setScrollY(newRangeStart);
   }
-  updatePreviewButtonBounds();
   repaint();
 }
 
@@ -947,8 +900,6 @@ void PianoRollComponent::setProject(Project *proj)
                              ? project->getTimelineGridDivision()
                              : TimelineGridDivision::Quarter;
   timelineSnapCycle = project != nullptr ? project->getTimelineSnapCycle() : false;
-  previewScaleRootNote.reset();
-  previewScaleMode.reset();
 
   // Update modular components
   gridRenderer->setProject(proj);
@@ -1011,20 +962,17 @@ void PianoRollComponent::refreshScaleFromProject()
 {
   selectedScaleRootNote = project ? project->getScaleRootNote() : 0;
   selectedScaleMode = project ? project->getScaleMode() : ScaleMode::Chromatic;
-  previewScaleRootNote.reset();
-  previewScaleMode.reset();
   repaint();
 }
 
 void PianoRollComponent::setScaleMode(ScaleMode mode)
 {
-  if (selectedScaleMode == mode && !previewScaleMode.has_value())
+  if (selectedScaleMode == mode)
     return;
 
   selectedScaleMode = mode;
   if (project != nullptr)
     project->setScaleMode(mode);
-  previewScaleMode.reset();
   repaint();
 }
 
@@ -1032,43 +980,15 @@ void PianoRollComponent::setScaleRootNote(int noteInOctave)
 {
   const int normalized = juce::jlimit(-1, 11, noteInOctave);
   const bool changed = selectedScaleRootNote != normalized;
-  if (!changed && !previewScaleRootNote.has_value())
+  if (!changed)
     return;
 
   selectedScaleRootNote = normalized;
   if (project != nullptr && changed)
     project->setScaleRootNote(normalized);
-  previewScaleRootNote.reset();
   repaint();
 }
 
-void PianoRollComponent::setScaleRootPreview(std::optional<int> noteInOctave)
-{
-  std::optional<int> normalizedPreview;
-  if (noteInOctave.has_value())
-    normalizedPreview = juce::jlimit(-1, 11, *noteInOctave);
-
-  if (previewScaleRootNote == normalizedPreview)
-    return;
-
-  previewScaleRootNote = normalizedPreview;
-  repaint();
-}
-
-void PianoRollComponent::setScaleModePreview(std::optional<ScaleMode> mode)
-{
-  if (mode.has_value() &&
-      (selectedScaleMode == ScaleMode::Chromatic ||
-       selectedScaleMode == ScaleMode::None) &&
-      !(snapToSemitoneDrag && dragSnapMode == DragSnapMode::Scale))
-    mode.reset();
-
-  if (previewScaleMode == mode)
-    return;
-
-  previewScaleMode = mode;
-  repaint();
-}
 
 void PianoRollComponent::setSnapToSemitoneDrag(bool enabled)
 {
@@ -1400,7 +1320,6 @@ void PianoRollComponent::dropTransientNotePointers()
     pitchToolHandles->setHoveredHandleIndex(-1);
   }
   hoveredPitchToolHandle = -1;
-  updatePreviewButtonBounds();
   repaint();
 }
 
@@ -1531,7 +1450,6 @@ void PianoRollComponent::setPixelsPerSecond(float pps, bool centerOnCursor)
   pixelsPerSecond = newPps;
   coordMapper->setPixelsPerSecond(newPps);
   updateScrollBars();
-  updatePreviewButtonBounds();
   repaint();
 
   // Don't call onZoomChanged here to avoid infinite recursion
@@ -1553,7 +1471,6 @@ void PianoRollComponent::setScrollX(double x)
   // The caller is responsible for synchronizing other components
 
   repaint();
-  updatePreviewButtonBounds();
 }
 
 void PianoRollComponent::setScrollY(double y)
@@ -1570,7 +1487,6 @@ void PianoRollComponent::setScrollY(double y)
   scrollY = clampedY;
   coordMapper->setScrollY(clampedY);
   verticalScrollBar.setCurrentRangeStart(clampedY);
-  updatePreviewButtonBounds();
   repaint();
 }
 
@@ -1596,52 +1512,9 @@ void PianoRollComponent::centerOnPitchRange(float minMidi, float maxMidi)
   scrollY = newScrollY;
   coordMapper->setScrollY(newScrollY);
   verticalScrollBar.setCurrentRangeStart(newScrollY);
-  updatePreviewButtonBounds();
   repaint();
 }
 
-bool PianoRollComponent::centerOnCurrentPitchRange()
-{
-  if (project == nullptr)
-    return false;
-
-  float minMidi = std::numeric_limits<float>::max();
-  float maxMidi = std::numeric_limits<float>::lowest();
-  bool hasNotePitch = false;
-
-  for (const auto &note : project->getNotes())
-  {
-    if (note.isRest())
-      continue;
-
-    const float midi =
-        pianoRollPitch::visibleMidiForModel(project, note.getAdjustedMidiNote());
-    minMidi = std::min(minMidi, midi);
-    maxMidi = std::max(maxMidi, midi);
-    hasNotePitch = true;
-
-    for (const float delta : note.getActiveDeltaPitch())
-    {
-      minMidi = std::min(minMidi, midi + delta);
-      maxMidi = std::max(maxMidi, midi + delta);
-    }
-  }
-
-  if (!hasNotePitch)
-    return false;
-
-  minMidi -= 1.0f;
-  maxMidi += 1.0f;
-  if (maxMidi - minMidi < 2.0f)
-  {
-    const float centerMidi = (minMidi + maxMidi) * 0.5f;
-    minMidi = centerMidi - 1.0f;
-    maxMidi = centerMidi + 1.0f;
-  }
-
-  centerOnPitchRange(minMidi, maxMidi);
-  return true;
-}
 
 void PianoRollComponent::setEditMode(EditMode mode)
 {
@@ -2068,133 +1941,6 @@ PianoRollComponent::getSeparationSpacePreviewForTest() const
                         splitHandler_->getSpaceEndFrame());
 }
 
-Note *PianoRollComponent::findPreviewButtonNoteAt(float x, float y) const
-{
-  juce::ignoreUnused(x, y);
-  return nullptr;
-}
-
-void PianoRollComponent::refreshLocalisedText()
-{
-  previewButton.setTooltip(TR("tooltip.context_audition"));
-  resetButton.setTooltip(TR("tooltip.restore_original"));
-}
-
-void PianoRollComponent::showNoteMenuAt(Note &note, juce::Point<int> screenPoint)
-{
-  showCanvasMenuAt(screenPoint, &note);
-}
-
-void PianoRollComponent::showResetMenu(Note &note, juce::Point<int> screenPoint)
-{
-  juce::PopupMenu menu;
-  menu.setLookAndFeel(&pitchPopupMenu::getLookAndFeel());
-  const auto targets = getResetTargetNotes(note);
-  const auto anyTarget = [&targets](bool (*predicate)(const Note&))
-  {
-    return std::any_of(targets.begin(), targets.end(),
-                       [predicate](const Note* n) { return n && predicate(*n); });
-  };
-  const bool pitchChanged = anyTarget(hasPitchEdits);
-  const bool formantChanged = anyTarget(hasFormantEdits);
-  const bool amplitudeChanged = anyTarget(hasAmplitudeEdits);
-  const bool timingChanged = anyTarget(hasTimingEdits);
-  const bool anyChanged =
-      pitchChanged || formantChanged || amplitudeChanged || timingChanged;
-
-  const auto addItem = [&menu](int id, const juce::String& label, bool enabled)
-  {
-    juce::PopupMenu::Item item(label);
-    item.itemID = id;
-    item.isEnabled = enabled;
-    item.customComponent = std::make_unique<pitchPopupMenu::MenuItemComponent>(
-        label, false, std::function<void()>{}, false).release();
-    menu.addItem(std::move(item));
-  };
-  addItem(1, TR("restore.pitch"), pitchChanged);
-  addItem(3, TR("restore.formant"), formantChanged);
-  addItem(4, TR("restore.amplitude"), amplitudeChanged);
-  addItem(2, TR("restore.timing"), timingChanged);
-  menu.addSeparator();
-  addItem(5, TR("restore.all"), anyChanged);
-
-  juce::Component::SafePointer<PianoRollComponent> safeThis(this);
-  Note* notePtr = &note;
-  auto options = juce::PopupMenu::Options().withTargetComponent(&resetButton);
-  if (!screenPoint.isOrigin())
-    options = juce::PopupMenu::Options().withTargetScreenArea(
-        juce::Rectangle<int>(screenPoint.x, screenPoint.y, 1, 1));
-  menu.showMenuAsync(options,
-                     [safeThis, notePtr](int result)
-  {
-    if (safeThis == nullptr || !safeThis->project || result == 0)
-      return;
-    auto& notes = safeThis->project->getNotes();
-    if (std::none_of(notes.begin(), notes.end(),
-                     [notePtr](const Note& candidate)
-                     { return &candidate == notePtr; }))
-      return;
-    if (result == 1)
-      safeThis->resetNoteEdits(*notePtr);
-    else if (result == 2)
-      safeThis->resetNoteTiming(*notePtr);
-    else if (result == 3)
-      safeThis->resetNoteEdits(*notePtr, NoteRestoreMode::Formant);
-    else if (result == 4)
-      safeThis->resetNoteEdits(*notePtr, NoteRestoreMode::Amplitude);
-    else if (result == 5)
-      safeThis->resetNoteEdits(*notePtr, NoteRestoreMode::All);
-  });
-}
-
-void PianoRollComponent::triggerPreviewForNote(Note &note)
-{
-  if (!project)
-    return;
-
-  auto &notes = project->getNotes();
-  auto it = std::find_if(notes.begin(), notes.end(),
-                         [&note](const Note &candidate)
-                         { return &candidate == &note; });
-  if (it == notes.end())
-    return;
-
-  const auto sourceRegion = timingRegions::getSourceRegion(*project, note);
-
-  auto isInSameRegion = [&](const Note &candidate)
-  {
-    return timingRegions::belongsTo(candidate, sourceRegion);
-  };
-
-  Note *startNote = &note;
-  Note *endNote = &note;
-
-  for (auto prev = it; prev != notes.begin();)
-  {
-    --prev;
-    if (!prev->isRest() && isInSameRegion(*prev))
-    {
-      startNote = &(*prev);
-      break;
-    }
-  }
-
-  for (auto next = std::next(it); next != notes.end(); ++next)
-  {
-    if (!next->isRest() && isInSameRegion(*next))
-    {
-      endNote = &(*next);
-      break;
-    }
-  }
-
-  const int startFrame = std::max(0, startNote->getStartFrame());
-  const int endFrame = std::max(startFrame, endNote->getEndFrame());
-  setPreviewPlaybackState(endFrame > startFrame, startFrame, endFrame);
-
-  if (endFrame > startFrame && onPreviewRegionRequested)
-    onPreviewRegionRequested(startFrame, endFrame);
-}
 
 void PianoRollComponent::setPreviewPlaybackState(bool active, int startFrame,
                                                  int endFrame)
@@ -2226,7 +1972,6 @@ void PianoRollComponent::setHoveredNote(Note *note)
 
   hoveredNote = note;
   updatePitchToolHandlesFromSelection();
-  updatePreviewButtonBounds();
   repaint();
 }
 
@@ -2265,39 +2010,9 @@ void PianoRollComponent::setTrackViewMode(bool shouldShowTrack)
   invalidateWaveformCache();
   setHoveredNote(nullptr);
   updateScrollBars();
-  updatePreviewButtonBounds();
   repaint();
 }
 
-void PianoRollComponent::reapplyBasePitchForNote(Note *note)
-{
-  if (!note || !project)
-    return;
-
-  auto &audioData = project->getAudioData();
-  int startFrame = note->getStartFrame();
-  int endFrame = note->getEndFrame();
-  int f0Size = static_cast<int>(audioData.f0.size());
-
-  // Reapply base + delta from dense curves
-  for (int i = startFrame; i < endFrame && i < f0Size; ++i)
-  {
-    float base = (i < static_cast<int>(audioData.basePitch.size()))
-                     ? audioData.basePitch[static_cast<size_t>(i)]
-                     : 0.0f;
-    float delta = (i < static_cast<int>(audioData.deltaPitch.size()))
-                      ? audioData.deltaPitch[static_cast<size_t>(i)]
-                      : 0.0f;
-    audioData.f0[i] = midiToFreq(base + delta);
-  }
-
-  // Always set F0 dirty range for synthesis (needed for undo/redo to trigger
-  // resynthesis)
-  project->markNoteEditDirtyRange(startFrame, endFrame);
-
-  // Trigger repaint
-  repaint();
-}
 
 void PianoRollComponent::cancelPitchDrawingPreview()
 {

@@ -10,10 +10,8 @@
 // editor both use them, so both see the same directory and the same write.
 inline juce::File getMcpControlDirectory()
 {
-  auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                 .getChildFile("tunex-mcp");
-  dir.createDirectory();
-  return dir;
+  return juce::File::getSpecialLocation(juce::File::tempDirectory)
+      .getChildFile("tunex-mcp");
 }
 
 inline bool writeMcpJsonAtomically(const juce::File &file, const juce::var &value)

@@ -9,9 +9,9 @@
 // P1b (render al Play): coalescing queue for dirty render blocks.
 //
 // Every editing trigger (pitch edit, parameter change, engine change, MCP,
-// undo/redo, DAW automation) only marks the blocks it changed here. Nothing
-// renders on the edit itself; the render happens once per dirty block when the
-// transport starts (flush), or when the document is saved.
+// undo/redo, DAW automation) marks the blocks it changed here. The edit render
+// runs after the debounce (D-249); the Play flush and the save path drain the
+// same queue once per dirty block.
 //
 // Blocks are frame ranges [start, end). Overlapping or adjacent ranges are
 // merged, so two edits inside the same silence-bounded block cost one render.

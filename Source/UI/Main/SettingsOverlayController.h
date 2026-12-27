@@ -16,7 +16,6 @@ public:
 
   void showSettings();
   void reloadInferenceModels(bool async = false);
-  void refreshRenderDeviceOptions();
 
 private:
   MainComponent &owner;

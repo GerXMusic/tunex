@@ -66,56 +66,12 @@
 // callbacks of the parameter panel, the toolbar, the piano roll, the
 // workspace and the audio engine.
 void MainComponent::constructWireCallbacks() {
-  parameterPanel.onProjectBound = [this](Project *)
-  {
-    // Every path that rebinds the project goes through the parameter panel,
-    // so the inspector and the harmony drawer follow it from here.
-    railHarmonyPanel.refreshProject();
-    variAudioInspector.refresh();
-    if (hasCachedHostTimelineState)
-      updateHostTimelineState(cachedHostTempoBpm, cachedHostBeatNumerator,
-                              cachedHostBeatDenominator);
-  };
-  // The Regions card changes the panel's natural height when it appears, and
-  // that height is what the side panel scrolls against.
-  parameterPanel.onPreferredHeightChanged = [this]()
-  {
-    workspace.refreshPanelContentHeight("parameters");
-  };
-  parameterPanel.onUiBrightnessChanged = [this](double brightnessPercent)
-  {
-    settingsManager->setUiBrightnessPercent(brightnessPercent);
-    applyUiBrightness(brightnessPercent);
-  };
-  parameterPanel.onWaveformHeightChanged = [this](double heightPercent)
-  {
-    settingsManager->setWaveformHeightPercent(heightPercent);
-    // 0.5.15 (D-506): el alto de onda se guarda al momento. Sin saveConfig, al
-    // cerrar y reabrir el editor un SettingsManager nuevo releia el valor viejo
-    // del config y la altura volvia sola.
-    settingsManager->saveConfig();
-    pianoRollView.setWaveformVisualGain(
-        static_cast<float>(heightPercent / 100.0));
-  };
   // D-455: the floating slider above the vertical zoom writes the same setting.
   pianoRollView.onWaveformHeightChanged = [this](double heightPercent)
   {
     settingsManager->setWaveformHeightPercent(heightPercent);
     settingsManager->saveConfig();
-    parameterPanel.setWaveformHeight(heightPercent);
   };
-  parameterPanel.onLanguageChanged = [this](const juce::String &languageCode)
-  {
-    // The panel has already switched the language; this only records it.
-    if (settingsManager == nullptr)
-      return;
-    settingsManager->setLanguage(languageCode);
-    settingsManager->saveConfig();
-  };
-  parameterPanel.setSynthesisEngine(settingsManager->getSynthesisEngineType());
-  parameterPanel.onSynthesisEngineChanged = [this](SynthesisEngineType type)
-  { applyGlobalSynthesisEngine(type); };
-  parameterPanel.setAiResynthesisAvailable(GpuDeviceList::hasGpuInference());
 
   // Rail engine drawer: same callbacks as the old rendering panel, plus the
   // per-block engine in Advanced (gui-decision.md, 2). 0.5.0 (D-466): the
@@ -132,37 +88,6 @@ void MainComponent::constructWireCallbacks() {
     applyBypassProcessing(!(project != nullptr && project->isBypassProcessing()));
   };
   enginePanel.setAiResynthesisAvailable(GpuDeviceList::hasGpuInference());
-  enginePanel.setDeviceOptions(GpuDeviceList::getDeviceNames(
-                                   settingsManager->getDevice()),
-                               settingsManager->getGPUDeviceId());
-  enginePanel.onDeviceChanged = [this](int deviceId)
-  { parameterPanel.onRenderDeviceChanged(deviceId); };
-
-  refreshRenderDeviceOptions();
-  parameterPanel.onRenderDeviceChanged = [this](int deviceId)
-  {
-    if (settingsManager == nullptr)
-      return;
-
-    // Same rule the Settings dialog enforces: swapping the device out from
-    // under a running inference is what the guard is there to prevent. Put the
-    // button back on the device still in use.
-    if (isInferenceBusy())
-    {
-      refreshRenderDeviceOptions();
-      return;
-    }
-
-    settingsManager->setGPUDeviceId(deviceId);
-    settingsManager->saveConfig();
-    settingsManager->applySettings();
-    reloadInferenceModels(true);
-
-    // The Settings dialog, if it has been opened, is showing the old device.
-    if (settingsOverlay != nullptr &&
-        settingsOverlay->getSettingsComponent() != nullptr)
-      settingsOverlay->getSettingsComponent()->loadSettings();
-  };
 
   // Setup toolbar callbacks
   toolbar.onPlay = [this]()
@@ -217,7 +142,6 @@ void MainComponent::constructWireCallbacks() {
       return;
     project->setUseProjectKey(useProjectKey);
     pianoRoll.refreshScaleFromProject();
-    parameterPanel.updateGlobalSliders();
     notifyProjectDataChanged();
   };
   toolbar.isSnapToScale = [this]
@@ -231,7 +155,6 @@ void MainComponent::constructWireCallbacks() {
       return;
     pianoRoll.setDragSnapMode(snapToScale ? DragSnapMode::Scale
                                           : DragSnapMode::Chromatic);
-    parameterPanel.updateGlobalSliders();
     notifyProjectDataChanged();
   };
   toolbar.onGridDivisionSelected = [this](int divisionValue)
@@ -246,7 +169,6 @@ void MainComponent::constructWireCallbacks() {
       notifyProjectDataChanged();
     }
     toolbar.setGridSummary(timelineGridDivisionLabel(division));
-    parameterPanel.updateGlobalSliders();
     refreshEditorChrome();
   };
   toolbar.onEngineClicked = [this] { workspace.showRailPanel("engine", true); };
@@ -257,7 +179,6 @@ void MainComponent::constructWireCallbacks() {
       project->setLoopEnabled(enabled);
       const auto &range = project->getLoopRange();
       const bool hasValidRange = range.endSeconds > range.startSeconds;
-      toolbar.setLoopEnabled(enabled);
       pianoRoll.repaint();
 
       if (isPluginMode() && onRequestHostLoopRange)
@@ -274,13 +195,8 @@ void MainComponent::constructWireCallbacks() {
     }
     else
     {
-      toolbar.setLoopEnabled(false);
       pianoRoll.repaint();
     }
-  };
-  toolbar.onToggleParameters = [this](bool visible)
-  {
-    workspace.showPanel("parameters", visible);
   };
   toolbar.onToggleLeftPanel = [this](bool visible)
   {
@@ -332,8 +248,6 @@ void MainComponent::constructWireCallbacks() {
     else
       play();
   };
-  pianoRoll.onPreviewRegionRequested = [this](int startFrame, int endFrame)
-  { previewNoteRegion(startFrame, endFrame); };
   pianoRoll.onNoteSelected = [this](Note *note)
   { onNoteSelected(note); };
   pianoRoll.onPitchEdited = [this]()
@@ -365,8 +279,6 @@ void MainComponent::constructWireCallbacks() {
   pianoRoll.onBatchNotice = [this](const juce::String &message)
   { setStatusMessage(message); };
   // D-279: the canvas menu uses the same two macro paths as the inspector.
-  pianoRoll.onCorrectPitchMacroRequested = [this]
-  { applyCorrectPitchMacro(); };
   pianoRoll.onQuantizeTimeMenuRequested = [this](juce::Point<int> screenPoint)
   { showQuantizeTimeMacroMenu(nullptr, screenPoint); };
   pianoRoll.onLevelingMenuRequested = [this](juce::Point<int> screenPoint)
@@ -441,7 +353,6 @@ void MainComponent::constructWireCallbacks() {
   };
   pianoRoll.onLoopRangeChanged = [this](const LoopRange &range)
   {
-    toolbar.setLoopEnabled(range.enabled);
     pianoRoll.repaint();
     if (isPluginMode() && onRequestHostLoopRange)
       onRequestHostLoopRange(pianoRoll.projectToTimeline(range.startSeconds),
@@ -458,88 +369,7 @@ void MainComponent::constructWireCallbacks() {
     }
   };
 
-  // Setup parameter panel callbacks
-  parameterPanel.onParameterChanged = [this]()
-  {
-    onPitchEdited();
-    notifyProjectDataChanged();
-  };
-  parameterPanel.onParameterEditFinished = [this]()
-  {
-    markRenderDirty();
-    // Melodyne-style: trigger real-time processor update in plugin mode
-    notifyProjectDataChanged();
-    if (isPluginMode() && onPitchEditFinished)
-      onPitchEditFinished();
-  };
-  parameterPanel.onScaleRootChanged = [this](int rootNote)
-  {
-    pianoRoll.setScaleRootNote(rootNote);
-  };
-  parameterPanel.onScaleModeChanged = [this](ScaleMode mode)
-  {
-    pianoRoll.setScaleMode(mode);
-  };
-  parameterPanel.onSnapToSemitonesChanged = [this](bool enabled)
-  {
-    pianoRoll.setSnapToSemitoneDrag(enabled);
-  };
-  parameterPanel.onDragSnapModeChanged = [this](DragSnapMode mode)
-  {
-    pianoRoll.setDragSnapMode(mode);
-    notifyProjectDataChanged();
-  };
-  parameterPanel.onPitchReferenceChanged = [this](int hz)
-  {
-    pianoRoll.setPitchReferenceHz(hz);
-    notifyProjectDataChanged();
-  };
-  parameterPanel.onTimelineDisplayModeChanged =
-      [this](TimelineDisplayMode mode)
-  {
-    pianoRoll.setTimelineDisplayMode(mode);
-    notifyProjectDataChanged();
-  };
-  parameterPanel.onTimelineBeatSignatureChanged =
-      [this](int numerator, int denominator)
-  {
-    pianoRoll.setTimelineBeatSignature(numerator, denominator);
-    notifyProjectDataChanged();
-  };
-  parameterPanel.onTimelineTempoChanged = [this](double bpm)
-  {
-    pianoRoll.setTimelineTempoBpm(bpm);
-    notifyProjectDataChanged();
-  };
-  parameterPanel.onTimelineGridDivisionChanged =
-      [this](TimelineGridDivision division)
-  {
-    pianoRoll.setTimelineGridDivision(division);
-    notifyProjectDataChanged();
-  };
-  parameterPanel.onTimelineSnapCycleChanged = [this](bool enabled)
-  {
-    pianoRoll.setTimelineSnapCycle(enabled);
-    notifyProjectDataChanged();
-  };
-  parameterPanel.setProject(getProject());
-
-  // Sync toolbar toggle with panel visibility
-  toolbar.setParametersVisible(workspace.isPanelVisible("parameters"));
-  workspace.onPanelVisibilityChanged = [this](const juce::String &id, bool visible)
-  {
-    if (id == "parameters")
-      toolbar.setParametersVisible(visible);
-  };
-  toolbar.setLeftPanelVisible(workspace.isLeftPanelVisible());
-  workspace.onLeftPanelVisibilityChanged = [this](bool visible)
-  {
-    toolbar.setLeftPanelVisible(visible);
-  };
-  workspace.onLayoutAnimationUpdated = [this]()
-  {
-    repaint(0, toolbar.getBottom(), getWidth(), 1);
-  };
+  bindProject(getProject());
 }
 
 // V3/D-403: keep the track list (name + host colour) and the guide colour rule.

@@ -73,20 +73,6 @@ bool hasToken(const std::vector<juce::String> &tokens,
     return false;
 }
 
-juce::uint32 fnv1a32(const juce::String &text)
-{
-    juce::uint32 hash = 2166136261u;
-    const auto utf8 = text.toUTF8();
-    if (const char *p = utf8.getAddress())
-        for (; *p != '\0'; ++p)
-        {
-            hash ^= static_cast<juce::uint32>(
-                static_cast<unsigned char>(*p));
-            hash *= 16777619u;
-        }
-    return hash;
-}
-
 // `reaper:<trackGUID>` of the id, for the R10 three-field shape and for the
 // V7 two-field one; empty otherwise.
 juce::String trackIdentityOfSourceId(const juce::String &sourceId)
@@ -220,13 +206,4 @@ juce::String colourForRow(bool useDawTrackColour, const juce::String &dawColour,
     return daw;
 }
 
-juce::String colourForSourceId(const juce::String &sourceId,
-                               const juce::String &fallbackName)
-{
-    auto identity = trackIdentityOfSourceId(sourceId);
-    if (identity.isEmpty())
-        identity = fallbackName.isNotEmpty() ? fallbackName : sourceId;
-    return colourForRank(static_cast<int>(
-        fnv1a32(identity) % static_cast<juce::uint32>(kPaletteSize)));
-}
 } // namespace midiGuideSource

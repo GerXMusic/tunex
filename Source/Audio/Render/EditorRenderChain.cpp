@@ -7,8 +7,36 @@
 
 #include "../EditorController.h"
 #include "../../Utils/Core/Constants.h"
+#include "../../Models/EngineBlocks.h"
 #include "../../Utils/Core/Localization.h"
 #include "../../Utils/Core/PlatformPaths.h"
+
+namespace
+{
+// The vocoder model is only needed when a block of this pass will actually be
+// rendered by the Vocoder engine: PSOLA and Pitchcore transform the original
+// waveform and must render even when the model is missing.
+bool passNeedsVocoder(const Project &project,
+                      SynthesisEngineType globalEngine)
+{
+  const auto &audio = project.getAudioData();
+  if (audio.melSpectrogram.empty() || audio.f0.empty())
+    return false;
+  const auto &source = audio.originalWaveform.getNumSamples() > 0
+                           ? audio.originalWaveform
+                           : audio.waveform;
+  const int frameCount = static_cast<int>(audio.f0.size());
+  const auto enginePlan = engineBlocks::buildPlan(
+      project.getNotes(), 0, frameCount, globalEngine, source,
+      audio.sampleRate, HOP_SIZE);
+  for (const auto &block : enginePlan)
+    if (block.engine == SynthesisEngineType::Vocoder)
+      return true;
+  if (enginePlan.empty() && globalEngine == SynthesisEngineType::Vocoder)
+    return true;
+  return false;
+}
+} // namespace
 
 void EditorController::resynthesizeIncrementalAsync(
     Project &project,
@@ -107,7 +135,8 @@ void EditorController::runIncrementalPass(
     return;
   }
 
-  if (!vocoder->isReady())
+  const auto passEngine = plan ? plan->globalEngine : getSynthesisEngineType();
+  if (passNeedsVocoder(project, passEngine) && !vocoder->isReady())
   {
     auto modelPath = PlatformPaths::getVocoderModelFile();
     if (!modelPath.exists())

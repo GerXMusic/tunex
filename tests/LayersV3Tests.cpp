@@ -175,8 +175,6 @@ void layersHostsGuidesVoicesAndHarmonyMacros() {
   CHECK(guides.getParentComponent() == &panel);
   CHECK(voices.getParentComponent() == &panel);
   CHECK(harmony.getParentComponent() == &panel);
-  CHECK(harmony.isEmbedded());
-  CHECK(harmony.getGuidesSection() == nullptr);
   CHECK(!panel.getGuidesSectionBounds().isEmpty());
   CHECK(!panel.getInstancesSectionBounds().isEmpty());
   CHECK(!panel.getHarmonySectionBounds().isEmpty());
