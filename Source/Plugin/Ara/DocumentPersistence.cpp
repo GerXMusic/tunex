@@ -27,7 +27,12 @@ constexpr juce::int64 kPitchNetAraModificationArchiveMagic =
 // read for stream alignment only and then discarded - their note frames and
 // waveforms are timeline-anchored, so reusing them here would place edits and
 // rendered audio at the wrong offset. Affected modifications simply re-analyse.
-constexpr int kPitchNetAraModificationArchiveVersion = 5;
+// v5: processed audio still came from the pre-guard synthesis and may carry
+// added sub-bass. v6 marks that the published processed audio already went
+// through lowEndGuard (buildPublishAudio); on reading v5 TuneX cleans the
+// archived processed buffer once before it can be served to the host.
+constexpr int kPitchNetAraModificationArchiveVersion = 6;
+constexpr int kPitchNetAraFirstGuardedAudioVersion = 6;
 constexpr int kPitchNetAraFirstModificationTimeArchiveVersion = 4;
 // V9/D-411: from v5 on, the document section is followed by the document's MIDI
 // guides (a JSON blob, empty list included). v3/v4 archives carry no section and
@@ -292,6 +297,8 @@ bool PitchNetDocumentController::doRestoreObjectsFromStream(
           if (payloadIsUsable && pitchModification != nullptr) {
             if (!pitchModification->readProcessedAudioFromStream(input))
               return false;
+            if (version < kPitchNetAraFirstGuardedAudioVersion)
+              pitchModification->sanitizeLegacyProcessedAudio();
           } else if (!PitchNetAudioModification::skipProcessedAudioFromStream(
                          input)) {
             return false;

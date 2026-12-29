@@ -1,6 +1,7 @@
 #include "EngineBlocks.h"
 #include "../Utils/Core/Constants.h"
 #include "Project.h"
+#include "../Audio/Render/LowEndGuard.h"
 #include "ProjectDefaults.h"
 #include "DocumentNoteSelection.h"
 #include "../Utils/Core/Constants.h"
@@ -326,7 +327,11 @@ juce::AudioBuffer<float> Project::buildPublishAudio() const
 {
     const auto &processed = audioData.waveform;
     if (!bypassProcessing)
-        return processed;
+    {
+        auto guarded = lowEndGuard::protect(processed, audioData.originalWaveform,
+                                            audioData.sampleRate);
+        return guarded.applied ? std::move(guarded.audio) : processed;
+    }
 
     const auto &original = audioData.originalWaveform;
     if (original.getNumSamples() <= 0)

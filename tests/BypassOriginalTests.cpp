@@ -7,10 +7,12 @@
 //     (el crossfade de 5 ms arranca/termina en el audio procesado).
 //   - El paso muestra-a-muestra en cada borde no supera el del procesado ni el
 //     de la fuente (x 1,05).
-//   - Apagar el bypass devuelve el procesado bit a bit.
+//   - Apagar el bypass devuelve el procesado con el mismo guardia de salida
+//     que cualquier publish (0.7.1); el waveform interno no se modifica.
 //   - El estado sobrevive a ProjectSerializer::toJson/fromJson.
 
 #include "../Source/Audio/Synthesis/IncrementalSynthesizer.h"
+#include "../Source/Audio/Render/LowEndGuard.h"
 #include "../Source/Models/Project.h"
 #include "../Source/Models/ProjectSerializer.h"
 #include "../Source/Utils/Core/Constants.h"
@@ -162,7 +164,12 @@ int main() {
 
   project.setBypassProcessing(false);
   const auto restored = project.buildPublishAudio();
-  CHECK(maxAbsDiff(restored, processed, 0, processed.getNumSamples()) == 0.0f);
+  const auto expected =
+      lowEndGuard::protect(processed, original, kSampleRate).audio;
+  CHECK(maxAbsDiff(restored, expected, 0, processed.getNumSamples()) == 0.0f);
+  CHECK(maxAbsDiff(project.getAudioData().waveform, processed, 0,
+                   processed.getNumSamples()) == 0.0f);
+  CHECK(maxAbsDiff(restored, original, 0, processed.getNumSamples()) > 1.0e-3f);
 
   // El estado es del documento.
   project.setBypassProcessing(true);

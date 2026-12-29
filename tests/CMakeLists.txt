@@ -146,6 +146,8 @@ set(PITCHNET_TEST_SOURCES
     # V3 0.2.x (D-421): capas, ojo, scroll y acceso desde Armonia.
     LayersV3Tests.cpp
     BypassOriginalTests.cpp
+    # 0.7.1: la salida editada no publica subgraves anadidos por la resintesis.
+    LowEndGuardTests.cpp
     # 0.5.9 (D-494/D-496): audio persistido vs modelo, revisiones y merge.
     RenderPersistenceTests.cpp
     NoteEditPredicateTests.cpp

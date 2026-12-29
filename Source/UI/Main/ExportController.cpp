@@ -61,8 +61,11 @@ void ExportController::exportFile()
             file = file.withFileExtension(extension);
 
           auto &audioData = activeProject->getAudioData();
-          juce::AudioBuffer<float> sourceBuffer;
-          sourceBuffer.makeCopyOf(audioData.waveform);
+          // La exportacion es una salida de usuario: usa el mismo buffer que
+          // se publica al host (bypass incluido), ya con la proteccion de
+          // subgraves de la resintesis.
+          juce::AudioBuffer<float> sourceBuffer =
+              activeProject->buildPublishAudio();
           const int sourceRate = audioData.sampleRate;
 
           safeThis->toolbar.showProgress(TR("progress.exporting_audio"));

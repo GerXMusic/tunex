@@ -2,6 +2,7 @@
 
 #include "../JuceHeader.h"
 #include "../Models/SynthesisEngineType.h"
+#include "../Audio/Render/LowEndGuard.h"
 #include <limits>
 
 #if JucePlugin_Enable_ARA
@@ -147,6 +148,20 @@ public:
     if (processedAudio == nullptr)
       processedAudio = std::make_unique<ProcessedRegionData>();
     processedAudio->setAudio(buffer, sampleRateIn, startSampleInModificationIn);
+  }
+
+  // 0.7.1: un archivo guardado por una version anterior puede traer subgraves
+  // que la resintesis añadio. Se limpia una sola vez al restaurarlo; el
+  // archivo nuevo (v6) ya guarda la publicacion limpia.
+  void sanitizeLegacyProcessedAudio() {
+    const ProcessedScopedLock lock(processedAudioLock);
+    if (processedAudio == nullptr || !processedAudio->hasAudio())
+      return;
+    const auto cleaned = lowEndGuard::cleanLegacy(
+        processedAudio->audio, processedAudio->sampleRate);
+    if (cleaned.applied)
+      processedAudio->setAudio(cleaned.audio, processedAudio->sampleRate,
+                               processedAudio->startSampleInModification);
   }
 
   void clearProcessedAudio() {
