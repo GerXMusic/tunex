@@ -14,6 +14,16 @@ formantes, separar sílabas, crear armonías y trabajar con guías MIDI.
 - **Descargas:** [github.com/GerXMusic/tunex/releases](https://github.com/GerXMusic/tunex/releases).
 - **Código:** [github.com/GerXMusic/tunex](https://github.com/GerXMusic/tunex).
 
+## Novedades 0.7.1
+
+- **Salida publicada sin subgraves añadidos:** el audio editado que TuneX
+  entrega al DAW o exporta ya no suma energía por debajo de 35 Hz en los tramos
+  donde la edición cambia la señal. El grave original se conserva y, si no hay
+  exceso, el audio sale intacto. La versión se consulta en **Ajustes → Acerca de**.
+- **Proyectos anteriores:** al abrir por primera vez un proyecto guardado con
+  una versión anterior, la limpieza se aplica una sola vez al audio procesado
+  archivado.
+
 ## Novedades 0.7.0
 
 - **Mantenimiento sin cambios de audio:** limpieza interna de código y archivos
@@ -173,7 +183,7 @@ y `~/Library/Application Support/GerX/TuneX` (ver el manual).
 - **El conteo y las fronteras de notas pueden variar** entre análisis por el
   modelo GAME (no determinista). El audio de una misma sesión no cambia por
   eso.
-- **La edición de tiempo funciona con los tres motores** en 0.7.0; consulta
+- **La edición de tiempo funciona con los tres motores** en 0.7.1; consulta
   [Tiempo y separación](MANUAL.md#tiempo-y-separación).
 - **El vocoder usa pesos CC BY-NC-SA 4.0**: el proyecto se puede publicar
   gratis, pero no vender ni usar como parte de un producto o servicio de pago.

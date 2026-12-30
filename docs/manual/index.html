@@ -269,7 +269,7 @@
   <div class="hero">
     <div class="hero-text">
       <h1 id="manual-de-tunex">Manual de TuneX</h1>
-<p><strong>TuneX 0.7.0 · Guía de usuario en español</strong></p>
+<p><strong>TuneX 0.7.1 · Guía de usuario en español</strong></p>
 <p>Afina una toma, ajusta el ritmo de una frase o cambia su expresión nota a nota.
 TuneX trabaja sobre grabaciones <strong>monofónicas</strong>: una voz o un instrumento que toca
 una nota a la vez. En un DAW compatible con ARA 2, puedes editar desde el proyecto y
@@ -369,7 +369,7 @@ permite reproducir y detener los GIF.</p>
 <h2 id="instalación">Instalación</h2>
 <p>Descarga el paquete correspondiente desde las
 <a href="https://github.com/GerXMusic/tunex/releases">publicaciones de TuneX</a>. Este manual
-describe la versión <strong>0.7.0</strong>; puedes comprobar la que cargó tu DAW en
+describe la versión <strong>0.7.1</strong>; puedes comprobar la que cargó tu DAW en
 <strong>Ajustes → Acerca de</strong>.</p>
 <table>
 <thead>
@@ -488,7 +488,7 @@ Guarda desde el DAW cuando estés conforme.</li>
 <h3 id="trabajar-sin-ara">Trabajar sin ARA</h3>
 <p>En un inserto normal, el DAW entrega a TuneX el audio a medida que lo reproduce.
 Ese modo depende de <strong>Capturar</strong> para llevar una pasada de audio al editor.
-En <strong>0.7.0</strong>, la barra del plugin no expone ese botón, así que un inserto
+En <strong>0.7.1</strong>, la barra del plugin no expone ese botón, así que un inserto
 sin ARA no permite iniciar una captura nueva desde la interfaz. Para editar
 una nueva toma con esta versión, abre el VST3 en un host compatible con ARA.</p>
 </section>
@@ -830,7 +830,7 @@ coloreado de las notas en el panel Motor ayuda a reconocer el motor efectivo.</p
 </tr>
 <tr>
 <td><strong>Pitchcore</strong></td>
-<td>Para comparar el carácter del motor propio en un pasaje. También admite ajustes de tiempo en 0.7.0.</td>
+<td>Para comparar el carácter del motor propio en un pasaje. También admite ajustes de tiempo en 0.7.1.</td>
 </tr>
 <tr>
 <td><strong>Vocoder</strong></td>
@@ -896,6 +896,11 @@ el proyecto y comprueba la misma nota y la guía.</li>
 render de TuneX y usa el render o bounce de tu DAW sobre la pista, el ítem
 o la mezcla que necesitas. Si debes enviar un archivo que suene igual sin
 el plugin, entrega ese render junto a tu sesión editable.</li>
+<li><strong>Sin subgraves añadidos al publicar:</strong> el audio editado que TuneX entrega
+al DAW o exporta no suma energía por debajo de 35 Hz en los tramos donde la
+edición cambia la señal; el grave original se conserva y el resto de la toma
+queda intacto. Al abrir un proyecto guardado con una versión anterior, esa
+limpieza se aplica una sola vez al audio procesado archivado.</li>
 <li><strong>Exportar notas:</strong> en una pista MIDI necesitas datos de nota. En la app
 independiente, <strong>Archivo → Exportar MIDI…</strong>; en el plugin puedes asignar
 <strong>Exportar MIDI…</strong> en <strong>Ajustes → Atajos</strong> si el DAW no expone un menú.
