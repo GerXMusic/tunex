@@ -2,7 +2,7 @@
 
 #include "../JuceHeader.h"
 #include "../Models/SynthesisEngineType.h"
-#include "../Audio/Render/LowEndGuard.h"
+#include "../Utils/Core/LowEndGuard.h"
 #include <limits>
 
 #if JucePlugin_Enable_ARA

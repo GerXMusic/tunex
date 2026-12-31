@@ -1,7 +1,7 @@
 #include "EngineBlocks.h"
 #include "../Utils/Core/Constants.h"
 #include "Project.h"
-#include "../Audio/Render/LowEndGuard.h"
+#include "../Utils/Core/LowEndGuard.h"
 #include "ProjectDefaults.h"
 #include "DocumentNoteSelection.h"
 #include "../Utils/Core/Constants.h"

@@ -12,7 +12,7 @@
 //   buildPublishAudio() es la unica salida que consumen ARA/REAPER, la
 //   exportacion de audio y la sonda MCP; por eso la prueba va contra el.
 
-#include "../Source/Audio/Render/LowEndGuard.h"
+#include "../Source/Utils/Core/LowEndGuard.h"
 #include "../Source/Models/Project.h"
 #include "TestAssert.h"
 

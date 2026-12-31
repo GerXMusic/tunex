@@ -12,7 +12,7 @@
 //   - El estado sobrevive a ProjectSerializer::toJson/fromJson.
 
 #include "../Source/Audio/Synthesis/IncrementalSynthesizer.h"
-#include "../Source/Audio/Render/LowEndGuard.h"
+#include "../Source/Utils/Core/LowEndGuard.h"
 #include "../Source/Models/Project.h"
 #include "../Source/Models/ProjectSerializer.h"
 #include "../Source/Utils/Core/Constants.h"
