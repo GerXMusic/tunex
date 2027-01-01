@@ -10,7 +10,10 @@
 name: CI
 
 on:
+  # Push solo a main: los tags de release no repiten CI (ya lo validan los
+  # workflows de release) y las ramas de trabajo no encolan tests.
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -29,7 +32,9 @@ jobs:
   # ---------------------------------------------------------------- Windows ---
   windows-tests:
     runs-on: windows-latest
-    timeout-minutes: 120
+    # 0.7.1: shard 1 seguia compilando a las 2 h (timeout 120 lo cancelo);
+    # los targets tardan ~2-4 min cada uno en el runner.
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:

@@ -7,8 +7,11 @@
 name: macOS tests
 
 on:
-  push:
-  pull_request:
+  # Solo manual: desde noviembre de 2026 GitHub no asigna runners macOS arm64
+  # con fiabilidad; cada push encolaba un job que se cancelaba a los 15 min
+  # ("not acquired by Runner of type hosted") y dejaba un mail de fallo.
+  # El release macos-pkg sigue instalando y validando el .pkg; este workflow
+  # se lanza a mano cuando hay runner.
   workflow_dispatch:
 
 permissions:
